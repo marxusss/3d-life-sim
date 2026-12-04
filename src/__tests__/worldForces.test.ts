@@ -131,3 +131,23 @@ describe("local particle time", () => {
     expect(u[WORLD_MATERIAL_START_WORD + 3]).toBe(0);
   });
 });
+
+describe("particle sources and hazards", () => {
+  it("packs probability and cohort, independently gates active sources and hazards", () => {
+    const objects = sanitizeWorldForces([{ id: "source", kind: "emitter", strength: 2, emittedCohort: 7 }, { id: "dead", kind: "hazard", strength: 0.5 }, { id: "neutral", kind: "emitter", strength: 0 }]);
+    const bytes = new ArrayBuffer(WORLD_FORCE_UNIFORM_BYTES);
+    const u = new Uint32Array(bytes), f = new Float32Array(bytes);
+    writeWorldForceUniforms(f, u, objects);
+    expect(u[WORLD_FORCE_COUNT_WORD]).toBe(2);
+    expect(u[WORLD_MATERIAL_START_WORD + 4]).toBe(1);
+    expect(u[WORLD_MATERIAL_START_WORD + 5]).toBe(1);
+    expect(u[WORLD_FORCE_START_WORD + 5]).toBe(14);
+    expect(u[WORLD_FORCE_START_WORD + 7]).toBe(7);
+    expect(f[WORLD_FORCE_START_WORD + 4]).toBe(1);
+    expect(u[WORLD_FORCE_START_WORD + WORLD_FORCE_WORDS + 5]).toBe(15);
+    expect(f[WORLD_FORCE_START_WORD + WORLD_FORCE_WORDS + 4]).toBe(0.5);
+    writeWorldForceUniforms(f, u, []);
+    expect(u[WORLD_MATERIAL_START_WORD + 4]).toBe(0);
+    expect(u[WORLD_MATERIAL_START_WORD + 5]).toBe(0);
+  });
+});

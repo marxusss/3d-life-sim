@@ -365,6 +365,17 @@ try {
   await save();
   const localZ = [0, 1, 2, 3].map(cohort => localTimeProbe?.activePositions?.find(p => p[3] === cohort)?.[2]);
   if (!localTimeProbe || localTimeProbe.activeAfter !== 4 || localZ.some(z => z === undefined || !Number.isFinite(z)) || Math.abs(localZ[0]) > 0.00001 || !(localZ[2] > 0) || Math.abs(localZ[1] / localZ[2] - 0.5) > 0.01 || Math.abs(localZ[3] / localZ[2] - 2) > 0.01) throw new Error("Local particle time regression");
+  const source = { id: "source", kind: "emitter", center: [0,0,0], radius: 0.1, strength: 1, enabled: true, emittedCohort: 1 };
+  const emitted = await probeMaterial([source], { initialPopulationFraction: 0, paintCohort: 1, steps: 1, config: { domainShape: 0, cohorts: 4 } });
+  const obstructed = await probeMaterial([source, { id: "wall", kind: "solid-sphere", center: [0,0,0], radius: 0.25, strength: 0, enabled: true }], { initialPopulationFraction: 0, steps: 1, config: { domainShape: 0, cohorts: 4 } });
+  const hazard = await probeMaterial([{ id: "hazard", kind: "hazard", center: [0,0,0], radius: 0.2, strength: 1, enabled: true }], { steps: 1, config: { domainShape: 0, cohorts: 4 }, seedParticles: [
+    { position: [0,0,0], velocity: [0,0,0], cohort: 0 },
+    { position: [0.7,0,0], velocity: [0,0,0], cohort: 1 }
+  ] });
+  report.sourcesAndHazards = { emitted, obstructed, hazard };
+  console.log("WORLD_SOURCES_AND_HAZARDS " + JSON.stringify(report.sourcesAndHazards));
+  await save();
+  if (!emitted || emitted.activeBefore !== 0 || emitted.activeAfter !== emitted.sampleCount || emitted.paintedCohortCount !== emitted.activeAfter || !obstructed || obstructed.activeAfter !== 0 || !hazard || hazard.activeAfter !== 1 || hazard.activePositions?.[0]?.[3] !== 1) throw new Error("World source or hazard regression");
   report.pageErrors = errors;
   if (errors.length) report.failures.push("Page errors occurred");
   if (report.failures.length) throw new Error(report.failures.join("; "));

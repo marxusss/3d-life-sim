@@ -6328,6 +6328,8 @@ struct SimConfig {
   world_motion_count: u32,
   world_portal_count: u32,
   world_time_count: u32,
+  world_emitter_count: u32,
+  world_hazard_count: u32,
 };
 
 struct FourierCenter {
@@ -6921,6 +6923,49 @@ fn collide_world_objects(start: vec3f, finish: vec3f, input_velocity: vec3f, coh
   return ObjectCollision(p, v, true);
 }
 
+fn world_event_probability(p: f32, elapsed: f32) -> f32 {
+  if (elapsed <= 0.0) { return 0.0; }
+  return 1.0 - pow(1.0 - clamp(p, 0.0, 1.0), elapsed);
+}
+
+fn try_emit_particle(particle: Particle, id: u32, config: SimConfig) -> Particle {
+  let elapsed = sim_time_scale(config);
+  for (var j = 0u; j < config.world_force_count; j += 1u) {
+    let object = config.world_forces[j];
+    if (object.mode != 14u || object.blocked_cohort >= config.cohorts) { continue; }
+    let key = vec2f(f32(id) * 0.311 + f32(j) * 13.73, f32(config.timestep) * 0.137 + f32(config.seed) * 0.01);
+    let chance = world_event_probability(object.strength, elapsed);
+    if (hash(key) >= chance) { continue; }
+    let r = vec3f(hash(key + vec2f(3.1, 7.3)), hash(key + vec2f(5.7, 11.3)), hash(key + vec2f(13.1, 19.7)));
+    let z = r.x * 2.0 - 1.0;
+    let theta = r.y * PI * 2.0;
+    let radial = sqrt(max(0.0, 1.0 - z * z));
+    let direction = vec3f(radial * cos(theta), radial * sin(theta), z);
+    var offset = direction * object.center_radius.w * pow(r.z, 1.0 / 3.0);
+    if (object.shape == 1u) {
+      offset = object_rotate((r * 2.0 - vec3f(1.0)) * object.half_extents.xyz, object.rotation);
+    }
+    let position = object.center_radius.xyz + offset;
+    let cohort = f32(object.blocked_cohort);
+    if (domain_sdf(position, config.domain_shape) > 0.0 || (config.world_solid_count > 0u && !point_is_free(position, cohort, config))) { continue; }
+    return Particle(vec4f(position, cohort), vec4f(direction * 0.004, initial_particle_color(cohort, config).x));
+  }
+  return particle;
+}
+
+fn hits_world_hazard(start: vec3f, finish: vec3f, id: u32, elapsed: f32, config: SimConfig) -> bool {
+  for (var j = 0u; j < config.world_force_count; j += 1u) {
+    let object = config.world_forces[j];
+    if (object.mode != 15u) { continue; }
+    let a = object_local(start, object);
+    let b = object_local(finish, object);
+    if (object_sdf(a, object) > 0.0 && object_sdf(b, object) > 0.0 && object_entry(a, b, object) > 1.0) { continue; }
+    let key = vec2f(f32(id) * 0.137 + f32(j) * 31.7, f32(config.timestep) * 0.173 + 29.1);
+    if (hash(key) < world_event_probability(object.strength, elapsed)) { return true; }
+  }
+  return false;
+}
+
 fn local_particle_time_rate(position: vec3f, config: SimConfig) -> f32 {
   var rate = 1.0;
   for (var i = 0u; i < config.world_force_count; i += 1u) {
@@ -7367,6 +7412,9 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
         }
       }
     }
+    if (particle.pos_cohort.w < 0.0 && config.world_emitter_count > 0u) {
+      particle = try_emit_particle(particle, particle_id, config);
+    }
     particles_out[i] = particle;
     return;
   }
@@ -7749,6 +7797,10 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
     let collision = collide_world_objects(particle.pos_cohort.xyz, position, velocity, cohort, config);
     position = collision.position;
     velocity = collision.velocity;
+  }
+  if (config.world_hazard_count > 0u && hits_world_hazard(particle.pos_cohort.xyz, position, particle_id, time_scale, config)) {
+    particles_out[i] = Particle(vec4f(particle.pos_cohort.xyz, -1.0), vec4f(vec3f(0.0), new_hue));
+    return;
   }
   if (config.world_portal_count > 0u) {
     let portal = traverse_world_portal(particle.pos_cohort.xyz, position, velocity, cohort, config);

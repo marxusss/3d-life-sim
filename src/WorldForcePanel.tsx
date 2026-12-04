@@ -8,7 +8,7 @@ export function WorldForcePanel({ forces, selected, select, update, brushCenter 
   const add = (kind: WorldForceKind) => {
     if (forces.length >= MAX_WORLD_FORCES) return;
     const id = crypto.randomUUID();
-    update([...forces, { id, kind, center: [0, 0, 0], radius: 0.28, strength: kind === "time-region" ? 1 : 0.6, enabled: true }]);
+    update([...forces, { id, kind, center: [0, 0, 0], radius: 0.28, strength: kind === "time-region" ? 1 : kind === "emitter" || kind === "hazard" ? 0 : 0.6, enabled: true }]);
     select(id);
   };
   return <div data-testid="world-force-panel">
@@ -40,7 +40,10 @@ export function WorldForcePanel({ forces, selected, select, update, brushCenter 
         <label>Allowed cohort (-1 = all) <input type="number" min={-1} max={127} step={1} value={force.portalCohort ?? -1} onChange={event => patch({ portalCohort: Math.max(-1, Math.min(127, Math.floor(Number(event.target.value)))) })} /></label>
         <p>Enter through the local +Z face; exit through the linked portal toward its +Z face. Link both endpoints for two-way travel. Unlinked or disabled destinations are inert.</p>
       </>}
-      {force.kind !== "permeable" && force.kind !== "portal" && <label>{isSolidWorldObject(force) ? "Restitution" : force.kind === "sticky" ? "Adhesion" : force.kind === "time-region" ? "Particle time rate" : "Strength"} <input type="range" min={0} max={isSolidWorldObject(force) ? 1 : force.kind === "time-region" ? 2 : 4} step={0.01} value={force.strength} onChange={event => patch({ strength: Number(event.target.value) })} /><output>{force.strength.toFixed(2)}</output></label>}
+      {force.kind !== "permeable" && force.kind !== "portal" && force.kind !== "emitter" && force.kind !== "hazard" && <label>{isSolidWorldObject(force) ? "Restitution" : force.kind === "sticky" ? "Adhesion" : force.kind === "time-region" ? "Particle time rate" : "Strength"} <input type="range" min={0} max={isSolidWorldObject(force) ? 1 : force.kind === "time-region" ? 2 : 4} step={0.01} value={force.strength} onChange={event => patch({ strength: Number(event.target.value) })} /><output>{force.strength.toFixed(2)}</output></label>}
+      {(force.kind === "emitter" || force.kind === "hazard") && <label>{force.kind === "emitter" ? "Emission probability per vacant slot per step" : "Death probability per step"} <input type="number" min={0} max={1} step={0.0001} value={force.strength} onChange={event => patch({ strength: Math.max(0, Math.min(1, Number(event.target.value))) })} /></label>}
+      {force.kind === "emitter" && <><label>Emitted cohort <input type="number" min={0} max={127} step={1} value={force.emittedCohort ?? 0} onChange={event => patch({ emittedCohort: Math.max(0, Math.min(127, Math.floor(Number(event.target.value)))) })} /></label><p>Activates vacant slots within the region. The total capacity is unchanged; reserve space by lowering the initial population or erasing particles. Emission uses world time.</p></>}
+      {force.kind === "hazard" && <p>Deactivates particles entering or occupying the region, without draining the trail field. The probability follows local particle time.</p>}
       {force.kind === "time-region" && <p>0 freezes particle physics, 1 is normal, 2 doubles the local integration interval. Overlapping regions multiply up to 2×; the shared trail and ecology fields still run at world time. Paint, erase and reset remain editor operations.</p>}
       {force.kind === "nutrient" && <p>Supplies shared trail density, which feeds existing metabolism. Not a separate food resource.</p>}
       {force.kind === "absorber" && <p>Removes particles and drains local trail density.</p>}
