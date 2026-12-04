@@ -12,11 +12,16 @@ export type MetabolismConfig = {
   reproduction?: boolean;
   reproductionThreshold?: number;
   offspringEnergy?: number;
+  mutationProbability?: number;
+  mutationMagnitude?: number;
 };
 
 export const LINEAGE_WORDS = 4;
-export type MetabolismState = { energy: Uint32Array; food: Uint32Array; lineage?: Uint32Array };
-export type LifetimeRecord = { slotId: number; lifetime: number; parentSlotId: number | null; parentLifetime: number | null; generation: number; energyUnits: number };
+export const ACTIVITY_UNIT = 1024;
+export const MIN_ACTIVITY = ACTIVITY_UNIT / 2;
+export const MAX_ACTIVITY = ACTIVITY_UNIT * 3 / 2;
+export type MetabolismState = { energy: Uint32Array; food: Uint32Array; lineage?: Uint32Array; activity?: Uint32Array };
+export type LifetimeRecord = { slotId: number; lifetime: number; parentSlotId: number | null; parentLifetime: number | null; generation: number; energyUnits: number; metabolicActivity?: number };
 
 export function readLifetime(state: MetabolismState, slotId: number): LifetimeRecord | null {
   if (!state.lineage || !Number.isInteger(slotId) || slotId < 0 || slotId >= state.energy.length) return null;
@@ -24,20 +29,20 @@ export function readLifetime(state: MetabolismState, slotId: number): LifetimeRe
   const lifetime = state.lineage[offset];
   if (!lifetime || !state.energy[slotId]) return null;
   const parent = state.lineage[offset + 1];
-  return { slotId, lifetime, parentSlotId: parent ? parent - 1 : null, parentLifetime: parent ? state.lineage[offset + 2] : null, generation: state.lineage[offset + 3], energyUnits: state.energy[slotId] };
+  return { slotId, lifetime, parentSlotId: parent ? parent - 1 : null, parentLifetime: parent ? state.lineage[offset + 2] : null, generation: state.lineage[offset + 3], energyUnits: state.energy[slotId], ...(state.activity ? { metabolicActivity: (state.activity[slotId] || ACTIVITY_UNIT) / ACTIVITY_UNIT } : {}) };
 }
 
 export const defaultMetabolism: MetabolismConfig = {
-  enabled: false, initialFood: 1, initialEnergy: 0.5, basalCost: 0.005, movementCost: 0.2, intake: 0.02, replenishment: 0.001, diffusion: 0, reproduction: false, reproductionThreshold: 0.9, offspringEnergy: 0.3
+  enabled: false, initialFood: 1, initialEnergy: 0.5, basalCost: 0.005, movementCost: 0.2, intake: 0.02, replenishment: 0.001, diffusion: 0, reproduction: false, reproductionThreshold: 0.9, offspringEnergy: 0.3, mutationProbability: 0, mutationMagnitude: 0.1
 };
 
 export function sanitizeMetabolism(value: unknown): MetabolismConfig {
   const source = value && typeof value === "object" ? value as Record<string, unknown> : {};
-  const bounded = (key: "initialFood" | "initialEnergy" | "basalCost" | "movementCost" | "intake" | "replenishment" | "diffusion" | "reproductionThreshold" | "offspringEnergy", max = 1) => {
+  const bounded = (key: "initialFood" | "initialEnergy" | "basalCost" | "movementCost" | "intake" | "replenishment" | "diffusion" | "reproductionThreshold" | "offspringEnergy" | "mutationProbability" | "mutationMagnitude", max = 1) => {
     const n = source[key];
     return typeof n === "number" && Number.isFinite(n) ? Math.max(0, Math.min(max, n)) : defaultMetabolism[key]!;
   };
-  return { enabled: source.enabled === true, initialFood: bounded("initialFood"), initialEnergy: bounded("initialEnergy"), basalCost: bounded("basalCost"), movementCost: bounded("movementCost", 4), intake: bounded("intake"), replenishment: bounded("replenishment"), diffusion: bounded("diffusion"), reproduction: source.reproduction === true, reproductionThreshold: bounded("reproductionThreshold"), offspringEnergy: bounded("offspringEnergy") };
+  return { enabled: source.enabled === true, initialFood: bounded("initialFood"), initialEnergy: bounded("initialEnergy"), basalCost: bounded("basalCost"), movementCost: bounded("movementCost", 4), intake: bounded("intake"), replenishment: bounded("replenishment"), diffusion: bounded("diffusion"), reproduction: source.reproduction === true, reproductionThreshold: bounded("reproductionThreshold"), offspringEnergy: bounded("offspringEnergy"), mutationProbability: bounded("mutationProbability"), mutationMagnitude: bounded("mutationMagnitude") };
 }
 
 export function resourceUnits(value: number): number {
@@ -52,6 +57,14 @@ export function diffuseResourcePair(first: number, second: number, rate: number)
   const coefficient = Math.round(Math.max(0, Math.min(1, rate)) * RESOURCE_UNIT / 2);
   const transfer = Math.floor(Math.abs(first - second) * coefficient / RESOURCE_UNIT);
   return first >= second ? [first - transfer, second + transfer] : [first + transfer, second - transfer];
+}
+
+export function activityScaledUnits(units: number, activity: number): number {
+  return Math.min(RESOURCE_UNIT, Math.floor(units * activity / ACTIVITY_UNIT));
+}
+
+export function mutateActivity(parent: number, delta: number): number {
+  return Math.max(MIN_ACTIVITY, Math.min(MAX_ACTIVITY, (parent || ACTIVITY_UNIT) + delta));
 }
 
 export function reproductionTransfer(parent: number, threshold: number, offspring: number): number {
@@ -76,7 +89,7 @@ struct Params {
   width: u32, height: u32, depth: u32, count: u32,
   initial_energy: u32, basal_cost: u32, intake: u32, replenishment: u32,
   movement_cost: f32, elapsed: f32, birth_threshold: u32, offspring_energy: u32,
-  tick: u32, identity_offset: u32, diffusion_units: u32, pad_c: u32,
+  tick: u32, identity_offset: u32, diffusion_units: u32, mutation_settings: u32,
 }
 @group(0) @binding(0) var<storage, read_write> agents: array<Particle>;
 @group(0) @binding(1) var<storage, read> old_agents: array<Particle>;
@@ -86,6 +99,26 @@ struct Params {
 @group(0) @binding(5) var<storage, read_write> voxel_counts: array<atomic<u32>>;
 @group(0) @binding(6) var<uniform> params: Params;
 @group(0) @binding(7) var<storage, read_write> lineage_by_id: array<vec4u>;
+@group(0) @binding(8) var<storage, read_write> activity_by_id: array<u32>;
+const ACTIVITY_UNIT = ${ACTIVITY_UNIT}u;
+const MIN_ACTIVITY = ${MIN_ACTIVITY}u;
+const MAX_ACTIVITY = ${MAX_ACTIVITY}u;
+
+fn activity_hash(value: u32) -> u32 {
+  let state = value * 747796405u + 2891336453u;
+  let word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+  return (word >> 22u) ^ word;
+}
+fn inherited_activity(parent_activity: u32, child_id: u32, serial: u32) -> u32 {
+  let probability = params.mutation_settings & 65535u;
+  let magnitude = params.mutation_settings >> 16u;
+  if (probability == 0u || magnitude == 0u) { return parent_activity; }
+  let random = activity_hash(child_id ^ activity_hash(serial) ^ activity_hash(params.tick));
+  if (random % 65535u >= probability) { return parent_activity; }
+  let delta = i32(activity_hash(random) % (magnitude * 2u + 1u)) - i32(magnitude);
+  return u32(clamp(i32(parent_activity) + delta, i32(MIN_ACTIVITY), i32(MAX_ACTIVITY)));
+}
+fn activity_scale(value: u32, activity: u32) -> u32 { return min(CAPACITY, value * activity / ACTIVITY_UNIT); }
 
 fn next_lifetime(serial: u32) -> u32 { return min(serial, 0xfffffffeu) + 1u; }
 
@@ -111,16 +144,19 @@ fn feed_agents(@builtin(global_invocation_id) gid: vec3u) {
   var stored = energy_by_id[identity];
   if (stored == 0u || old_agents[i].pos_cohort.w < 0.0) {
     stored = params.initial_energy;
+    activity_by_id[identity - params.identity_offset] = ACTIVITY_UNIT;
     lineage_by_id[identity - params.identity_offset] = vec4u(next_lifetime(lineage_by_id[identity - params.identity_offset].x), 0u, 0u, 0u);
   } else if (lineage_by_id[identity - params.identity_offset].x == 0u) {
     lineage_by_id[identity - params.identity_offset] = vec4u(1u, 0u, 0u, 0u);
   }
+  let activity = select(activity_by_id[identity - params.identity_offset], ACTIVITY_UNIT, activity_by_id[identity - params.identity_offset] == 0u);
+  activity_by_id[identity - params.identity_offset] = activity;
   let movement = u32(round(clamp(length(agents[i].vel_id.xyz) * params.movement_cost * params.elapsed, 0.0, 1.0) * f32(CAPACITY)));
-  let drain = min(CAPACITY, params.basal_cost + movement);
+  let drain = min(CAPACITY, activity_scale(params.basal_cost, activity) + movement);
   let remaining = stored - min(stored, drain);
   let cell = food_cell(agents[i].pos_cohort.xyz);
   let occupants = max(1u, atomicLoad(&voxel_counts[cell * 2u]));
-  let share = min(food_grid[cell] / occupants, min(params.intake, CAPACITY - remaining));
+  let share = min(food_grid[cell] / occupants, min(activity_scale(params.intake, activity), CAPACITY - remaining));
   if (share > 0u) { atomicAdd(&voxel_counts[cell * 2u + 1u], share); }
   let next_energy = remaining + share;
   energy_by_id[identity] = next_energy;
@@ -150,6 +186,8 @@ fn reproduce_agents(@builtin(global_invocation_id) gid: vec3u) {
   energy_by_id[child_id] = params.offspring_energy;
   let ancestry = lineage_by_id[parent_id - params.identity_offset];
   lineage_by_id[child_id - params.identity_offset] = vec4u(next_lifetime(lineage_by_id[child_id - params.identity_offset].x), parent_id + 1u, ancestry.x, next_lifetime(ancestry.w));
+  let parent_activity = select(activity_by_id[parent_id - params.identity_offset], ACTIVITY_UNIT, activity_by_id[parent_id - params.identity_offset] == 0u);
+  activity_by_id[child_id - params.identity_offset] = inherited_activity(parent_activity, child_id, lineage_by_id[child_id - params.identity_offset].x);
   agents[child_index] = agents[parent_index];
 }
 
@@ -193,6 +231,7 @@ fn diffuse_z(@builtin(global_invocation_id) gid: vec3u) { diffuse_pair(gid.x, 2u
 export class ResourceMetabolism {
   private readonly energy: GPUBuffer;
   private readonly lineage: GPUBuffer[];
+  private readonly activity: GPUBuffer[];
   private readonly food: GPUBuffer;
   private readonly counts: GPUBuffer;
   private readonly uniforms: GPUBuffer[];
@@ -212,6 +251,7 @@ export class ResourceMetabolism {
     const usage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC;
     this.energy = device.createBuffer({ size: dims.particleCount * 4, usage });
     this.lineage = chunks.map(chunk => device.createBuffer({ size: chunk.count * LINEAGE_WORDS * 4, usage }));
+    this.activity = chunks.map(chunk => device.createBuffer({ size: chunk.count * 4, usage }));
     this.food = device.createBuffer({ size: this.voxelCount * 4, usage, mappedAtCreation: true });
     new Uint32Array(this.food.getMappedRange()).fill(resourceUnits(settings.initialFood));
     this.food.unmap();
@@ -240,6 +280,7 @@ export class ResourceMetabolism {
     new Float32Array(data.buffer).set([settings.movementCost, elapsed], 8);
     data.set([resourceUnits(settings.reproductionThreshold ?? 0.9), settings.reproduction ? resourceUnits(settings.offspringEnergy ?? 0.3) : 0, tick >>> 0, offset], 10);
     data[14] = Math.round(resourceUnits((settings.diffusion ?? 0) * elapsed) / 2);
+    data[15] = Math.round((settings.mutationProbability ?? 0) * 65535) | (Math.round((settings.mutationMagnitude ?? 0.1) * (MAX_ACTIVITY - MIN_ACTIVITY) / 2) << 16);
     return data;
   }
 
@@ -249,8 +290,8 @@ export class ResourceMetabolism {
     if (existing) return existing;
     const binding = (index: number, buffer: GPUBuffer) => ({ binding: index, resource: { buffer } });
     const count = this.device.createBindGroup({ layout: this.countPipeline.getBindGroupLayout(0), entries: [binding(0, chunk.current), binding(5, this.counts), binding(6, this.uniforms[index])] });
-    const feed = this.device.createBindGroup({ layout: this.feedPipeline.getBindGroupLayout(0), entries: [binding(0, chunk.current), binding(1, chunk.previous), binding(2, chunk.ids), binding(3, this.energy), binding(4, this.food), binding(5, this.counts), binding(6, this.uniforms[index]), binding(7, this.lineage[index])] });
-    const reproduce = this.device.createBindGroup({ layout: this.reproductionPipeline.getBindGroupLayout(0), entries: [binding(0, chunk.current), binding(2, chunk.ids), binding(3, this.energy), binding(6, this.uniforms[index]), binding(7, this.lineage[index])] });
+    const feed = this.device.createBindGroup({ layout: this.feedPipeline.getBindGroupLayout(0), entries: [binding(0, chunk.current), binding(1, chunk.previous), binding(2, chunk.ids), binding(3, this.energy), binding(4, this.food), binding(5, this.counts), binding(6, this.uniforms[index]), binding(7, this.lineage[index]), binding(8, this.activity[index])] });
+    const reproduce = this.device.createBindGroup({ layout: this.reproductionPipeline.getBindGroupLayout(0), entries: [binding(0, chunk.current), binding(2, chunk.ids), binding(3, this.energy), binding(6, this.uniforms[index]), binding(7, this.lineage[index]), binding(8, this.activity[index])] });
     const entry = { current: chunk.current, previous: chunk.previous, ids: chunk.ids, count, feed, reproduce };
     cached.push(entry);
     return entry;
@@ -324,22 +365,28 @@ export class ResourceMetabolism {
     if (!Number.isInteger(id) || id < 0 || id >= this.dims.particleCount) return null;
     const index = this.chunks.findIndex(chunk => id >= chunk.offset && id < chunk.offset + chunk.count);
     if (index < 0) return null;
-    const [energy, ancestry] = await Promise.all([this.read(this.energy, id * 4, 4), this.read(this.lineage[index], (id - this.chunks[index].offset) * LINEAGE_WORDS * 4, LINEAGE_WORDS * 4)]);
+    const [energy, ancestry, activity] = await Promise.all([this.read(this.energy, id * 4, 4), this.read(this.lineage[index], (id - this.chunks[index].offset) * LINEAGE_WORDS * 4, LINEAGE_WORDS * 4), this.read(this.activity[index], (id - this.chunks[index].offset) * 4, 4)]);
     if (!energy[0] || !ancestry[0]) return null;
-    return { slotId: id, lifetime: ancestry[0], parentSlotId: ancestry[1] ? ancestry[1] - 1 : null, parentLifetime: ancestry[1] ? ancestry[2] : null, generation: ancestry[3], energyUnits: energy[0] };
+    return { slotId: id, lifetime: ancestry[0], parentSlotId: ancestry[1] ? ancestry[1] - 1 : null, parentLifetime: ancestry[1] ? ancestry[2] : null, generation: ancestry[3], energyUnits: energy[0], metabolicActivity: (activity[0] || ACTIVITY_UNIT) / ACTIVITY_UNIT };
   }
 
   async capture(): Promise<MetabolismState> {
     const [energy, food] = await Promise.all([this.read(this.energy), this.read(this.food)]);
     const lineage = new Uint32Array(this.dims.particleCount * LINEAGE_WORDS);
     for (const [i, buffer] of this.lineage.entries()) lineage.set(await this.read(buffer), this.chunks[i].offset * LINEAGE_WORDS);
-    return { energy, food, lineage };
+    const activity = new Uint32Array(this.dims.particleCount);
+    for (const [i, buffer] of this.activity.entries()) activity.set(await this.read(buffer), this.chunks[i].offset);
+    return { energy, food, lineage, activity };
   }
 
   restore(state: MetabolismState): void {
     if (state.energy.byteLength !== this.energy.size || state.food.byteLength !== this.food.size) throw new Error("Metabolism snapshot dimensions do not match");
     this.device.queue.writeBuffer(this.energy, 0, new Uint32Array(state.energy));
     this.device.queue.writeBuffer(this.food, 0, new Uint32Array(state.food));
+    if (state.activity) {
+      if (state.activity.length !== this.dims.particleCount) throw new Error("Activity snapshot dimensions do not match");
+      for (const [i, chunk] of this.chunks.entries()) this.device.queue.writeBuffer(this.activity[i], 0, new Uint32Array(state.activity.subarray(chunk.offset, chunk.offset + chunk.count)));
+    }
     if (state.lineage) {
       if (state.lineage.length !== this.dims.particleCount * LINEAGE_WORDS) throw new Error("Lineage snapshot dimensions do not match");
       for (const [i, chunk] of this.chunks.entries()) this.device.queue.writeBuffer(this.lineage[i], 0, new Uint32Array(state.lineage.subarray(chunk.offset * LINEAGE_WORDS, (chunk.offset + chunk.count) * LINEAGE_WORDS)));
@@ -347,7 +394,7 @@ export class ResourceMetabolism {
   }
 
   destroy(): void {
-    for (const buffer of [this.energy, ...this.lineage, this.food, this.counts, this.fieldUniform, ...this.uniforms]) buffer.destroy();
+    for (const buffer of [this.energy, ...this.lineage, ...this.activity, this.food, this.counts, this.fieldUniform, ...this.uniforms]) buffer.destroy();
     this.groups = [];
     this.replenishGroup = undefined;
     this.diffusionGroups = [];

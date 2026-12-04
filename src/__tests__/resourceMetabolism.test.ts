@@ -1,10 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { RESOURCE_UNIT, defaultMetabolism, resourceShare, resourceUnits, sanitizeMetabolism, reproductionTransfer, reproductionPair, diffuseResourcePair } from "../resourceMetabolism";
+import { RESOURCE_UNIT, defaultMetabolism, resourceShare, resourceUnits, sanitizeMetabolism, reproductionTransfer, reproductionPair, diffuseResourcePair, ACTIVITY_UNIT, MIN_ACTIVITY, MAX_ACTIVITY, activityScaledUnits, mutateActivity } from "../resourceMetabolism";
 
 describe("fixed-point metabolism", () => {
   it("is disabled by default and clamps invalid settings", () => {
     expect(sanitizeMetabolism(undefined)).toEqual(defaultMetabolism);
     expect(sanitizeMetabolism({ enabled: true, initialFood: -2, intake: 3, movementCost: 5, basalCost: NaN })).toMatchObject({ enabled: true, initialFood: 0, intake: 1, movementCost: 4, basalCost: defaultMetabolism.basalCost });
+  });
+  it("bounds inherited activity and scales both intake and upkeep", () => {
+    expect(mutateActivity(0, 0)).toBe(ACTIVITY_UNIT);
+    expect(mutateActivity(ACTIVITY_UNIT, 1024)).toBe(MAX_ACTIVITY);
+    expect(mutateActivity(ACTIVITY_UNIT, -1024)).toBe(MIN_ACTIVITY);
+    expect(activityScaledUnits(1000, MIN_ACTIVITY)).toBe(500);
+    expect(activityScaledUnits(1000, MAX_ACTIVITY)).toBe(1500);
+    expect(activityScaledUnits(RESOURCE_UNIT, MAX_ACTIVITY)).toBe(RESOURCE_UNIT);
   });
   it("funds offspring only from a living parent with sufficient energy", () => {
     expect(reproductionTransfer(60000, 50000, 20000)).toBe(20000);
