@@ -1,5 +1,5 @@
 export const minRayResolution = 360;
-export const maxRayResolution = 2160;
+export const maxRayResolution = 4320;
 export const defaultRayResolution = 1080;
 export const rayResolutionStep = 120;
 
