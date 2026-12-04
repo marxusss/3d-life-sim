@@ -2689,11 +2689,15 @@ export class RealtimeGpuSim3d {
       this.fieldTextureDirty = false;
     }
     let passStart = performance.now();
-    const clearPass = encoder.beginComputePass(useTimestamps ? { timestampWrites: this.timestampWrites(0, 1) } : undefined);
-    clearPass.setPipeline(this.clearBrushPipeline!);
-    clearPass.setBindGroup(0, this.getClearBindGroup());
-    clearPass.dispatchWorkgroups(Math.ceil((this.voxelCount() * 4) / 256));
-    clearPass.end();
+    if (this.nativeBrushClearEnabled && !useTimestamps) {
+      encoder.clearBuffer(this.brushBuffer!);
+    } else {
+      const clearPass = encoder.beginComputePass(useTimestamps ? { timestampWrites: this.timestampWrites(0, 1) } : undefined);
+      clearPass.setPipeline(this.clearBrushPipeline!);
+      clearPass.setBindGroup(0, this.getClearBindGroup());
+      clearPass.dispatchWorkgroups(Math.ceil((this.voxelCount() * 4) / 256));
+      clearPass.end();
+    }
     timings.clearBrushEncodeMs = performance.now() - passStart;
     for (let chunkIndex = 0; chunkIndex < this.particleChunks.length; chunkIndex += 1) {
       const chunk = this.particleChunks[chunkIndex];
@@ -2714,11 +2718,15 @@ export class RealtimeGpuSim3d {
     // exactly the classic clear -> deposit -> update -> field sequence and stays byte-identical.
     const ecologyReady = this.ecologyReady();
     if (ecologyReady) {
-      const ecoClear = encoder.beginComputePass();
-      ecoClear.setPipeline(this.clearBrushPipeline!);
-      ecoClear.setBindGroup(0, this.getEcologyClearBindGroup());
-      ecoClear.dispatchWorkgroups(Math.ceil((this.voxelCount() * 4) / 256));
-      ecoClear.end();
+      if (this.nativeBrushClearEnabled && !useTimestamps) {
+        encoder.clearBuffer(this.ecologyBrushBuffer!);
+      } else {
+        const ecoClear = encoder.beginComputePass();
+        ecoClear.setPipeline(this.clearBrushPipeline!);
+        ecoClear.setBindGroup(0, this.getEcologyClearBindGroup());
+        ecoClear.dispatchWorkgroups(Math.ceil((this.voxelCount() * 4) / 256));
+        ecoClear.end();
+      }
       const ecoDeposit = encoder.beginComputePass();
       ecoDeposit.setPipeline(this.ecologyDepositPipeline!);
       for (let chunkIndex = 0; chunkIndex < this.particleChunks.length; chunkIndex += 1) {
@@ -4741,6 +4749,7 @@ export class RealtimeGpuSim3d {
 
   // In-memory spatial sort. Set false to keep buffer order stable (e.g. for ribbon trails,
   // which select particles by slot, or state captures that assume seed order).
+  nativeBrushClearEnabled = false;
   particleSortEnabled = true;
   private static readonly SORT_INTERVAL_STEPS = 16;
 
