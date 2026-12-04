@@ -112,7 +112,8 @@ describe("cockpit pointer controls", () => {
 
   it("defaults to orbit and exposes the tool, strength and radius controls", () => {
     expect(appSource).toContain('const [pointerTool, setPointerTool] = useState<PointerTool>("orbit");');
-    expect(appSource).toContain('testId="pointer-tool-slider"');
+    expect(appSource).toContain('role="group" aria-label="Pointer tool"');
+    expect(appSource).toContain('aria-pressed={pointerTool === value}');
     expect(appSource).toContain('testId="pointer-strength-slider"');
     expect(appSource).toContain('testId="pointer-radius-slider"');
     expect(appSource).toContain('data-testid="pointer-tool-hint"');
