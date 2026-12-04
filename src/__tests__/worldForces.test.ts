@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_WORLD_FORCES, WORLD_FORCE_COUNT_WORD, WORLD_FORCE_START_WORD, WORLD_FORCE_UNIFORM_BYTES, sanitizeWorldForces, writeWorldForceUniforms } from "../worldForces";
+import { MAX_WORLD_FORCES, WORLD_FORCE_COUNT_WORD, WORLD_FORCE_START_WORD, WORLD_FORCE_WORDS, WORLD_FORCE_UNIFORM_BYTES, worldObjectSignedDistance, sanitizeWorldForces, writeWorldForceUniforms } from "../worldForces";
 
 describe("world forces", () => {
   it("packs enabled forces in the aligned GPU uniform layout", () => {
@@ -15,7 +15,7 @@ describe("world forces", () => {
     expect(u[WORLD_FORCE_COUNT_WORD]).toBe(2);
     expect(Array.from(f.slice(WORLD_FORCE_START_WORD, WORLD_FORCE_START_WORD + 5))).toEqual([0.25, 0, -0.5, 0.5, 2]);
     expect(u[WORLD_FORCE_START_WORD + 5]).toBe(1);
-    expect(u[WORLD_FORCE_START_WORD + 13]).toBe(3);
+    expect(u[WORLD_FORCE_START_WORD + WORLD_FORCE_WORDS + 5]).toBe(3);
   });
 
   it("rejects invalid kinds, duplicate IDs and limits object count", () => {
@@ -33,5 +33,24 @@ describe("world forces", () => {
     const u = new Uint32Array(buffer);
     writeWorldForceUniforms(f, u, undefined);
     expect(u[WORLD_FORCE_COUNT_WORD]).toBe(0);
+  });
+});
+
+describe("solid object geometry", () => {
+  it("packs a rotated box with a zero restitution setting", () => {
+    const objects = sanitizeWorldForces([{ id: "box", kind: "solid-box", strength: 0, halfExtents: [0.6, 0.1, 0.2], rotation: [0, 0, Math.PI / 2] }]);
+    const bytes = new ArrayBuffer(WORLD_FORCE_UNIFORM_BYTES);
+    const f = new Float32Array(bytes), u = new Uint32Array(bytes);
+    writeWorldForceUniforms(f, u, objects);
+    expect(u[WORLD_FORCE_COUNT_WORD]).toBe(1);
+    expect(u[WORLD_FORCE_START_WORD + 5]).toBe(5);
+    expect(f[WORLD_FORCE_START_WORD + 10]).toBeCloseTo(Math.SQRT1_2);
+    expect(worldObjectSignedDistance([0, 0.5, 0], objects[0])).toBeLessThan(0);
+    expect(worldObjectSignedDistance([0.5, 0, 0], objects[0])).toBeGreaterThan(0);
+  });
+  it("reports positive distance outside a sphere and negative inside", () => {
+    const [object] = sanitizeWorldForces([{ id: "sphere", kind: "solid-sphere", center: [0,0,0], radius: 0.5 }]);
+    expect(worldObjectSignedDistance([0,0,0], object)).toBeCloseTo(-0.5);
+    expect(worldObjectSignedDistance([1,0,0], object)).toBeCloseTo(0.5);
   });
 });

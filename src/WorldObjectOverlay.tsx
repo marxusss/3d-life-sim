@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent, RefObject } from "react";
 import { projectWorldToNdc, rayPointAtCameraDepth, worldToCamera, type CameraMath3d, type Vec3 } from "./cameraMath3d";
-import { MAX_WORLD_FORCES, type WorldForce } from "./worldForces";
+import { MAX_WORLD_FORCES, rotateWorldObjectPoint, worldObjectQuaternion, type WorldForce } from "./worldForces";
 
 type Axis = 0 | 1 | 2;
 type Point = [number, number, number];
-type Mode = "move" | "scale";
+type Mode = "move" | "scale" | "rotate";
 type Pose = Omit<CameraMath3d, "aspect">;
 type Props = {
   canvas: RefObject<HTMLCanvasElement | null>;
@@ -16,7 +16,7 @@ type Props = {
   update: (forces: WorldForce[]) => void;
 };
 type Drag = { id: string; initial: WorldForce; mode: Mode; axis: Axis | null; start: [number, number]; camera: CameraMath3d; width: number; height: number; pointerId?: number };
-const colors: Record<WorldForce["kind"], string> = { attract: "#63d8b4", repel: "#f29a88", vortex: "#91b7ff" };
+const colors: Record<WorldForce["kind"], string> = { attract: "#63d8b4", repel: "#f29a88", vortex: "#91b7ff", "solid-sphere": "#e8cf93", "solid-box": "#e8cf93" };
 const axisColors = ["#f27d81", "#86d39c", "#82aef8"];
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
 
@@ -30,7 +30,19 @@ export function transformWorldForce(drag: Drag, x: number, y: number): WorldForc
   const { initial, axis, camera, width, height, start, mode } = drag;
   if (mode === "scale") {
     const factor = Math.exp((x - start[0] - y + start[1]) / Math.max(1, Math.min(width, height) * 0.25));
+    if (initial.kind === "solid-box") {
+      const h: Point = [...(initial.halfExtents ?? [initial.radius, initial.radius, initial.radius])];
+      for (let i = 0; i < 3; i++) if (axis === null || axis === i) h[i] = clamp(h[i] * factor, 0.02, 2);
+      return { ...initial, halfExtents: h };
+    }
     return { ...initial, radius: clamp(initial.radius * factor, 0.02, 2) };
+  }
+  if (mode === "rotate") {
+    const rotation: Point = [...(initial.rotation ?? [0, 0, 0])];
+    const i = axis ?? 1;
+    const angle = rotation[i] + (x - start[0]) * 0.01;
+    rotation[i] = Math.atan2(Math.sin(angle), Math.cos(angle));
+    return { ...initial, rotation };
   }
   if (axis !== null) {
     const startPx = projectedEditorPoint(initial.center, camera, width, height);
@@ -122,7 +134,7 @@ export function WorldObjectOverlay(props: Props) {
       if (drag && (key === "escape" || key === "enter")) {
         event.preventDefault(); event.stopImmediatePropagation(); finish(key === "escape"); return;
       }
-      if (drag?.mode === "move" && ["x","y","z"].includes(key)) {
+      if (drag && ["x","y","z"].includes(key)) {
         event.preventDefault(); event.stopImmediatePropagation();
         drag.axis = "xyz".indexOf(key) as Axis;
         setAxis(drag.axis);
@@ -130,9 +142,9 @@ export function WorldObjectOverlay(props: Props) {
         return;
       }
       if (!force || drag) return;
-      if (key === "g" || key === "s") {
+      if (key === "g" || key === "s" || (key === "r" && force.kind === "solid-box")) {
         event.preventDefault(); event.stopImmediatePropagation();
-        begin(force, key === "g" ? "move" : "scale", null, mouse.current);
+        begin(force, key === "g" ? "move" : key === "r" ? "rotate" : "scale", null, mouse.current);
       } else if (key === "delete") {
         event.preventDefault(); event.stopImmediatePropagation();
         current.update(current.forces.filter(item => item.id !== force.id));
@@ -174,7 +186,20 @@ export function WorldObjectOverlay(props: Props) {
       if (!center) return null;
       const active = force.id === selected;
       const color = colors[force.kind];
-      const rings = [0,1,2].map(normal => {
+      const boxPaths: string[] = [];
+      if (force.kind === "solid-box") {
+        const h = force.halfExtents ?? [force.radius, force.radius, force.radius];
+        const q = worldObjectQuaternion(force);
+        const vertices = Array.from({ length: 8 }, (_, i) => {
+          const v = rotateWorldObjectPoint([i & 1 ? h[0] : -h[0], i & 2 ? h[1] : -h[1], i & 4 ? h[2] : -h[2]], q);
+          return point([v[0] + force.center[0], v[1] + force.center[1], v[2] + force.center[2]]);
+        });
+        for (let i = 0; i < 8; i++) for (const bit of [1, 2, 4]) if (!(i & bit)) {
+          const a = vertices[i], b = vertices[i | bit];
+          if (a && b) boxPaths.push(`M${a[0]},${a[1]} L${b[0]},${b[1]}`);
+        }
+      }
+      const rings = force.kind === "solid-box" ? boxPaths : [0,1,2].map(normal => {
         const coords: string[] = [];
         for (let step = 0; step <= 48; step++) {
           const theta = step * Math.PI / 24;
@@ -204,6 +229,6 @@ export function WorldObjectOverlay(props: Props) {
         })}
       </g>;
     })}
-    <text x={width / 2} y={height - 24} textAnchor="middle" fill="#ddd" fontSize="12">{mode ? `${mode}${axis === null ? "" : " " + "XYZ"[axis]} · Enter confirm · Esc cancel` : "G move · X/Y/Z constrain · S scale · Shift+D duplicate · Delete"}</text>
+    <text x={width / 2} y={height - 24} textAnchor="middle" fill="#ddd" fontSize="12">{mode ? `${mode}${axis === null ? "" : " " + "XYZ"[axis]} · Enter confirm · Esc cancel` : "G move · X/Y/Z constrain · S scale · R rotate box · Shift+D duplicate · Delete"}</text>
   </svg>;
 }

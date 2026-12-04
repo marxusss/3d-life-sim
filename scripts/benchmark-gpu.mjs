@@ -170,6 +170,11 @@ try {
     for (let round = 0; round < 2; round++) {
       for (const [name, patch] of round === 0 ? sweeps : [...sweeps].reverse()) {
         const controls = { ...reference, ...patch };
+        if (controls.renderLayer !== "particles") {
+          report.controlAudit.push({ round, name, controls, status: "unsupported", reason: "UI normalizes renderLayer to particles" });
+          await save();
+          continue;
+        }
         await stretchPage.evaluate(controls => {
           window.__lifesimSetSplatPrepass(true);
           window.__lifesimSetComputeSplat(true);

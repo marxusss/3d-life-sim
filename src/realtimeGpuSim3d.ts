@@ -6239,6 +6239,8 @@ struct WorldForce {
   mode: u32,
   pad0: u32,
   pad1: u32,
+  rotation: vec4f,
+  half_extents: vec4f,
 };
 
 struct SimConfig {
@@ -7135,6 +7137,96 @@ fn load_config_rule() -> Rule {
   return rule;
 }
 
+
+fn object_rotate(p: vec3f, q: vec4f) -> vec3f {
+  let t = 2.0 * cross(q.xyz, p);
+  return p + q.w * t + cross(q.xyz, t);
+}
+
+fn object_sdf(p: vec3f, object: WorldForce) -> f32 {
+  if (object.mode == 4u) { return length(p) - object.center_radius.w; }
+  let d = abs(p) - object.half_extents.xyz;
+  return length(max(d, vec3f(0.0))) + min(max(d.x, max(d.y, d.z)), 0.0);
+}
+
+fn object_normal(p: vec3f, object: WorldForce) -> vec3f {
+  if (object.mode == 4u) {
+    if (length(p) < 0.000001) { return vec3f(1.0, 0.0, 0.0); }
+    return normalize(p);
+  }
+  let d = abs(p) - object.half_extents.xyz;
+  let s = select(vec3f(-1.0), vec3f(1.0), p >= vec3f(0.0));
+  if (d.x >= d.y && d.x >= d.z) { return vec3f(s.x, 0.0, 0.0); }
+  if (d.y >= d.z) { return vec3f(0.0, s.y, 0.0); }
+  return vec3f(0.0, 0.0, s.z);
+}
+
+fn object_entry(a: vec3f, b: vec3f, object: WorldForce) -> f32 {
+  let v = b - a;
+  if (object.mode == 4u) {
+    let aa = dot(v, v);
+    if (aa < 0.000000000001) { return 2.0; }
+    let ab = dot(a, v);
+    let c = dot(a, a) - object.center_radius.w * object.center_radius.w;
+    let disc = ab * ab - aa * c;
+    if (disc < 0.0) { return 2.0; }
+    let t = (-ab - sqrt(disc)) / aa;
+    if (t >= 0.0 && t <= 1.0) { return t; }
+    return 2.0;
+  }
+  var entry = 0.0;
+  var exit = 1.0;
+  let h = object.half_extents.xyz;
+  for (var axis = 0u; axis < 3u; axis += 1u) {
+    if (abs(v[axis]) < 0.0000001) {
+      if (abs(a[axis]) > h[axis]) { return 2.0; }
+    } else {
+      let t0 = (-h[axis] - a[axis]) / v[axis];
+      let t1 = (h[axis] - a[axis]) / v[axis];
+      entry = max(entry, min(t0, t1));
+      exit = min(exit, max(t0, t1));
+      if (entry > exit) { return 2.0; }
+    }
+  }
+  return entry;
+}
+
+struct ObjectCollision {
+  position: vec3f,
+  velocity: vec3f,
+};
+
+fn collide_world_objects(start: vec3f, finish: vec3f, input_velocity: vec3f, config: SimConfig) -> ObjectCollision {
+  var p = finish;
+  var v = input_velocity;
+  for (var i = 0u; i < min(config.world_force_count, ${MAX_WORLD_FORCES}u); i += 1u) {
+    let object = config.world_forces[i];
+    if (object.mode != 4u && object.mode != 5u) { continue; }
+    let q = select(object.rotation, vec4f(0.0, 0.0, 0.0, 1.0), object.mode == 4u);
+    let inverse = vec4f(-q.xyz, q.w);
+    let a = object_rotate(start - object.center_radius.xyz, inverse);
+    let b = object_rotate(p - object.center_radius.xyz, inverse);
+    let start_distance = object_sdf(a, object);
+    let end_distance = object_sdf(b, object);
+    var contact = b;
+    var collided = end_distance < 0.0;
+    if (start_distance >= 0.0) {
+      let t = object_entry(a, b, object);
+      if (t <= 1.0) { contact = mix(a, b, t); collided = true; }
+    }
+    if (!collided) { continue; }
+    let normal_local = object_normal(contact, object);
+    let surface = contact + normal_local * (max(0.0, -object_sdf(contact, object)) + 0.0001);
+    let normal = object_rotate(normal_local, q);
+    p = object.center_radius.xyz + object_rotate(surface, q);
+    let inward = dot(v, normal);
+    if (inward < 0.0) {
+      v -= (1.0 + clamp(object.strength, 0.0, 1.0)) * inward * normal;
+    }
+  }
+  return ObjectCollision(p, v);
+}
+
 @compute @workgroup_size(256)
 fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
   let i = gid.x;
@@ -7447,6 +7539,7 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
     var world_push = vec3f(0.0);
     for (var f = 0u; f < min(config.world_force_count, ${MAX_WORLD_FORCES}u); f += 1u) {
       let force = config.world_forces[f];
+      if (force.mode > 3u) { continue; }
       let delta = particle.pos_cohort.xyz - force.center_radius.xyz;
       let d = length(delta);
       let radius = max(0.02, force.center_radius.w);
@@ -7497,6 +7590,11 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
   }
   // Pointer brush slip is applied after the anti-oscillation guard so user input always steers.
   position = position + pointer_push;
+  if (config.world_force_count > 0u) {
+    let collision = collide_world_objects(particle.pos_cohort.xyz, position, velocity, config);
+    position = collision.position;
+    velocity = collision.velocity;
+  }
   if (config.domain_shape == 0u) {
   if (config.boundary_mode == 0u) {
     if (position.x < -1.0 || position.x > 1.0) {
