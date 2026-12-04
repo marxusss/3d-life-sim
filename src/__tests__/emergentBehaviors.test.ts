@@ -75,6 +75,6 @@ describe("emergent behaviors", () => {
   it("quorum arrest reuses the quorum threshold and damps velocity above it", () => {
     const update = liveShaderSources.particleUpdate;
     expect(update).toContain("let quorate = smoothstep(config.quorum_threshold, config.quorum_threshold + 0.1, dens_norm);");
-    expect(update).toContain("velocity = velocity * (1.0 - config.quorum_arrest * quorate * 0.95);");
+    expect(update).toContain("velocity = velocity * (1.0 - clamp(config.quorum_arrest * quorate * 0.95 * local_rate, 0.0, 1.0));");
   });
 });

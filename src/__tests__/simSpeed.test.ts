@@ -125,7 +125,7 @@ describe("fractional velocity steps compose like full-speed physics", () => {
     expect(liveShaderSources.particleUpdate).toContain("fn velocity_drag_factor(drag: f32, time_scale: f32) -> f32");
     expect(liveShaderSources.particleUpdate).toContain("return pow(clamp(drag, 0.0, 1.0), time_scale);");
     expect(liveShaderSources.particleUpdate).toContain("return (1.0 - drag_factor) / max(0.000001, 1.0 - drag);");
-    expect(update).toContain("let drag_factor = velocity_drag_factor(config.drag, time_scale);");
+    expect(update).toContain("let drag_factor = velocity_drag_factor(config.drag, select(time_scale, min(time_scale, 1.0), config.drag < 0.0));");
     expect(update).toContain("let force_factor = velocity_force_factor(config.drag, drag_factor, time_scale);");
     expect(update).toContain("var velocity = particle.vel_id.xyz * drag_factor + force * force_factor;");
     // The drag integration must not lerp velocity. (The initial-conditions morph legitimately uses
@@ -191,9 +191,11 @@ describe("3D sensor frame stability", () => {
     expect(guard).toContain("sideways_velocity + previous_dir");
     expect(update).toContain("velocity = guard_velocity_reversal(particle.vel_id.xyz, velocity);");
     expect(update).toContain("let displacement = guard_velocity_reversal(");
-    expect(update).toContain("particle.vel_id.xyz * config.dt");
-    expect(update).toContain("velocity * config.dt + strafe * config.strafe_power * config.dt");
+    expect(update).toContain("let local_dt = config.dt * local_rate;");
+    expect(update).toContain("particle.vel_id.xyz * local_dt");
+    expect(update).toContain("velocity * local_dt + strafe * config.strafe_power * local_dt");
     expect(update).toContain("var position = particle.pos_cohort.xyz + displacement;");
     expect(update).not.toContain("var position = particle.pos_cohort.xyz + velocity * config.dt + strafe * config.strafe_power * config.dt;");
+    expect(update).not.toContain("var position = particle.pos_cohort.xyz + velocity * local_dt + strafe * config.strafe_power * local_dt;");
   });
 });
