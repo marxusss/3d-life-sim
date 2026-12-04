@@ -304,6 +304,17 @@ try {
   report.particlePool = { erase, paint };
   console.log("PARTICLE_POOL " + JSON.stringify(report.particlePool));
   await save();
+  const solids = [
+    { id: "sphere", kind: "solid-sphere", enabled: true, center: [0, 0, 0], radius: 0.3, strength: 0.5 },
+    { id: "box", kind: "solid-box", enabled: true, center: [0.24, 0, 0], radius: 0.2, halfExtents: [0.18, 0.25, 0.12], rotation: [0, 0.5, 0.35], strength: 0.5 }
+  ];
+  const collision = await page.evaluate(o => window.__lifesimPointerProbe(o), { tool: "attract", center: [0, 0, 0], strength: 2, radius: 1, steps: 12, settleSteps: 8, particleCount: 8192, worldForces: solids });
+  const blockedPaint = await page.evaluate(o => window.__lifesimPointerProbe(o), { tool: "paint-particles", center: [0, 0, 0], strength: 2, radius: 0.1, steps: 8, settleSteps: 8, particleCount: 8192, initialPopulationFraction: 0, worldForces: solids });
+  const freePaint = await page.evaluate(o => window.__lifesimPointerProbe(o), { tool: "paint-particles", center: [-0.6, 0, 0], strength: 2, radius: 0.1, steps: 8, settleSteps: 8, particleCount: 8192, initialPopulationFraction: 0, worldForces: solids });
+  report.solidLifecycle = { collision, blockedPaint, freePaint };
+  console.log("SOLID_LIFECYCLE " + JSON.stringify(report.solidLifecycle));
+  await save();
+  if (!collision || !blockedPaint || !freePaint || collision.activeBefore < 8000 || collision.activeAfter < 8000 || blockedPaint.activeAfter !== 0 || freePaint.activeAfter === 0 || [collision, blockedPaint, freePaint].some(x => x.insideSolidsBefore || x.insideSolidsAfterBrush || x.insideSolidsAfter)) throw new Error("Solid collision lifecycle regression");
   report.pageErrors = errors;
   if (errors.length) report.failures.push("Page errors occurred");
   if (report.failures.length) throw new Error(report.failures.join("; "));

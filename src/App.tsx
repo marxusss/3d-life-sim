@@ -18,7 +18,7 @@ import { decodeWorldSnapshot, encodeWorldSnapshot } from "./worldSnapshot";
 import { WorldSnapshotPanel } from "./WorldSnapshotPanel";
 import { WorldForcePanel } from "./WorldForcePanel";
 import { WorldObjectOverlay } from "./WorldObjectOverlay";
-import { sanitizeWorldForces } from "./worldForces";
+import { isSolidWorldObject, sanitizeWorldForces, worldObjectSignedDistance, type WorldForce } from "./worldForces";
 import {
   defaultGpuSim3dConfig,
   GpuSim3dSummary,
@@ -229,6 +229,7 @@ declare global {
       initialPopulationFraction?: number;
       paintCohort?: number;
       settleSteps?: number;
+      worldForces?: WorldForce[];
     }) => Promise<{
       tool: PointerForceTool;
       center: [number, number, number];
@@ -244,6 +245,9 @@ declare global {
       activeAfterBrush: number;
       activeAfter: number;
       paintedCohortCount: number;
+      insideSolidsBefore: number;
+      insideSolidsAfterBrush: number;
+      insideSolidsAfter: number;
     } | null>;
   }
 }
@@ -2620,7 +2624,7 @@ export function App() {
         recycleEnabled: false,
         initialPopulationFraction: options.initialPopulationFraction ?? 1,
         paintCohort: options.paintCohort ?? 0,
-        worldForces: options.persistent ? [{ id: "probe", kind: tool, center, strength, radius, enabled: true }] : []
+        worldForces: options.worldForces ?? (options.persistent ? [{ id: "probe", kind: tool, center, strength, radius, enabled: true }] : [])
       });
       const meanRadius = (particles: Float32Array, indices: number[]) => {
         if (indices.length === 0) return 0;
@@ -2659,6 +2663,14 @@ export function App() {
           for (let k = 3; k < data.length; k += PARTICLE_STRIDE) if (data[k] >= 0) count++;
           return count;
         };
+        const solids = (probeConfig.worldForces ?? []).filter(object => object.enabled && isSolidWorldObject(object));
+        const insideSolids = (data: Float32Array) => {
+          let count = 0;
+          for (let k = 0; k < data.length; k += PARTICLE_STRIDE) {
+            if (data[k + 3] >= 0 && solids.some(object => worldObjectSignedDistance([data[k], data[k + 1], data[k + 2]], object) < -0.00001)) count++;
+          }
+          return count;
+        };
         const brushResult = await sim.captureParticles(TRACKING_PARTICLE_READBACK_LIMIT);
         if (!brushResult) throw new Error("Pointer probe could not capture brush result");
         if ((options.settleSteps ?? 0) > 0) await sim.advanceSteps(canvas, probeConfig, clampInteger(options.settleSteps, 0, 240));
@@ -2687,7 +2699,10 @@ export function App() {
           activeBefore: activeCount(beforeParticles),
           activeAfterBrush: activeCount(brushResult),
           activeAfter: activeCount(afterParticles),
-          paintedCohortCount: allIndices.filter(index => afterParticles[index * PARTICLE_STRIDE + 3] === probeConfig.paintCohort).length
+          paintedCohortCount: allIndices.filter(index => afterParticles[index * PARTICLE_STRIDE + 3] === probeConfig.paintCohort).length,
+          insideSolidsBefore: insideSolids(beforeParticles),
+          insideSolidsAfterBrush: insideSolids(brushResult),
+          insideSolidsAfter: insideSolids(afterParticles)
         };
       } finally {
         try {
