@@ -70,6 +70,42 @@ try {
       await save();
       console.log(JSON.stringify({ name, particleCount: result.particleCount, medianStepMs: result.medianMs / result.steps }));
     }
+    await page.evaluate(() => window.__lifesimSetPlaying(true));
+    await page.waitForFunction(() => window.__lifesimDiagnostics?.().playing === true);
+    await page.waitForTimeout(1200);
+    const live = await page.evaluate(async () => {
+      const read = () => window.__lifesimDiagnostics();
+      const windows = [];
+      for (let sample = 0; sample < 3; sample++) {
+        const start = performance.now();
+        const first = read();
+        let last = first.renderer;
+        let completed = 0;
+        const frameIntervalsMs = [];
+        let lastCompletion = start;
+        while (performance.now() - start < 1500) {
+          await new Promise(requestAnimationFrame);
+          const next = read().renderer;
+          if (next && next !== last) {
+            const now = performance.now();
+            frameIntervalsMs.push(now - lastCompletion);
+            lastCompletion = now;
+            completed++;
+            last = next;
+          }
+        }
+        const end = read();
+        windows.push({ elapsedMs: performance.now() - start, completed, frameIntervalsMs, stepDelta: (end.renderer?.timestep ?? 0) - (first.renderer?.timestep ?? 0), lastTimings: end.renderer?.timings });
+      }
+      return { windows, config: read().liveConfig, controls: read().controls };
+    });
+    await page.evaluate(() => window.__lifesimSetPlaying(false));
+    await page.waitForFunction(() => window.__lifesimDiagnostics?.().playing === false);
+    if (live.windows.some(w => w.completed === 0 || w.stepDelta <= 0)) throw new Error("Live render stalled: " + name);
+    report.live ??= [];
+    report.live.push({ name, flags: values, ...live });
+    await save();
+    console.log(JSON.stringify({ name, live: live.windows.map(w => ({ fps: w.completed * 1000 / w.elapsedMs, stepsPerSecond: w.stepDelta * 1000 / w.elapsedMs })) }));
   }
   for (const ecology of [false, true]) {
     const opts = { particleCount: 8192, steps: 12, config: { width: 32, height: 32, depth: 32, seed: 42, speciesForce: ecology ? 0.5 : 0, predator: 0, alarm: 0, cyclicPursuit: 0 } };
