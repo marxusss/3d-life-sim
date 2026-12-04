@@ -1,10 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { RESOURCE_UNIT, defaultMetabolism, resourceShare, resourceUnits, sanitizeMetabolism } from "../resourceMetabolism";
+import { RESOURCE_UNIT, defaultMetabolism, resourceShare, resourceUnits, sanitizeMetabolism, reproductionTransfer, reproductionPair } from "../resourceMetabolism";
 
 describe("fixed-point metabolism", () => {
   it("is disabled by default and clamps invalid settings", () => {
     expect(sanitizeMetabolism(undefined)).toEqual(defaultMetabolism);
     expect(sanitizeMetabolism({ enabled: true, initialFood: -2, intake: 3, movementCost: 5, basalCost: NaN })).toMatchObject({ enabled: true, initialFood: 0, intake: 1, movementCost: 4, basalCost: defaultMetabolism.basalCost });
+  });
+  it("funds offspring only from a living parent with sufficient energy", () => {
+    expect(reproductionTransfer(60000, 50000, 20000)).toBe(20000);
+    expect(reproductionTransfer(40000, 50000, 20000)).toBe(0);
+    expect(reproductionTransfer(20000, 10000, 20000)).toBe(0);
+    expect(reproductionTransfer(60000, 50000, 0)).toBe(0);
+  });
+  it("pairs disjoint slots deterministically and rotates the partner", () => {
+    for (const count of [2, 3, 7, 8192]) for (const tick of [0,1,2,65535]) {
+      const pairs = Array.from({ length: Math.floor(count / 2) }, (_, i) => reproductionPair(i, count, tick));
+      expect(new Set(pairs.flat()).size).toBe(Math.floor(count / 2) * 2);
+      expect(pairs.flat().every(i => i >= 0 && i < count)).toBe(true);
+    }
+    expect(reproductionPair(0, 8, 0)).not.toEqual(reproductionPair(0, 8, 1));
   });
   it("preserves exact integer budgets under contention", () => {
     for (const occupants of [1, 3, 127, 8192]) {

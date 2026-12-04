@@ -8,21 +8,24 @@ export type MetabolismConfig = {
   movementCost: number;
   intake: number;
   replenishment: number;
+  reproduction?: boolean;
+  reproductionThreshold?: number;
+  offspringEnergy?: number;
 };
 
 export type MetabolismState = { energy: Uint32Array; food: Uint32Array };
 
 export const defaultMetabolism: MetabolismConfig = {
-  enabled: false, initialFood: 1, initialEnergy: 0.5, basalCost: 0.005, movementCost: 0.2, intake: 0.02, replenishment: 0.001
+  enabled: false, initialFood: 1, initialEnergy: 0.5, basalCost: 0.005, movementCost: 0.2, intake: 0.02, replenishment: 0.001, reproduction: false, reproductionThreshold: 0.9, offspringEnergy: 0.3
 };
 
 export function sanitizeMetabolism(value: unknown): MetabolismConfig {
   const source = value && typeof value === "object" ? value as Record<string, unknown> : {};
-  const bounded = (key: keyof Omit<MetabolismConfig, "enabled">, max = 1) => {
+  const bounded = (key: "initialFood" | "initialEnergy" | "basalCost" | "movementCost" | "intake" | "replenishment" | "reproductionThreshold" | "offspringEnergy", max = 1) => {
     const n = source[key];
-    return typeof n === "number" && Number.isFinite(n) ? Math.max(0, Math.min(max, n)) : defaultMetabolism[key];
+    return typeof n === "number" && Number.isFinite(n) ? Math.max(0, Math.min(max, n)) : defaultMetabolism[key]!;
   };
-  return { enabled: source.enabled === true, initialFood: bounded("initialFood"), initialEnergy: bounded("initialEnergy"), basalCost: bounded("basalCost"), movementCost: bounded("movementCost", 4), intake: bounded("intake"), replenishment: bounded("replenishment") };
+  return { enabled: source.enabled === true, initialFood: bounded("initialFood"), initialEnergy: bounded("initialEnergy"), basalCost: bounded("basalCost"), movementCost: bounded("movementCost", 4), intake: bounded("intake"), replenishment: bounded("replenishment"), reproduction: source.reproduction === true, reproductionThreshold: bounded("reproductionThreshold"), offspringEnergy: bounded("offspringEnergy") };
 }
 
 export function resourceUnits(value: number): number {
@@ -31,6 +34,17 @@ export function resourceUnits(value: number): number {
 
 export function resourceShare(food: number, occupants: number, intake: number, room: number): number {
   return occupants > 0 ? Math.min(Math.floor(food / occupants), intake, room) : 0;
+}
+
+export function reproductionTransfer(parent: number, threshold: number, offspring: number): number {
+  return offspring > 0 && parent >= threshold && parent > offspring ? offspring : 0;
+}
+
+export function reproductionPair(index: number, count: number, tick: number): [number, number] {
+  const half = Math.floor(count / 2);
+  if (index < 0 || index >= half) throw new Error("Invalid reproduction pair index");
+  const start = count % 2 === 1 && tick % 2 === 1 ? 1 : 0;
+  return [start + index, start + half + (index + tick % half) % half];
 }
 
 type Dimensions = { width: number; height: number; depth: number; particleCount: number };
@@ -42,7 +56,8 @@ struct Particle { pos_cohort: vec4f, vel_id: vec4f }
 struct Params {
   width: u32, height: u32, depth: u32, count: u32,
   initial_energy: u32, basal_cost: u32, intake: u32, replenishment: u32,
-  movement_cost: f32, elapsed: f32, pad_a: u32, pad_b: u32,
+  movement_cost: f32, elapsed: f32, birth_threshold: u32, offspring_energy: u32,
+  tick: u32, pad_a: u32, pad_b: u32, pad_c: u32,
 }
 @group(0) @binding(0) var<storage, read_write> agents: array<Particle>;
 @group(0) @binding(1) var<storage, read> old_agents: array<Particle>;
@@ -89,6 +104,27 @@ fn feed_agents(@builtin(global_invocation_id) gid: vec3u) {
 }
 
 @compute @workgroup_size(256)
+fn reproduce_agents(@builtin(global_invocation_id) gid: vec3u) {
+  let half_count = params.count / 2u;
+  if (gid.x >= half_count || params.offspring_energy == 0u) { return; }
+  let start = select(0u, 1u, params.count % 2u == 1u && params.tick % 2u == 1u);
+  let first = start + gid.x;
+  let second = start + half_count + (gid.x + params.tick % half_count) % half_count;
+  let first_alive = agents[first].pos_cohort.w >= 0.0;
+  let second_alive = agents[second].pos_cohort.w >= 0.0;
+  if (first_alive == second_alive) { return; }
+  let parent_index = select(second, first, first_alive);
+  let child_index = select(first, second, first_alive);
+  let parent_id = identities[parent_index];
+  let child_id = identities[child_index];
+  let stored = energy_by_id[parent_id];
+  if (stored < params.birth_threshold || stored <= params.offspring_energy) { return; }
+  energy_by_id[parent_id] = stored - params.offspring_energy;
+  energy_by_id[child_id] = params.offspring_energy;
+  agents[child_index] = agents[parent_index];
+}
+
+@compute @workgroup_size(256)
 fn replenish_food(@builtin(global_invocation_id) gid: vec3u) {
   let cell = gid.x;
   if (cell >= params.width * params.height * params.depth) { return; }
@@ -107,8 +143,9 @@ export class ResourceMetabolism {
   private countPipeline!: GPUComputePipeline;
   private feedPipeline!: GPUComputePipeline;
   private replenishPipeline!: GPUComputePipeline;
+  private reproductionPipeline!: GPUComputePipeline;
   private readonly voxelCount: number;
-  private groups: { current: GPUBuffer; previous: GPUBuffer; ids: GPUBuffer; count: GPUBindGroup; feed: GPUBindGroup }[][] = [];
+  private groups: { current: GPUBuffer; previous: GPUBuffer; ids: GPUBuffer; count: GPUBindGroup; feed: GPUBindGroup; reproduce: GPUBindGroup }[][] = [];
   private replenishGroup?: GPUBindGroup;
 
   private constructor(private readonly device: GPUDevice, private readonly dims: Dimensions, chunks: number, settings: MetabolismConfig) {
@@ -119,16 +156,16 @@ export class ResourceMetabolism {
     new Uint32Array(this.food.getMappedRange()).fill(resourceUnits(settings.initialFood));
     this.food.unmap();
     this.counts = device.createBuffer({ size: this.voxelCount * 8, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-    this.uniforms = Array.from({ length: chunks }, () => device.createBuffer({ size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }));
-    this.fieldUniform = device.createBuffer({ size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.uniforms = Array.from({ length: chunks }, () => device.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }));
+    this.fieldUniform = device.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   }
 
   static async create(device: GPUDevice, dims: Dimensions, chunks: number, settings: MetabolismConfig): Promise<ResourceMetabolism> {
     const result = new ResourceMetabolism(device, dims, chunks, settings);
     try {
       const module = device.createShaderModule({ label: "resource metabolism", code: shader });
-      [result.countPipeline, result.feedPipeline, result.replenishPipeline] = await Promise.all(
-        ["count_agents", "feed_agents", "replenish_food"].map(entryPoint => device.createComputePipelineAsync({ label: entryPoint, layout: "auto", compute: { module, entryPoint } }))
+      [result.countPipeline, result.feedPipeline, result.replenishPipeline, result.reproductionPipeline] = await Promise.all(
+        ["count_agents", "feed_agents", "replenish_food", "reproduce_agents"].map(entryPoint => device.createComputePipelineAsync({ label: entryPoint, layout: "auto", compute: { module, entryPoint } }))
       );
       return result;
     } catch (error) {
@@ -137,10 +174,11 @@ export class ResourceMetabolism {
     }
   }
 
-  private params(count: number, settings: MetabolismConfig, elapsed: number): Uint32Array {
-    const data = new Uint32Array(12);
+  private params(count: number, settings: MetabolismConfig, elapsed: number, tick: number): Uint32Array {
+    const data = new Uint32Array(16);
     data.set([this.dims.width, this.dims.height, this.dims.depth, count, resourceUnits(settings.initialEnergy), resourceUnits(settings.basalCost * elapsed), resourceUnits(settings.intake * elapsed), resourceUnits(settings.replenishment * elapsed)]);
     new Float32Array(data.buffer).set([settings.movementCost, elapsed], 8);
+    data.set([resourceUnits(settings.reproductionThreshold ?? 0.9), settings.reproduction ? resourceUnits(settings.offspringEnergy ?? 0.3) : 0, tick >>> 0], 10);
     return data;
   }
 
@@ -151,15 +189,16 @@ export class ResourceMetabolism {
     const binding = (index: number, buffer: GPUBuffer) => ({ binding: index, resource: { buffer } });
     const count = this.device.createBindGroup({ layout: this.countPipeline.getBindGroupLayout(0), entries: [binding(0, chunk.current), binding(5, this.counts), binding(6, this.uniforms[index])] });
     const feed = this.device.createBindGroup({ layout: this.feedPipeline.getBindGroupLayout(0), entries: [binding(0, chunk.current), binding(1, chunk.previous), binding(2, chunk.ids), binding(3, this.energy), binding(4, this.food), binding(5, this.counts), binding(6, this.uniforms[index])] });
-    const entry = { current: chunk.current, previous: chunk.previous, ids: chunk.ids, count, feed };
+    const reproduce = this.device.createBindGroup({ layout: this.reproductionPipeline.getBindGroupLayout(0), entries: [binding(0, chunk.current), binding(2, chunk.ids), binding(3, this.energy), binding(6, this.uniforms[index])] });
+    const entry = { current: chunk.current, previous: chunk.previous, ids: chunk.ids, count, feed, reproduce };
     cached.push(entry);
     return entry;
   }
 
-  encode(encoder: GPUCommandEncoder, chunks: Chunk[], settings: MetabolismConfig, elapsed: number): void {
+  encode(encoder: GPUCommandEncoder, chunks: Chunk[], settings: MetabolismConfig, elapsed: number, tick: number): void {
     if (!settings.enabled || elapsed <= 0) return;
-    for (const [i, chunk] of chunks.entries()) this.device.queue.writeBuffer(this.uniforms[i], 0, this.params(chunk.count, settings, elapsed));
-    this.device.queue.writeBuffer(this.fieldUniform, 0, this.params(0, settings, elapsed));
+    for (const [i, chunk] of chunks.entries()) this.device.queue.writeBuffer(this.uniforms[i], 0, this.params(chunk.count, settings, elapsed, tick));
+    this.device.queue.writeBuffer(this.fieldUniform, 0, this.params(0, settings, elapsed, tick));
     encoder.clearBuffer(this.counts);
     const groups = chunks.map((chunk, index) => this.chunkGroups(chunk, index));
     const count = encoder.beginComputePass({ label: "resource occupancy" });
@@ -176,6 +215,16 @@ export class ResourceMetabolism {
       feed.dispatchWorkgroups(Math.ceil(chunk.count / 256));
     }
     feed.end();
+    if (settings.reproduction) {
+      const birth = encoder.beginComputePass({ label: "energy-funded reproduction" });
+      birth.setPipeline(this.reproductionPipeline);
+      for (const [i, chunk] of chunks.entries()) {
+        if (chunk.count < 2) continue;
+        birth.setBindGroup(0, groups[i].reproduce);
+        birth.dispatchWorkgroups(Math.ceil(Math.floor(chunk.count / 2) / 256));
+      }
+      birth.end();
+    }
     this.replenishGroup ??= this.device.createBindGroup({ layout: this.replenishPipeline.getBindGroupLayout(0), entries: [
       { binding: 4, resource: { buffer: this.food } }, { binding: 5, resource: { buffer: this.counts } }, { binding: 6, resource: { buffer: this.fieldUniform } }
     ] });
