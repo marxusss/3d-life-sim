@@ -509,6 +509,27 @@ try {
   console.log("NATURAL_SELECTION " + JSON.stringify(report.naturalSelection));
   await save();
   if (trials.some(t => t.rich.high <= t.rich.low || t.rich.high <= 4 || t.rich.maxGeneration < 2 || t.scarce.high !== 0 || t.scarce.low !== 4 || t.scarce.meanActivity !== 0.5)) throw new Error("Controlled selection or multigeneration inheritance regression");
+  const regionConfig = { ...metabolicConfig, depositMass: 0, metabolism: { ...metabolicConfig.metabolism, initialFood: 0, intake: 0, replenishment: 0 } };
+  const regionOptions = { ...foodOptions, config: regionConfig, seedParticles: [], measureField: true };
+  const sourceRegion = { id: "food-source", kind: "food-source", center: [1/64,1/64,1/64], radius: 0.02, shape: "box", halfExtents: [0.05,0.02,0.02], rotation: [0,0,Math.PI/2], strength: 0.5, enabled: true };
+  const sinkRegion = { id: "food-sink", kind: "food-sink", center: [1/64,3/64,1/64], radius: 0.02, strength: 0.25, enabled: true };
+  const regionsOnly = await probeMaterial([sourceRegion], regionOptions);
+  const regionsCombined = await probeMaterial([sourceRegion, sinkRegion], regionOptions);
+  const regionsReversed = await probeMaterial([sinkRegion, sourceRegion], regionOptions);
+  const regionsDisabled = await probeMaterial([{ ...sourceRegion, enabled: false }, sinkRegion], regionOptions);
+  const regionsReplay = await probeMaterial([sourceRegion, sinkRegion], { ...regionOptions, settleSteps: 1, snapshotRoundTrip: true });
+  const regionsTwo = await probeMaterial([sourceRegion, sinkRegion], { ...regionOptions, settleSteps: 1 });
+  const regionSummary = p => ({ stock: p?.metabolismStats?.foodUnits, depleted: p?.metabolismStats?.depletedVoxels, active: p?.activeAfter, trail: p?.fieldDensitySum });
+  report.foodRegions = { source: regionSummary(regionsOnly), combined: regionSummary(regionsCombined), reversed: regionSummary(regionsReversed), disabled: regionSummary(regionsDisabled), twoSteps: regionSummary(regionsTwo), replay: regionSummary(regionsReplay) };
+  console.log("FOOD_REGIONS " + JSON.stringify(report.foodRegions));
+  await save();
+  if (!regionsOnly || regionsOnly.metabolismStats?.foodUnits !== 1.5*u || regionsOnly.metabolismStats.depletedVoxels !== 64**3 - 3 ||
+      !regionsCombined || regionsCombined.metabolismStats?.foodUnits !== 1.25*u ||
+      !regionsReversed || regionsReversed.metabolismStats?.foodUnits !== 1.25*u ||
+      !regionsDisabled || regionsDisabled.metabolismStats?.foodUnits !== 0 ||
+      !regionsTwo || regionsTwo.metabolismStats?.foodUnits !== 2.5*u ||
+      !regionsReplay || JSON.stringify(regionsTwo.metabolismStats) !== JSON.stringify(regionsReplay.metabolismStats) ||
+      [regionsOnly, regionsCombined, regionsReversed, regionsDisabled, regionsTwo, regionsReplay].some(p => p.activeAfter !== 0 || p.fieldDensitySum !== 0)) throw new Error("Spatial food region, rotated geometry, net accounting or replay regression");
   report.pageErrors = errors;
   if (errors.length) report.failures.push("Page errors occurred");
   if (report.failures.length) throw new Error(report.failures.join("; "));
