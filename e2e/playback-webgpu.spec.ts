@@ -29,7 +29,8 @@ test("pause stops stepping while rendering continues, and restart resumes with c
   await expect(page.getByTestId("preset-select")).toBeVisible();
   await expect.poll(async () => (await readProfile(page)).webgpu?.checked, { timeout: 30_000 }).toBe(true);
   const probe = await readProfile(page);
-  test.skip(!probe.webgpu?.deviceOk, "This browser has no usable WebGPU device.");
+  if (process.env.LIFESIM_REAL_GPU === "1") expect(probe.webgpu?.deviceOk).toBe(true);
+  else test.skip(!probe.webgpu?.deviceOk, "This browser has no usable WebGPU device.");
 
   const shell = page.locator("main.app-shell");
   await expect(shell).not.toHaveClass(/panel-collapsed/);
@@ -87,4 +88,87 @@ test("pause stops stepping while rendering continues, and restart resumes with c
   expect(restarted.liveConfig.seed).toBe(restartSeed);
   await expect(page.getByTestId("seed-input")).toHaveValue(String(restartSeed));
   await expect.poll(async () => (await readProfile(page)).frames, { timeout: 60_000 }).toBeGreaterThan(restarted.frames);
+});
+
+
+test("world editor and authored cohorts survive a real UI snapshot round trip", async ({ page }) => {
+  await page.goto("/?particles=2048");
+  await expect.poll(async () => (await readProfile(page)).webgpu?.checked, { timeout: 30_000 }).toBe(true);
+  if (process.env.LIFESIM_REAL_GPU === "1") expect((await readProfile(page)).webgpu?.deviceOk).toBe(true);
+  else test.skip(!(await readProfile(page)).webgpu?.deviceOk, "This browser has no usable WebGPU device.");
+  await expect.poll(async () => (await readProfile(page)).frames, { timeout: 60_000 }).toBeGreaterThan(2);
+  await openSettings(page);
+  await page.getByTestId("play-toggle").click();
+  await expect(page.getByTestId("play-toggle")).toHaveText("Play");
+  await page.locator("#control-panel summary", { hasText: "World forces" }).click();
+  await page.getByTestId("add-force-portal").click();
+  const selection = page.getByTestId("world-force-select");
+  const first = await selection.inputValue();
+  await page.getByTestId("add-force-portal").click();
+  const second = await selection.inputValue();
+  expect(second).not.toBe(first);
+  await page.getByLabel("Destination", { exact: true }).selectOption(first);
+  await page.getByLabel("Allowed cohort").selectOption("0");
+  await selection.selectOption(first);
+  await page.getByLabel("Destination", { exact: true }).selectOption(second);
+  await expect(page.getByTestId("portal-link-status")).toHaveText("Linked in both directions.");
+  await page.locator("#control-panel summary", { hasText: "Interact" }).click();
+  await page.getByTestId("inspection-mode-checkbox").check();
+  await page.getByTestId("inspection-cohort-select").selectOption("0");
+  await page.locator("#control-panel summary", { hasText: "Cohort genotypes" }).click();
+  const genotype = page.getByTestId("cohort-rule-panel");
+  await expect(genotype.getByLabel("Target", { exact: true })).toHaveValue("0");
+  await genotype.getByRole("button", { name: "Generate authored rule" }).click();
+  await expect(genotype.getByTestId("cohort-traits")).toBeVisible();
+  await page.locator("#control-panel summary", { hasText: "World snapshots" }).click();
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByTestId("world-save").click()]);
+  const path = await download.path();
+  expect(path).not.toBeNull();
+  if (!path) throw new Error("Snapshot file missing");
+  await page.getByTestId("delete-world-force").click();
+  await expect(selection.locator("option")).toHaveCount(1);
+  await genotype.getByRole("button", { name: "Revert to inherited rule" }).click();
+  await expect(genotype.getByTestId("cohort-traits")).toHaveCount(0);
+  await page.getByTestId("world-file").setInputFiles(path);
+  await expect(page.getByTestId("world-status")).toHaveText("World restored (paused)", { timeout: 60_000 });
+  await expect(selection.locator("option")).toHaveCount(2);
+  await selection.selectOption(first);
+  await expect(page.getByLabel("Destination", { exact: true })).toHaveValue(second);
+  await expect(page.getByTestId("portal-link-status")).toHaveText("Linked in both directions.");
+  await expect(genotype.getByTestId("cohort-traits")).toBeVisible();
+  await expect(page.getByTestId("play-toggle")).toHaveText("Play");
+});
+
+
+test("moving a viewport handle updates the selected world object and preserves selection", async ({ page }) => {
+  await page.goto("/?particles=2048");
+  await expect.poll(async () => (await readProfile(page)).webgpu?.checked, { timeout: 30_000 }).toBe(true);
+  if (process.env.LIFESIM_REAL_GPU === "1") expect((await readProfile(page)).webgpu?.deviceOk).toBe(true);
+  else test.skip(!(await readProfile(page)).webgpu?.deviceOk, "This browser has no usable WebGPU device.");
+  await expect.poll(async () => (await readProfile(page)).frames, { timeout: 60_000 }).toBeGreaterThan(2);
+  await openSettings(page);
+  await page.getByTestId("play-toggle").click();
+  await page.locator("#control-panel summary", { hasText: "World forces" }).click();
+  await page.getByTestId("add-force-attract").click();
+  const select = page.getByTestId("world-force-select");
+  const id = await select.inputValue();
+  const marker = page.getByTestId(`world-force-marker-${id}`);
+  await expect(marker).toBeVisible();
+  const before = await marker.boundingBox();
+  if (!before) throw new Error("World object marker missing");
+  const x = before.x + before.width / 2, y = before.y + before.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 65, y - 45, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(async () => {
+    const profile = JSON.parse(await page.getByTestId("profile-json").innerText());
+    const object = profile.liveConfig.worldForces.find((item: { id: string }) => item.id === id);
+    return object ? Math.hypot(...object.center) : 0;
+  }).toBeGreaterThan(0.01);
+  await expect(select).toHaveValue(id);
+  await page.getByRole("button", { name: "Duplicate", exact: true }).click();
+  await expect(select.locator("option")).toHaveCount(2);
+  await page.getByTestId("delete-world-force").click();
+  await expect(select).toHaveValue(id);
 });

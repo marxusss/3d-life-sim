@@ -17,8 +17,8 @@ test.beforeEach(async ({ page }) => {
 
 test("keeps orbit as the default pointer tool", async ({ page }) => {
   await page.locator("#control-panel summary", { hasText: "Interact" }).click();
-  const tool = page.getByTestId("pointer-tool-slider");
-  await expect(tool).toHaveValue("0");
+  await expect(page.getByTestId("pointer-tool-orbit")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("pointer-strength-slider")).toHaveCount(0);
   await expect(page.getByTestId("pointer-tool-hint")).toHaveCount(0);
 
   const canvas = page.getByTestId("simulation-canvas");
@@ -53,10 +53,9 @@ test("attract tool picks a 3D point and applies a GPU force", async ({ page }) =
     { timeout: 90_000 }
   );
   await page.locator("#control-panel summary", { hasText: "Interact" }).click();
-  const tool = page.getByTestId("pointer-tool-slider");
-  await tool.focus();
-  await tool.press("ArrowRight");
-  await expect(tool).toHaveValue("1");
+  const tool = page.getByTestId("pointer-tool-attract");
+  await tool.click();
+  await expect(tool).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByTestId("pointer-tool-hint")).toContainText("Attract");
   await expect(page.getByTestId("pointer-tool-hint")).toContainText("pull particles");
   await expect(page.getByTestId("pointer-strength-slider")).toHaveValue("0.6");
@@ -124,11 +123,10 @@ test("attract tool picks a 3D point and applies a GPU force", async ({ page }) =
 
 test("switching back to orbit removes the brush hint", async ({ page }) => {
   await page.locator("#control-panel summary", { hasText: "Interact" }).click();
-  const tool = page.getByTestId("pointer-tool-slider");
-  await tool.focus();
-  await tool.press("ArrowRight");
+  await page.getByTestId("pointer-tool-attract").focus();
+  await page.keyboard.press("Enter");
   await expect(page.getByTestId("pointer-tool-hint")).toBeVisible();
-  await tool.press("ArrowLeft");
-  await expect(tool).toHaveValue("0");
+  await page.getByTestId("pointer-tool-orbit").click();
+  await expect(page.getByTestId("pointer-tool-orbit")).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByTestId("pointer-tool-hint")).toHaveCount(0);
 });

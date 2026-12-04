@@ -2,6 +2,7 @@ import { defineConfig, devices } from "@playwright/test";
 
 const localBaseUrl = "http://127.0.0.1:4173";
 const externalBaseUrl = process.env.PLAYWRIGHT_BASE_URL?.replace(/\/$/, "");
+const realGpu = process.env.LIFESIM_REAL_GPU === "1";
 
 export default defineConfig({
   testDir: "./e2e",
@@ -14,6 +15,7 @@ export default defineConfig({
   expect: { timeout: 15_000 },
   use: {
     baseURL: externalBaseUrl ?? localBaseUrl,
+    actionTimeout: 15_000,
     permissions: ["microphone"],
     screenshot: "only-on-failure",
     trace: "retain-on-failure",
@@ -38,10 +40,11 @@ export default defineConfig({
       testIgnore: /playback-webgpu\.spec\.ts/,
       use: {
         ...devices["Desktop Chrome"],
+        ...(realGpu ? { channel: process.env.LIFESIM_BROWSER ?? "msedge" } : {}),
         launchOptions: {
           args: [
             "--enable-unsafe-webgpu",
-            ...(process.env.CI ? ["--use-webgpu-adapter=swiftshader"] : []),
+            ...(realGpu ? ["--enable-gpu", "--disable-software-rasterizer"] : process.env.CI ? ["--use-webgpu-adapter=swiftshader"] : []),
             "--use-fake-device-for-media-stream",
             "--use-fake-ui-for-media-stream"
           ]
@@ -53,12 +56,13 @@ export default defineConfig({
       testMatch: /playback-webgpu\.spec\.ts/,
       use: {
         ...devices["Desktop Chrome"],
+        ...(realGpu ? { channel: process.env.LIFESIM_BROWSER ?? "msedge" } : {}),
         launchOptions: {
           args: [
             "--enable-unsafe-webgpu",
             // SwiftShader keeps the simulation test deterministic on GPU-less runners.
             "--enable-gpu",
-            "--use-webgpu-adapter=swiftshader",
+            ...(realGpu ? ["--disable-software-rasterizer"] : ["--use-webgpu-adapter=swiftshader"]),
             "--use-fake-device-for-media-stream",
             "--use-fake-ui-for-media-stream"
           ]

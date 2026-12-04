@@ -16,7 +16,7 @@ type Props = {
   update: (forces: WorldForce[]) => void;
 };
 type Drag = { id: string; initial: WorldForce; mode: Mode; axis: Axis | null; start: [number, number]; camera: CameraMath3d; width: number; height: number; pointerId?: number };
-const colors: Record<WorldForce["kind"], string> = { attract: "#63d8b4", repel: "#f29a88", vortex: "#91b7ff", "solid-sphere": "#e8cf93", "solid-box": "#e8cf93", permeable: "#9b9da5", nutrient: "#92dc75", absorber: "#bd83d9", viscosity: "#66c8d1", sticky: "#e2a463", "cohort-barrier": "#e4a7e8", portal: "#b4a6ff", "time-region": "#e7ca74", emitter: "#85e6ac", hazard: "#ff7777" };
+const colors: Record<WorldForce["kind"], string> = { attract: "#63d8b4", repel: "#f29a88", vortex: "#91b7ff", "solid-sphere": "#e8cf93", "solid-box": "#e8cf93", permeable: "#9b9da5", nutrient: "#92dc75", absorber: "#bd83d9", viscosity: "#66c8d1", sticky: "#e2a463", "cohort-barrier": "#e4a7e8", portal: "#b4a6ff", "time-region": "#e7ca74", emitter: "#85e6ac", hazard: "#ff7777", "food-source": "#b2e87b", "food-sink": "#e9ac75" };
 const axisColors = ["#f27d81", "#86d39c", "#82aef8"];
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
 
@@ -148,7 +148,7 @@ export function WorldObjectOverlay(props: Props) {
       } else if (key === "delete") {
         event.preventDefault(); event.stopImmediatePropagation();
         current.update(current.forces.filter(item => item.id !== force.id));
-        current.select("");
+        current.select(current.forces.find(item => item.id !== force.id)?.id ?? "");
       } else if (event.shiftKey && key === "d" && current.forces.length < MAX_WORLD_FORCES) {
         event.preventDefault(); event.stopImmediatePropagation();
         const duplicate = { ...force, center: [...force.center] as Point, id: crypto.randomUUID() };
@@ -213,7 +213,7 @@ export function WorldObjectOverlay(props: Props) {
       });
       return <g key={force.id} opacity={force.enabled ? 1 : 0.4}>
         {rings.map((d,i) => <path key={i} d={d} fill="none" stroke={color} strokeWidth={active ? 1.5 : 1} strokeOpacity={active ? 0.8 : 0.35} />)}
-        <circle className="world-object-handle" data-testid={`world-force-marker-${force.id}`} cx={center[0]} cy={center[1]} r={active ? 7 : 5} fill={color} stroke="#111" strokeWidth={1.5} onPointerDown={event => handle(event, force, "move", null)} />
+        <circle className="world-object-handle" data-testid={`world-force-marker-${force.id}`} cx={center[0]} cy={center[1]} r={active ? 10 : 8} fill={color} stroke="#111" strokeWidth={1.5} onPointerDown={event => handle(event, force, "move", null)} />
         <text x={center[0] + 10} y={center[1] - 10} fill={color} fontSize="12">{force.kind}</text>
         {active && ([0,1,2] as Axis[]).map(i => {
           const end: Point = [...force.center];

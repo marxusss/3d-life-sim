@@ -3959,7 +3959,7 @@ export function App() {
           onLostPointerCapture={endTumble}
           onAuxClick={(event) => event.preventDefault()}
         />
-        {worldEditor && <WorldObjectOverlay canvas={canvasRef} camera={cameraRef} forces={liveConfig.worldForces ?? []} selected={selectedWorldForce} select={setSelectedWorldForce} update={worldForces => updateLiveConfig({ worldForces: sanitizeWorldForces(worldForces) })} />}
+        {worldEditor && <WorldObjectOverlay canvas={canvasRef} camera={cameraRef} forces={liveConfig.worldForces ?? []} selected={liveConfig.worldForces?.some(item => item.id === selectedWorldForce) ? selectedWorldForce : liveConfig.worldForces?.[0]?.id ?? ""} select={setSelectedWorldForce} update={worldForces => updateLiveConfig({ worldForces: sanitizeWorldForces(worldForces) })} />}
         {pointerTool !== "orbit" ? (
           <div className="pointer-tool-hint" data-testid="pointer-tool-hint" role="status">
             <strong>{pointerToolLabel(pointerTool)}</strong>
@@ -4104,7 +4104,7 @@ export function App() {
 
         <ControlGroup title="World forces">
           <Checkbox label="World editor overlay" checked={worldEditor} onChange={setWorldEditor} testId="world-editor-checkbox" />
-          <WorldForcePanel forces={liveConfig.worldForces ?? []} selected={selectedWorldForce} select={setSelectedWorldForce} update={worldForces => updateLiveConfig({ worldForces: sanitizeWorldForces(worldForces) })} brushCenter={() => lastBrushPoint.current} />
+          <WorldForcePanel forces={liveConfig.worldForces ?? []} cohorts={liveConfig.cohorts} showEditor={() => setWorldEditor(true)} selected={selectedWorldForce} select={setSelectedWorldForce} update={worldForces => updateLiveConfig({ worldForces: sanitizeWorldForces(worldForces) })} brushCenter={() => lastBrushPoint.current} />
         </ControlGroup>
         <ControlGroup title="Cohort genotypes">
           <CohortRulePanel cohorts={liveConfig.cohorts} selectedCohort={inspectionCohort} rules={liveConfig.cohortRules ?? []} defaults={liveConfig} update={cohortRules => updateLiveConfig({ cohortRules })} />
@@ -4139,15 +4139,13 @@ export function App() {
             </div>}
             <p className="pointer-tool-description">Click a particle with Orbit selected. The GPU searches every particle, including those outside the CPU tracking sample. Selection changes only the view.</p>
           </>}
-          <ModeSlider
-            label="Pointer Tool"
-            testId="pointer-tool-slider"
-            value={pointerTool}
-            options={pointerTools}
-            onChange={(value) => setPointerTool(value as PointerTool)}
-          />
-          <Slider label="Brush Strength" value={pointerStrength} min={0} max={2} step={0.01} testId="pointer-strength-slider" onChange={setPointerStrength} />
-          <Slider label="Brush Radius" value={pointerRadius} min={0.02} max={1} step={0.01} testId="pointer-radius-slider" onChange={setPointerRadius} />
+          <div className="pointer-tool-palette settings-actions" role="group" aria-label="Pointer tool">
+            {pointerTools.map(([value, label]) => <button type="button" key={value} data-testid={`pointer-tool-${value}`} aria-pressed={pointerTool === value} className={pointerTool === value ? "active" : undefined} onClick={() => setPointerTool(value as PointerTool)}>{label}</button>)}
+          </div>
+          {pointerTool !== "orbit" && <>
+            <Slider label="Brush Strength" value={pointerStrength} min={0} max={2} step={0.01} testId="pointer-strength-slider" onChange={setPointerStrength} />
+            <Slider label="Brush Radius" value={pointerRadius} min={0.02} max={1} step={0.01} testId="pointer-radius-slider" onChange={setPointerRadius} />
+          </>}
           {pointerTool === "paint-particles" && <label>Paint cohort <select data-testid="paint-cohort-select" value={Math.min(liveConfig.cohorts - 1, liveConfig.paintCohort ?? 0)} onChange={event => updateLiveConfig({ paintCohort: Number(event.target.value) })}>
             {Array.from({ length: liveConfig.cohorts }, (_, i) => <option key={i} value={i}>Cohort {i + 1}</option>)}
           </select></label>}
