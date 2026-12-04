@@ -1,4 +1,5 @@
 import type { ParticleBlendMode, ParticleColorMode, RenderControls, TrailColorMode } from "./renderControls";
+import { PARTICLE_STRIDE } from "./particleInspection";
 import { referenceRayResolution, resizeCanvasToDisplayResolution } from "./renderTarget";
 import { writePointerUniforms, type PointerInteraction } from "./pointerInteraction";
 import { requestHighPerformanceWebGpuAdapter } from "./webgpu";
@@ -454,7 +455,7 @@ const emptyStats: LiveFieldStats = {
   densitySignalP90: 0
 };
 
-const particleFloatCount = 8;
+const particleFloatCount = PARTICLE_STRIDE;
 // Sim uniform buffer size in bytes. The classic engine used 176 (44 f32/u32 slots, indices 0..43).
 // The emergent-behavior knobs append at slots 43+, so the buffer grows to 272 (65 slots, WGSL size
 // 260 rounded up to 16). Slots 63..64 hold quorum arrest / run-tumble. The transient pointer brush
