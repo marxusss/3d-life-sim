@@ -29,7 +29,7 @@ test("randomize actions keep the panel compact", async ({ page }) => {
 
   const rows = page.locator("#control-panel .control-row.has-randomize");
   expect(await rows.count()).toBeGreaterThan(50);
-  await expect(page.locator(".section-randomize")).toHaveCount(9);
+  await expect(page.locator(".section-randomize")).toHaveCount(10);
 
   const layout = await page.evaluate(() => {
     const panel = document.querySelector("#control-panel");
@@ -94,7 +94,7 @@ test("section and value randomize respect inclusion and persist it", async ({ pa
   await openSection(page, "State");
   const shapeBefore = (await readProfile(page)).liveConfig.domainShape;
   await expect.poll(async () => {
-    await page.getByTestId("state/select/domain-shape-randomize").click();
+    await page.getByTestId("state/number/domain-shape-slider-randomize").click();
     return (await readProfile(page)).liveConfig.domainShape;
   }).not.toBe(shapeBefore);
   expect([0, 1, 2, 3]).toContain((await readProfile(page)).liveConfig.domainShape);

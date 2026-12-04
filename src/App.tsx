@@ -67,7 +67,7 @@ import { audioMicFromLaunch, chooseBootSettingsId, demoLaunchFromSearch, embedFr
 import { isCoarsePointerClient, mobileParticleCount } from "./mobileLaunch";
 import { curatedPresetIds, defaultCuratedPresetId } from "./curatedPresets";
 import { maxPresetNameLength, sanitizePresetName } from "./presetFiles";
-import { autoSaveBlockedMessage, autoSaveDebounceMs, autoSaveLaunchPolicy, autoSaveStorageKey } from "./autoSave";
+import { autoSaveBlockedMessage, autoSaveDebounceMs, autoSaveLaunchPolicy, autoSaveStorageKey, newerSnapshot } from "./autoSave";
 import {
   createBrowserAudio,
   type BrowserAudioController,
@@ -1003,14 +1003,18 @@ const defaultControls: RenderControls = {
 
 export function App() {
   const [pendingHmrRecovery] = useState(loadHmrRecoverySnapshot);
-  const [pendingAutoSave] = useState<AutoSaveSnapshot | null>(() => (pendingHmrRecovery ? null : loadAutoSaveSnapshot()));
-  // A Fast Refresh snapshot is fresher than the last debounced save, so it wins when both exist.
-  const pendingRestore = pendingHmrRecovery ?? pendingAutoSave;
+  const [pendingAutoSave] = useState<AutoSaveSnapshot | null>(loadAutoSaveSnapshot);
+  // Both snapshots can exist; use whichever recorded the newest state instead of assuming the
+  // HMR copy always wins the race with a debounced automatic save.
+  const pendingRestore = useMemo(
+    () => newerSnapshot(pendingHmrRecovery, pendingAutoSave),
+    [pendingHmrRecovery, pendingAutoSave]
+  );
   const initialLiveState = useMemo(() => {
     const settings = pendingRestore?.settings;
-    return settings
+    return createInitialLiveState(settings
       ? { presetId: settings.presetId, config: settings.liveConfig, controls: settings.controls }
-      : createInitialLiveState();
+      : undefined);
   }, [pendingRestore]);
   const profileGpu = useMemo(() => shouldEnableGpuProfiling(new URLSearchParams(window.location.search)), []);
   const initialPlaying = useMemo(
@@ -1129,6 +1133,7 @@ export function App() {
   // whenever an external capture seek is pending, so export stays frame-exact regardless.
   const timelineEnabledRef = useRef(pendingRestore?.settings.ui.timeline.enabled ?? false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [fatalRenderError, setFatalRenderError] = useState(false);
   const loadErrorShownRef = useRef(false);
   const [trackingControls, setTrackingControls] = useState<TrackingControls>(pendingRestore?.settings.ui.trackingControls ?? trackingDefaults);
   const [, setTrackState] = useState<{ active: boolean; members: number; miss?: string }>({ active: false, members: 0 });
@@ -1426,9 +1431,11 @@ export function App() {
 
   useEffect(() => {
     const persistLatestSettings = () => {
-      hmrPersistenceRef.current();
-      // Also flush the persistent copy so a camera-only change is captured before the tab closes.
+      // Flush the persistent copy first, then the HMR copy, so the paired timestamps from one
+      // event do not make the autosave look like an independently newer state. A genuinely newer
+      // save from another tab still wins when the two snapshots are compared at boot.
       autoSaveRef.current();
+      hmrPersistenceRef.current();
     };
     window.__lifesimPersistHmrSettings = persistLatestSettings;
     // A manual reload has no Vite event to hook; pagehide still gives us the same session-level
@@ -1911,6 +1918,7 @@ export function App() {
   useEffect(() => {
     let cancelled = false;
     let raf = 0;
+    let fatal = false;
     const loop = async () => {
       // Frame-rate cap: if the target interval hasn't elapsed since the last rendered frame, skip
       // this refresh (re-arm and return) so frames are paced to an even cadence instead of beating
@@ -2160,16 +2168,23 @@ export function App() {
           }
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
+          const terminal = isTerminalWebGpuError(message);
           console.error(error);
           if (!cancelled) {
             loadErrorShownRef.current = true;
-            setLoadError(message);
+            setFatalRenderError(terminal);
+            setLoadError(terminal ? terminalWebGpuMessage(message) : message);
           }
-          liveRendererRef.current.recover();
+          if (terminal) {
+            fatal = true;
+          } else {
+            liveRendererRef.current.recover();
+          }
         } finally {
           renderBusyRef.current = false;
         }
       }
+      if (fatal) return;
       publishFps(fpsRef.current, (value) => {
         if (!cancelled && panelOpenRef.current) setFps(value);
       });
@@ -3244,18 +3259,19 @@ export function App() {
     if (appliedDefaultPresetRef.current) return;
     const applyLaunchOverrides = () => {
       const params = new URLSearchParams(window.location.search);
-      // An explicit ?particles= wins over restored/applied settings — the website embed
-      // boots AR11 with a lighter particle budget for frame rate.
-      const particlesParam = Number(params.get("particles"));
-      if (Number.isFinite(particlesParam) && particlesParam > 0) {
-        setLiveConfig((value) => ({ ...value, particleCount: clampParticleCount(particlesParam) }));
-      }
+      // Re-apply every explicit launch override on top of the restored/applied preset. This keeps
+      // share links and embed tuning exact even when an automatic save or preset was restored first.
+      const next = createInitialLiveState({ presetId: "", config: liveConfigRef.current, controls: controlsRef.current });
+      liveConfigRef.current = next.config;
+      controlsRef.current = next.controls;
+      setLiveConfig(next.config);
+      setControls(next.controls);
       if (params.get("playing") === "0") {
         setPlaying(false);
         playingRef.current = false;
       }
     };
-    if (pendingHmrRecovery) {
+    if (pendingHmrRecovery && pendingRestore === pendingHmrRecovery) {
       appliedDefaultPresetRef.current = true;
       applySettingsPreset(pendingHmrRecovery.settings, false);
       setInstantDemo(pendingHmrRecovery.instantDemo);
@@ -3278,7 +3294,7 @@ export function App() {
     } catch {
       // Ignore disabled storage and continue with the last automatic save.
     }
-    if (pendingAutoSave) {
+    if (pendingAutoSave && pendingRestore === pendingAutoSave) {
       appliedDefaultPresetRef.current = true;
       applySettingsPreset(pendingAutoSave.settings, false);
       setInstantDemo(pendingAutoSave.instantDemo);
@@ -3302,7 +3318,7 @@ export function App() {
       applySettingsPreset(def);
       applyLaunchOverrides();
     }
-  }, [pendingHmrRecovery, pendingAutoSave, savedSettings, applySettingsPreset]);
+  }, [pendingHmrRecovery, pendingAutoSave, pendingRestore, savedSettings, applySettingsPreset]);
 
   const setCameraTarget = useCallback((patch: Partial<Pick<OrbitCamera, "yaw" | "pitch" | "distance" | "panX" | "panY">>, immediate = false) => {
     const camera = cameraRef.current;
@@ -3721,7 +3737,7 @@ export function App() {
             }).replace(/</g, "\\u003c")
           }}
         />
-        {loadError ? <div className="load-error">{loadError}</div> : null}
+        {loadError ? <div className={`load-error${fatalRenderError ? " is-fatal" : ""}`} role={fatalRenderError ? "alert" : undefined}>{loadError}</div> : null}
       </section>
 
       <aside id="control-panel" className="control-panel" data-testid="control-panel" aria-label="3D Life cockpit controls" inert={!panelOpen}>
@@ -3818,12 +3834,6 @@ export function App() {
         </ControlGroup>
 
         <ControlGroup title="Interact">
-          <ModeSelect
-            label="Pointer Tool"
-            value={pointerTool}
-            options={pointerTools}
-            onChange={(value) => setPointerTool(value as PointerTool)}
-          />
           <ModeSlider
             label="Pointer Tool"
             testId="pointer-tool-slider"
@@ -3891,6 +3901,9 @@ export function App() {
               updateLiveConfig({ width: volumeSize, height: volumeSize, depth: volumeSize }, true);
             }}
           />
+          <p className="control-note" data-testid="sim-res-limit-note">
+            Sim Res stops at 160: 168 would dispatch 74,088 workgroups for the field clear pass, above WebGPU&apos;s 65,535-per-dispatch limit.
+          </p>
         </ControlGroup>
 
         <ControlGroup title="Trail Field">
@@ -3943,24 +3956,12 @@ export function App() {
         </ControlGroup>
 
         <ControlGroup title="State">
-          <ModeSelect
-            label="Domain Shape"
-            value={String(liveConfig.domainShape)}
-            options={domainShapes}
-            onChange={(value) => updateLiveConfig({ domainShape: Number(value) as LiveGpu3dConfig["domainShape"] })}
-          />
           <ModeSlider
             label="Domain Shape"
             testId="domain-shape-slider"
             value={String(liveConfig.domainShape)}
             options={domainShapes}
             onChange={(value) => updateLiveConfig({ domainShape: Number(value) as LiveGpu3dConfig["domainShape"] })}
-          />
-          <ModeSelect
-            label="Spawn Layout"
-            value={String(liveConfig.initialConditions)}
-            options={spawnLayouts}
-            onChange={(value) => updateLiveConfig({ initialConditions: Number(value) as LiveGpu3dConfig["initialConditions"] })}
           />
           <ModeSlider
             label="Spawn Layout"
@@ -3970,20 +3971,6 @@ export function App() {
             onChange={(value) => updateLiveConfig({ initialConditions: Number(value) as LiveGpu3dConfig["initialConditions"] })}
           />
           <p className="control-note">Domain Shape is the containment volume. Spawn Layout is the initial particle distribution.</p>
-          <ModeSelect
-            label="Boundary"
-            value={String(liveConfig.boundaryMode)}
-            options={[
-              ["0", "Bounce"],
-              ["1", "Reset"],
-              ["2", "Wrap"],
-              ["3", "Tube"],
-              ["4", "Sticky"],
-              ["5", "Soft"],
-              ["6", "Portal"]
-            ]}
-            onChange={(value) => updateLiveConfig({ boundaryMode: Number(value) as LiveGpu3dConfig["boundaryMode"] })}
-          />
           <ModeSlider
             label="Boundary"
             testId="boundary-mode-slider"
@@ -3998,19 +3985,6 @@ export function App() {
               ["6", "Portal"]
             ]}
             onChange={(value) => updateLiveConfig({ boundaryMode: Number(value) as LiveGpu3dConfig["boundaryMode"] })}
-          />
-          <ModeSelect
-            label="Orient"
-            value={String(liveConfig.absoluteOrientation)}
-            options={[
-              ["0", "Velocity"],
-              ["1", "World Y"],
-              ["2", "Radial"],
-              ["3", "Outward"],
-              ["4", "Swirl"],
-              ["5", "Noise"]
-            ]}
-            onChange={(value) => updateLiveConfig({ absoluteOrientation: Number(value) as LiveGpu3dConfig["absoluteOrientation"] })}
           />
           <ModeSlider
             label="Orient"
@@ -5003,30 +4977,9 @@ function ColorFieldImpl(props: { label: string; value: string; onChange: (value:
   );
 }
 
-function ModeSelect(props: { label: string; value: string; options: [string, string][]; testId?: string; onChange: (value: string) => void }) {
-  const inputId = useId();
-  const row = useRandomizeRow(props.label, "select", props.testId ?? inputName(props.label), () => {
-    props.onChange(pickRandomOption(props.options.map(([value]) => value), props.value));
-  });
-  return (
-    <div className={`control-row${row ? " has-randomize" : ""}`}>
-      <div className="row-head">
-        <RandomizeInclude row={row} />
-        <label className="row-label" htmlFor={inputId} title={controlHint(props.label)}>{props.label}</label>
-      </div>
-      <select id={inputId} data-testid={props.testId} name={inputName(props.label)} value={props.value} onChange={(event) => props.onChange(event.target.value)}>
-        {props.options.map(([value, label]) => (
-          <option key={value} value={value}>{label}</option>
-        ))}
-      </select>
-      <output />
-      <RandomizeButton row={row} />
-    </div>
-  );
-}
-
-// Stepped slider that walks through the same options as a ModeSelect dropdown, one option per
-// integer step. Lets modes be driven by audio/MIDI modulation (which plain <select>s can't do).
+// Stepped slider that walks through a mode's option list, one option per integer step. It is the
+// single control for these modes and also lets them be driven by audio/MIDI modulation, which a
+// plain <select> cannot do.
 function ModeSliderImpl(props: { label: string; value: string; options: [string, string][]; testId?: string; onChange: (value: string) => void }) {
   const clampIndex = (raw: number) => Math.min(props.options.length - 1, Math.max(0, Math.round(raw)));
   const currentIndex = props.options.findIndex(([value]) => value === props.value);
@@ -5260,6 +5213,16 @@ function formatSliderNumber(value: number): string {
   // 12 significant digits is enough to round away float noise from range dragging while still
   // preserving values typed beyond the slider's step precision.
   return String(Number(value.toPrecision(12)));
+}
+
+// WebGPU startup failures are terminal: retrying cannot succeed until the browser has a GPU
+// adapter/device, so the render loop stops instead of spamming the console every frame.
+function isTerminalWebGpuError(message: string): boolean {
+  return /navigator\.gpu unavailable|No WebGPU adapter|No WebGPU canvas context|No WebGPU device|WebGPU (?:is )?(?:unavailable|not supported)/i.test(message);
+}
+
+function terminalWebGpuMessage(message: string): string {
+  return `WebGPU is unavailable in this browser, so the simulation cannot start. Enable hardware acceleration or use a WebGPU-capable browser, then reload. (${message})`;
 }
 
 function trailRadiusLimitNote(config: LiveGpu3dConfig): string | undefined {
@@ -5547,6 +5510,9 @@ function loadCustomPresets(): SavedSettingsPreset[] {
 }
 
 function loadHmrRecoverySnapshot(): HmrRecoverySnapshot | null {
+  // Explicit links (?preset=/?settings=) and automation/embed launches own the boot state; a
+  // recent sessionStorage copy must not override them in the same tab.
+  if (!autoSaveLaunchPolicy(window.location.search).restore) return null;
   try {
     const raw = window.sessionStorage.getItem(hmrRecoveryStorageKey);
     if (!raw) return null;
@@ -5997,21 +5963,22 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function createInitialLiveState(): { presetId: string; config: LiveGpu3dConfig; controls: RenderControls } {
+function createInitialLiveState(base?: { presetId: string; config: LiveGpu3dConfig; controls: RenderControls }): { presetId: string; config: LiveGpu3dConfig; controls: RenderControls } {
   const params = new URLSearchParams(window.location.search);
-  const preset = getLivePreset(params.get("preset") ?? livePresets[0].id);
-  const baseControls: RenderControls = { ...defaultControls, ...preset.renderControls };
+  const preset = base ? null : getLivePreset(params.get("preset") ?? livePresets[0].id);
+  const baseConfig = base?.config ?? preset!.config;
+  const baseControls: RenderControls = base?.controls ?? { ...defaultControls, ...preset!.renderControls };
   const particleCount = params.has("particles")
     ? clampParticleCount(Number(params.get("particles")))
-    : preset.config.particleCount;
+    : baseConfig.particleCount;
   const volumeSize = params.has("volume")
     ? clampVolumeSize(Number(params.get("volume")))
-    : recommendedVolumeSize(particleCount, preset.config.width);
+    : base ? baseConfig.width : recommendedVolumeSize(particleCount, baseConfig.width);
   const simulationSpeed = params.has("simSpeed")
     ? clampSimulationSpeed(Number(params.get("simSpeed")))
     : params.has("speed")
       ? clampSimulationSpeed(Number(params.get("speed")))
-      : preset.config.simulationSpeed;
+      : baseConfig.simulationSpeed;
   const rayResolution = params.has("rayRes")
     ? clampRayResolution(Number(params.get("rayRes")))
     : baseControls.rayResolution;
@@ -6198,7 +6165,7 @@ function createInitialLiveState(): { presetId: string; config: LiveGpu3dConfig; 
   const accumulationNoiseReject = params.has("accumulationReject")
     ? clamp(finiteNumber(Number(params.get("accumulationReject")), baseControls.accumulationNoiseReject), renderSliderRanges.accumulationNoiseReject.min, renderSliderRanges.accumulationNoiseReject.max)
     : baseControls.accumulationNoiseReject;
-  const probeControls = preset.id === "trail-probe"
+  const probeControls = !base && preset!.id === "trail-probe"
     ? {
         particleSizePx: 7.5,
         particleMinPx: 1.2,
@@ -6211,7 +6178,7 @@ function createInitialLiveState(): { presetId: string; config: LiveGpu3dConfig; 
       }
     : {};
   const config = normalizeTrailKernel({
-    ...preset.config,
+    ...baseConfig,
     simulationSpeed,
     particleCount,
     width: volumeSize,
@@ -6296,7 +6263,7 @@ function createInitialLiveState(): { presetId: string; config: LiveGpu3dConfig; 
     renderLayer: "particles"
   });
   return {
-    presetId: preset.id,
+    presetId: base?.presetId ?? preset!.id,
     config,
     controls
   };

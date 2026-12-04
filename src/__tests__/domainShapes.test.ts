@@ -4,6 +4,7 @@ import {
   defaultLiveGpu3dConfig,
   domainSdf,
   clampIntoShape,
+  liveShaderSources,
   type LiveGpu3dConfig
 } from "../realtimeGpuSim3d";
 
@@ -71,6 +72,12 @@ describe("domain shape containment", () => {
         }
       }
     }
+  });
+
+  it("clamps the pointer spawn burst into the active domain shape", () => {
+    const update = liveShaderSources.particleUpdate;
+    expect(update).toContain("let burst_pos = clamp_into_shape(");
+    expect(update).not.toContain("vec3f(-0.999)");
   });
 
   it("keeps chunked spawn positions inside the active domain", () => {

@@ -50,7 +50,9 @@ export function chooseBootSettingsId(search: string, candidates: BootSettingsCan
     );
     return match?.id ?? null;
   }
-  if (params.has("profileGpu") || params.has("skipAppCompute")) return null;
+  // ?preset= selects a live preset (the simulation's own look), so the curated Default
+  // settings preset must not overwrite it after boot.
+  if (params.has("preset") || params.has("profileGpu") || params.has("skipAppCompute")) return null;
   const def = candidates.find((c) => c.id === defaultCuratedPresetId);
   return def?.id ?? null;
 }

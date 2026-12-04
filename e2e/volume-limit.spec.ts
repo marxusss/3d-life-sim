@@ -9,6 +9,7 @@ test("Sim Res accepts the full step-aligned range through the numeric input", as
   await expect(volume).toHaveAttribute("min", "32");
   await expect(volume).toHaveAttribute("max", "160");
   await expect(volume).toHaveAttribute("step", "8");
+  await expect(page.getByTestId("sim-res-limit-note")).toContainText("65,535");
 
   await volume.fill("160");
   await volume.press("Enter");

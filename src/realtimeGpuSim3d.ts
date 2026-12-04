@@ -7290,10 +7290,9 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
           let z = r2 * 2.0 - 1.0;
           let rr = sqrt(max(0.0, 1.0 - z * z));
           let burst_dir = vec3f(cos(theta) * rr, z, sin(theta) * rr);
-          let burst_pos = clamp(
+          let burst_pos = clamp_into_shape(
             config.pointer_center + burst_dir * (brush_radius * 0.6 * pow(max(0.0001, r3), 0.3333)),
-            vec3f(-0.999),
-            vec3f(0.999)
+            config.domain_shape
           );
           particles_out[i].pos_cohort = vec4f(burst_pos, cohort);
           particles_out[i].vel_id = vec4f(burst_dir * (0.004 + brush_gain * 0.012), new_hue);

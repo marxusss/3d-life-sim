@@ -108,6 +108,13 @@ test("runs microphone analysis entirely in the browser", async ({ page }) => {
   ))).toBeGreaterThan(0);
 });
 
+test("renders one control row per mode setting", async ({ page }) => {
+  for (const label of ["Pointer Tool", "Domain Shape", "Spawn Layout", "Boundary", "Orient"]) {
+    const labels = page.locator("#control-panel .slider-caption", { hasText: new RegExp(`^${label}$`) });
+    await expect(labels, label).toHaveCount(1);
+  }
+});
+
 test("shows an unclipped hint when hovering every Motion and Emergent control label", async ({ page }) => {
   const viewport = page.viewportSize();
   expect(viewport).not.toBeNull();

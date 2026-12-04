@@ -30,6 +30,7 @@ describe("launch options", () => {
     expect(chooseBootSettingsId("", candidates)).toBe("file-default-json");
     expect(chooseBootSettingsId("?skipAppCompute=1", candidates)).toBeNull();
     expect(chooseBootSettingsId("?profileGpu=1", candidates)).toBeNull();
+    expect(chooseBootSettingsId("?preset=shimmer-orb", candidates)).toBeNull();
     expect(chooseBootSettingsId("?skipAppCompute=1&settings=AR11", candidates)).toBe("file-viridian-aurora-json");
     expect(chooseBootSettingsId("?settings=Viridian%20Aurora", candidates)).toBe("file-viridian-aurora-json");
   });
