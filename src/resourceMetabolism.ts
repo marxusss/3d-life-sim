@@ -20,6 +20,10 @@ export const LINEAGE_WORDS = 4;
 export const ACTIVITY_UNIT = 1024;
 export const MIN_ACTIVITY = ACTIVITY_UNIT / 2;
 export const MAX_ACTIVITY = ACTIVITY_UNIT * 3 / 2;
+export const ACTIVITY_BINS = 10;
+export function activityBin(activity: number): number {
+  return Math.min(ACTIVITY_BINS - 1, Math.max(0, Math.floor((activity - 0.5) * ACTIVITY_BINS)));
+}
 export type MetabolismState = { energy: Uint32Array; food: Uint32Array; lineage?: Uint32Array; activity?: Uint32Array };
 export type LifetimeRecord = { slotId: number; lifetime: number; parentSlotId: number | null; parentLifetime: number | null; generation: number; energyUnits: number; metabolicActivity?: number };
 

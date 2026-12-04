@@ -1,10 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { RESOURCE_UNIT, defaultMetabolism, resourceShare, resourceUnits, sanitizeMetabolism, reproductionTransfer, reproductionPair, diffuseResourcePair, ACTIVITY_UNIT, MIN_ACTIVITY, MAX_ACTIVITY, activityScaledUnits, mutateActivity } from "../resourceMetabolism";
+import { RESOURCE_UNIT, defaultMetabolism, resourceShare, resourceUnits, sanitizeMetabolism, reproductionTransfer, reproductionPair, diffuseResourcePair, ACTIVITY_UNIT, MIN_ACTIVITY, MAX_ACTIVITY, activityScaledUnits, mutateActivity, ACTIVITY_BINS, activityBin } from "../resourceMetabolism";
 
 describe("fixed-point metabolism", () => {
   it("is disabled by default and clamps invalid settings", () => {
     expect(sanitizeMetabolism(undefined)).toEqual(defaultMetabolism);
     expect(sanitizeMetabolism({ enabled: true, initialFood: -2, intake: 3, movementCost: 5, basalCost: NaN })).toMatchObject({ enabled: true, initialFood: 0, intake: 1, movementCost: 4, basalCost: defaultMetabolism.basalCost });
+  });
+  it("maps both activity boundaries into the histogram", () => {
+    expect(activityBin(0.5)).toBe(0);
+    expect(activityBin(1)).toBe(5);
+    expect(activityBin(1.5)).toBe(ACTIVITY_BINS - 1);
+    expect(activityBin(2)).toBe(ACTIVITY_BINS - 1);
   });
   it("bounds inherited activity and scales both intake and upkeep", () => {
     expect(mutateActivity(0, 0)).toBe(ACTIVITY_UNIT);

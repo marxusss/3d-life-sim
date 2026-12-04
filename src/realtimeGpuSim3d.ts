@@ -1,7 +1,7 @@
 import type { ParticleBlendMode, ParticleColorMode, RenderControls, TrailColorMode } from "./renderControls";
 import { PARTICLE_STRIDE } from "./particleInspection";
 import type { WorldState } from "./worldSnapshot";
-import { ResourceMetabolism, sanitizeMetabolism, readLifetime, type LifetimeRecord, type MetabolismConfig } from "./resourceMetabolism";
+import { ResourceMetabolism, sanitizeMetabolism, readLifetime, ACTIVITY_BINS, activityBin, type LifetimeRecord, type MetabolismConfig } from "./resourceMetabolism";
 import { pickGpuParticle, type ParticlePick } from "./gpuParticlePicking";
 import type { Ray } from "./cameraTracking";
 import { referenceRayResolution, resizeCanvasToDisplayResolution } from "./renderTarget";
@@ -3323,7 +3323,7 @@ export class RealtimeGpuSim3d {
 
   async inspectLifetime(id: number): Promise<LifetimeRecord | null> { return this.metabolism?.inspectLifetime(id) ?? null; }
 
-  async captureMetabolismStats(includeEnergy = false): Promise<{ energyUnits: number; foodUnits: number; minFoodUnits: number; depletedVoxels: number; energized: number; voxelCount: number; maxGeneration: number; descendants: number; meanActivity: number; minActivity: number; maxActivity: number; nonzeroEnergy?: number[]; lifetimes?: LifetimeRecord[] }> {
+  async captureMetabolismStats(includeEnergy = false): Promise<{ energyUnits: number; foodUnits: number; minFoodUnits: number; depletedVoxels: number; energized: number; voxelCount: number; maxGeneration: number; descendants: number; meanActivity: number; minActivity: number; maxActivity: number; activityHistogram: number[]; nonzeroEnergy?: number[]; lifetimes?: LifetimeRecord[] }> {
     if (!this.metabolism) throw new Error("Resource metabolism is not enabled");
     const state = await this.metabolism.capture();
     const { energy, food } = state;
@@ -3331,6 +3331,7 @@ export class RealtimeGpuSim3d {
     const nonzeroEnergy: number[] = [];
     const lifetimes: LifetimeRecord[] = [];
     let activitySum = 0, minActivity = Infinity, maxActivity = 0;
+    const activityHistogram = Array<number>(ACTIVITY_BINS).fill(0);
     for (let id = 0; id < energy.length; id++) {
       const value = energy[id];
       energyUnits += value;
@@ -3338,6 +3339,7 @@ export class RealtimeGpuSim3d {
         energized++;
         const lifetime = readLifetime(state, id);
         const activity = lifetime?.metabolicActivity ?? 1;
+        activityHistogram[activityBin(activity)]++;
         activitySum += activity; minActivity = Math.min(minActivity, activity); maxActivity = Math.max(maxActivity, activity);
         if (lifetime) { maxGeneration = Math.max(maxGeneration, lifetime.generation); if (lifetime.generation > 0) descendants++; if (includeEnergy) lifetimes.push(lifetime); }
         if (includeEnergy) nonzeroEnergy.push(value);
@@ -3345,7 +3347,7 @@ export class RealtimeGpuSim3d {
     }
     let minFoodUnits = Infinity, depletedVoxels = 0;
     for (const value of food) { foodUnits += value; minFoodUnits = Math.min(minFoodUnits, value); if (value === 0) depletedVoxels++; }
-    return { energyUnits, foodUnits, minFoodUnits, depletedVoxels, energized, voxelCount: food.length, maxGeneration, descendants, meanActivity: energized ? activitySum / energized : 0, minActivity: energized ? minActivity : 0, maxActivity, ...(includeEnergy ? { nonzeroEnergy, lifetimes } : {}) };
+    return { energyUnits, foodUnits, minFoodUnits, depletedVoxels, energized, voxelCount: food.length, maxGeneration, descendants, meanActivity: energized ? activitySum / energized : 0, minActivity: energized ? minActivity : 0, maxActivity, activityHistogram, ...(includeEnergy ? { nonzeroEnergy, lifetimes } : {}) };
   }
 
   async captureWorld(): Promise<WorldState> {
