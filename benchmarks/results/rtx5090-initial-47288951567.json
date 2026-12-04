@@ -1,0 +1,217 @@
+{
+  "schema": 1,
+  "sourceCommit": "7a197374944b88b86736e00cb60d7b6f5dc656d8",
+  "runId": 47288951567,
+  "artifactId": 15818507164,
+  "gpu": "NVIDIA GeForce RTX 5090",
+  "driver": "621.14",
+  "unitTestsPassed": 279,
+  "stepWorkloads": [
+    {
+      "particleCount": 65536,
+      "grid": 64
+    },
+    {
+      "particleCount": 524288,
+      "grid": 128
+    }
+  ],
+  "stepsPerSample": 12,
+  "repetitions": 3,
+  "measurements": [
+    {
+      "name": "baseline",
+      "particleCount": 65536,
+      "medianStepMs": 0.8166666676600774
+    },
+    {
+      "name": "baseline",
+      "particleCount": 524288,
+      "medianStepMs": 2.75
+    },
+    {
+      "name": "baseline",
+      "live": [
+        {
+          "fps": 59.89219405118385,
+          "stepsPerSecond": 23.291408797682607
+        },
+        {
+          "fps": 59.32146903905408,
+          "stepsPerSecond": 21.995600879649263
+        },
+        {
+          "fps": 59.333333333333336,
+          "stepsPerSecond": 22.666666666666668
+        }
+      ]
+    },
+    {
+      "name": "native-clear",
+      "particleCount": 65536,
+      "medianStepMs": 1.4583333333333333
+    },
+    {
+      "name": "native-clear",
+      "particleCount": 524288,
+      "medianStepMs": 2.7249999990065894
+    },
+    {
+      "name": "native-clear",
+      "live": [
+        {
+          "fps": 59.964021586809636,
+          "stepsPerSecond": 22.653074821683642
+        },
+        {
+          "fps": 59.1597979258491,
+          "stepsPerSecond": 22.60037224133561
+        },
+        {
+          "fps": 59.187337900316265,
+          "stepsPerSecond": 22.6108931304579
+        }
+      ]
+    },
+    {
+      "name": "buffer-sensing",
+      "particleCount": 65536,
+      "medianStepMs": 1.5333333313465118
+    },
+    {
+      "name": "buffer-sensing",
+      "particleCount": 524288,
+      "medianStepMs": 4.008333332836628
+    },
+    {
+      "name": "buffer-sensing",
+      "live": [
+        {
+          "fps": 59.840425531914896,
+          "stepsPerSecond": 23.27127659574468
+        },
+        {
+          "fps": 59.99600026688728,
+          "stepsPerSecond": 22.66515565637964
+        },
+        {
+          "fps": 59.28985410722363,
+          "stepsPerSecond": 22.6500566252315
+        }
+      ]
+    },
+    {
+      "name": "no-sort",
+      "particleCount": 65536,
+      "medianStepMs": 1.258333332836628
+    },
+    {
+      "name": "no-sort",
+      "particleCount": 524288,
+      "medianStepMs": 3.2750000009934106
+    },
+    {
+      "name": "no-sort",
+      "live": [
+        {
+          "fps": 59.32146903905408,
+          "stepsPerSecond": 22.662134239638636
+        },
+        {
+          "fps": 59.82849165796039,
+          "stepsPerSecond": 22.601874626340592
+        },
+        {
+          "fps": 59.17553191489362,
+          "stepsPerSecond": 22.606382978723403
+        }
+      ]
+    },
+    {
+      "name": "no-splat-prepass",
+      "particleCount": 65536,
+      "medianStepMs": 1.2916666666666667
+    },
+    {
+      "name": "no-splat-prepass",
+      "particleCount": 524288,
+      "medianStepMs": 2.9249999995032945
+    },
+    {
+      "name": "no-splat-prepass",
+      "live": [
+        {
+          "fps": 59.92010652463382,
+          "stepsPerSecond": 22.63648468708389
+        },
+        {
+          "fps": 59.32937804169964,
+          "stepsPerSecond": 22.66515565637964
+        },
+        {
+          "fps": 59.32937804169964,
+          "stepsPerSecond": 22.66515565637964
+        }
+      ]
+    },
+    {
+      "name": "no-compute-splat",
+      "particleCount": 65536,
+      "medianStepMs": 1.4333333348234494
+    },
+    {
+      "name": "no-compute-splat",
+      "particleCount": 524288,
+      "medianStepMs": 2.7166666661699614
+    },
+    {
+      "name": "no-compute-splat",
+      "live": [
+        {
+          "fps": 58.572949946519486,
+          "stepsPerSecond": 22.63045793388253
+        },
+        {
+          "fps": 59.167663873781414,
+          "stepsPerSecond": 22.60337721020863
+        },
+        {
+          "fps": 59.17159763337058,
+          "stepsPerSecond": 21.940030583159878
+        }
+      ]
+    },
+    {
+      "name": "all-alternatives",
+      "particleCount": 65536,
+      "medianStepMs": 0.42499999950329465
+    },
+    {
+      "name": "all-alternatives",
+      "particleCount": 524288,
+      "medianStepMs": 2.8083333348234496
+    },
+    {
+      "name": "all-alternatives",
+      "live": [
+        {
+          "fps": 58.584648159476195,
+          "stepsPerSecond": 21.969243059803574
+        },
+        {
+          "fps": 59.98800239904345,
+          "stepsPerSecond": 22.662134239638636
+        },
+        {
+          "fps": 59.28195563915276,
+          "stepsPerSecond": 22.647039232934763
+        }
+      ]
+    }
+  ],
+  "limitations": [
+    "Ordered rather than randomized trials; low repetition count. Render-only flags cannot be evaluated from simulation-step timings.",
+    "Live measurement was capped around 60 FPS; not a maximum-throughput comparison.",
+    "Raw JSON was retained on runner and uploaded as artifact, subject to repository retention. This file preserves the logged measurements. No optimization defaults changed."
+  ]
+}
