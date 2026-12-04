@@ -2,6 +2,7 @@ export const MAX_WORLD_FORCES = 16;
 export const WORLD_FORCE_START_WORD = 76;
 export const WORLD_FORCE_WORDS = 16;
 export const WORLD_FORCE_COUNT_WORD = 75;
+export const WORLD_SOLID_COUNT_WORD = 67;
 export const WORLD_FORCE_UNIFORM_BYTES = (WORLD_FORCE_START_WORD + MAX_WORLD_FORCES * WORLD_FORCE_WORDS) * 4;
 
 export const worldForceKinds = ["attract", "repel", "vortex", "solid-sphere", "solid-box"] as const;
@@ -48,6 +49,7 @@ export function sanitizeWorldForces(input: unknown): WorldForce[] {
 
 export function writeWorldForceUniforms(f32: Float32Array, u32: Uint32Array, forces: readonly WorldForce[] | undefined): void {
   let count = 0;
+  let solidCount = 0;
   for (const force of forces ?? []) {
     if (!force.enabled || (force.strength <= 0 && !isSolidWorldObject(force)) || count >= MAX_WORLD_FORCES) continue;
     const base = WORLD_FORCE_START_WORD + count * WORLD_FORCE_WORDS;
@@ -58,8 +60,10 @@ export function writeWorldForceUniforms(f32: Float32Array, u32: Uint32Array, for
     f32.set(worldObjectQuaternion(force), base + 8);
     f32.set(force.halfExtents ?? [force.radius, force.radius, force.radius], base + 12);
     count++;
+    if (isSolidWorldObject(force)) solidCount++;
   }
   u32[WORLD_FORCE_COUNT_WORD] = count;
+  u32[WORLD_SOLID_COUNT_WORD] = solidCount;
 }
 
 export function isSolidWorldObject(object: WorldForce): boolean {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_WORLD_FORCES, WORLD_FORCE_COUNT_WORD, WORLD_FORCE_START_WORD, WORLD_FORCE_WORDS, WORLD_FORCE_UNIFORM_BYTES, worldObjectSignedDistance, sanitizeWorldForces, writeWorldForceUniforms } from "../worldForces";
+import { MAX_WORLD_FORCES, WORLD_FORCE_COUNT_WORD, WORLD_SOLID_COUNT_WORD, WORLD_FORCE_START_WORD, WORLD_FORCE_WORDS, WORLD_FORCE_UNIFORM_BYTES, worldObjectSignedDistance, sanitizeWorldForces, writeWorldForceUniforms } from "../worldForces";
 
 describe("world forces", () => {
   it("packs enabled forces in the aligned GPU uniform layout", () => {
@@ -13,6 +13,7 @@ describe("world forces", () => {
     const u = new Uint32Array(buffer);
     writeWorldForceUniforms(f, u, forces);
     expect(u[WORLD_FORCE_COUNT_WORD]).toBe(2);
+    expect(u[WORLD_SOLID_COUNT_WORD]).toBe(0);
     expect(Array.from(f.slice(WORLD_FORCE_START_WORD, WORLD_FORCE_START_WORD + 5))).toEqual([0.25, 0, -0.5, 0.5, 2]);
     expect(u[WORLD_FORCE_START_WORD + 5]).toBe(1);
     expect(u[WORLD_FORCE_START_WORD + WORLD_FORCE_WORDS + 5]).toBe(3);
@@ -43,6 +44,7 @@ describe("solid object geometry", () => {
     const f = new Float32Array(bytes), u = new Uint32Array(bytes);
     writeWorldForceUniforms(f, u, objects);
     expect(u[WORLD_FORCE_COUNT_WORD]).toBe(1);
+    expect(u[WORLD_SOLID_COUNT_WORD]).toBe(1);
     expect(u[WORLD_FORCE_START_WORD + 5]).toBe(5);
     expect(f[WORLD_FORCE_START_WORD + 10]).toBeCloseTo(Math.SQRT1_2);
     expect(worldObjectSignedDistance([0, 0.5, 0], objects[0])).toBeLessThan(0);

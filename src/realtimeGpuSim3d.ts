@@ -5,7 +5,7 @@ import { pickGpuParticle, type ParticlePick } from "./gpuParticlePicking";
 import type { Ray } from "./cameraTracking";
 import { referenceRayResolution, resizeCanvasToDisplayResolution } from "./renderTarget";
 import { writePointerUniforms, type PointerInteraction } from "./pointerInteraction";
-import { MAX_WORLD_FORCES, WORLD_FORCE_UNIFORM_BYTES, writeWorldForceUniforms, type WorldForce } from "./worldForces";
+import { MAX_WORLD_FORCES, WORLD_FORCE_UNIFORM_BYTES, isSolidWorldObject, writeWorldForceUniforms, type WorldForce } from "./worldForces";
 import { requestHighPerformanceWebGpuAdapter } from "./webgpu";
 import { configureHdrWebGpuCanvas, type WebGpuCanvasColor } from "./webgpuCanvas";
 import { maxDepositTapRadius } from "./trailRadius";
@@ -1786,7 +1786,7 @@ export class RealtimeGpuSim3d {
     const field = new Float32Array(this.voxelCount() * 4);
     const particleBytes = particleBufferByteLength(this.config);
     const fieldBytes = field.byteLength;
-    const initializeOnGpu = particleBytes > defaultMaxBufferSize;
+    const initializeOnGpu = particleBytes > defaultMaxBufferSize || (this.config.worldForces ?? []).some(force => force.enabled && isSolidWorldObject(force));
     const particlesPerChunk = maxParticlesPerStorageBuffer(device.limits);
     this.particleSupportGridSize = particleSupportGridSizeForLimits(device.limits);
     this.particleChunks = [];
@@ -6314,6 +6314,7 @@ struct SimConfig {
   run_tumble: f32,
   paint_cohort: u32,
   initial_population_fraction: f32,
+  world_solid_count: u32,
   // Transient click/drag brush (slots 68..74; slots 65..67 are the vec3f alignment padding).
   // active == 0 -> no branch runs, so the view-only simulation is byte-identical.
   pointer_center: vec3f,
@@ -6781,10 +6782,154 @@ fn reset_particle_raw(id: u32, config: SimConfig) -> Particle {
 }
 
 // Wrapper: confine every spawn/respawn to the active domain shape.
+fn object_rotate(p: vec3f, q: vec4f) -> vec3f {
+  let t = 2.0 * cross(q.xyz, p);
+  return p + q.w * t + cross(q.xyz, t);
+}
+
+fn object_sdf(p: vec3f, object: WorldForce) -> f32 {
+  if (object.mode == 4u) { return length(p) - object.center_radius.w; }
+  let d = abs(p) - object.half_extents.xyz;
+  return length(max(d, vec3f(0.0))) + min(max(d.x, max(d.y, d.z)), 0.0);
+}
+
+fn object_normal(p: vec3f, object: WorldForce) -> vec3f {
+  if (object.mode == 4u) {
+    if (length(p) < 0.000001) { return vec3f(1.0, 0.0, 0.0); }
+    return normalize(p);
+  }
+  let d = abs(p) - object.half_extents.xyz;
+  let s = select(vec3f(-1.0), vec3f(1.0), p >= vec3f(0.0));
+  if (d.x >= d.y && d.x >= d.z) { return vec3f(s.x, 0.0, 0.0); }
+  if (d.y >= d.z) { return vec3f(0.0, s.y, 0.0); }
+  return vec3f(0.0, 0.0, s.z);
+}
+
+fn object_entry(a: vec3f, b: vec3f, object: WorldForce) -> f32 {
+  let v = b - a;
+  if (object.mode == 4u) {
+    let aa = dot(v, v);
+    if (aa < 0.000000000001) { return 2.0; }
+    let ab = dot(a, v);
+    let c = dot(a, a) - object.center_radius.w * object.center_radius.w;
+    let disc = ab * ab - aa * c;
+    if (disc < 0.0) { return 2.0; }
+    let t = (-ab - sqrt(disc)) / aa;
+    if (t >= 0.0 && t <= 1.0) { return t; }
+    return 2.0;
+  }
+  var entry = 0.0;
+  var exit = 1.0;
+  let h = object.half_extents.xyz;
+  for (var axis = 0u; axis < 3u; axis += 1u) {
+    if (abs(v[axis]) < 0.0000001) {
+      if (abs(a[axis]) > h[axis]) { return 2.0; }
+    } else {
+      let t0 = (-h[axis] - a[axis]) / v[axis];
+      let t1 = (h[axis] - a[axis]) / v[axis];
+      entry = max(entry, min(t0, t1));
+      exit = min(exit, max(t0, t1));
+      if (entry > exit) { return 2.0; }
+    }
+  }
+  return entry;
+}
+
+struct ObjectCollision {
+  position: vec3f,
+  velocity: vec3f,
+  valid: bool,
+};
+
+fn object_orientation(object: WorldForce) -> vec4f {
+  return select(object.rotation, vec4f(0.0, 0.0, 0.0, 1.0), object.mode == 4u);
+}
+
+fn object_is_solid(object: WorldForce) -> bool {
+  return object.mode == 4u || object.mode == 5u;
+}
+
+fn object_local(p: vec3f, object: WorldForce) -> vec3f {
+  let q = object_orientation(object);
+  return object_rotate(p - object.center_radius.xyz, vec4f(-q.xyz, q.w));
+}
+
+fn point_is_free(p: vec3f, config: SimConfig) -> bool {
+  for (var i = 0u; i < config.world_force_count; i += 1u) {
+    let object = config.world_forces[i];
+    if (object_is_solid(object) && object_sdf(object_local(p, object), object) < 0.0) { return false; }
+  }
+  return true;
+}
+
+fn object_bounce(v: vec3f, n: vec3f, restitution: f32) -> vec3f {
+  return v - (1.0 + clamp(restitution, 0.0, 1.0)) * min(0.0, dot(v, n)) * n;
+}
+
+fn resolve_world_penetration(position: vec3f, velocity: vec3f, config: SimConfig) -> ObjectCollision {
+  var p = position;
+  var v = velocity;
+  for (var iteration = 0u; iteration < 4u; iteration += 1u) {
+    var changed = false;
+    for (var i = 0u; i < config.world_force_count; i += 1u) {
+      let object = config.world_forces[i];
+      if (!object_is_solid(object)) { continue; }
+      let local = object_local(p, object);
+      let d = object_sdf(local, object);
+      if (d >= 0.0) { continue; }
+      let normal = object_rotate(object_normal(local, object), object_orientation(object));
+      p = clamp_into_shape(p + normal * (-d + 0.0001), config.domain_shape);
+      v = object_bounce(v, normal, object.strength);
+      changed = true;
+    }
+    if (!changed) { return ObjectCollision(p, v, true); }
+  }
+  return ObjectCollision(p, v, point_is_free(p, config));
+}
+
+fn collide_world_objects(start: vec3f, finish: vec3f, input_velocity: vec3f, config: SimConfig) -> ObjectCollision {
+  var earliest = 2.0;
+  var hit_index = 0u;
+  for (var i = 0u; i < config.world_force_count; i += 1u) {
+    let object = config.world_forces[i];
+    if (!object_is_solid(object)) { continue; }
+    let a = object_local(start, object);
+    if (object_sdf(a, object) < 0.0) { continue; }
+    let b = object_local(finish, object);
+    let t = object_entry(a, b, object);
+    if (t < earliest && t <= 1.0) {
+      let n = object_normal(mix(a, b, t), object);
+      if (dot(b - a, n) < 0.0) {
+        earliest = t;
+        hit_index = i;
+      }
+    }
+  }
+  var p = finish;
+  var v = input_velocity;
+  if (earliest <= 1.0) {
+    let object = config.world_forces[hit_index];
+    let contact = mix(start, finish, earliest);
+    let n = object_rotate(object_normal(object_local(contact, object), object), object_orientation(object));
+    p = contact + n * 0.0001;
+    v = object_bounce(v, n, object.strength);
+  }
+  return ObjectCollision(p, v, true);
+}
+
+fn resolve_world_spawn(particle: Particle, config: SimConfig) -> Particle {
+  if (config.world_solid_count == 0u || particle.pos_cohort.w < 0.0) { return particle; }
+  let resolved = resolve_world_penetration(particle.pos_cohort.xyz, particle.vel_id.xyz, config);
+  var result = particle;
+  result.pos_cohort = vec4f(resolved.position, select(-1.0, particle.pos_cohort.w, resolved.valid));
+  result.vel_id = vec4f(resolved.velocity, particle.vel_id.w);
+  return result;
+}
+
 fn reset_particle(id: u32, config: SimConfig) -> Particle {
   var particle = reset_particle_raw(id, config);
   particle.pos_cohort = vec4f(clamp_into_shape(particle.pos_cohort.xyz, config.domain_shape), particle.pos_cohort.w);
-  return particle;
+  return resolve_world_spawn(particle, config);
 }
 `;
 
@@ -7138,95 +7283,6 @@ fn load_config_rule() -> Rule {
 }
 
 
-fn object_rotate(p: vec3f, q: vec4f) -> vec3f {
-  let t = 2.0 * cross(q.xyz, p);
-  return p + q.w * t + cross(q.xyz, t);
-}
-
-fn object_sdf(p: vec3f, object: WorldForce) -> f32 {
-  if (object.mode == 4u) { return length(p) - object.center_radius.w; }
-  let d = abs(p) - object.half_extents.xyz;
-  return length(max(d, vec3f(0.0))) + min(max(d.x, max(d.y, d.z)), 0.0);
-}
-
-fn object_normal(p: vec3f, object: WorldForce) -> vec3f {
-  if (object.mode == 4u) {
-    if (length(p) < 0.000001) { return vec3f(1.0, 0.0, 0.0); }
-    return normalize(p);
-  }
-  let d = abs(p) - object.half_extents.xyz;
-  let s = select(vec3f(-1.0), vec3f(1.0), p >= vec3f(0.0));
-  if (d.x >= d.y && d.x >= d.z) { return vec3f(s.x, 0.0, 0.0); }
-  if (d.y >= d.z) { return vec3f(0.0, s.y, 0.0); }
-  return vec3f(0.0, 0.0, s.z);
-}
-
-fn object_entry(a: vec3f, b: vec3f, object: WorldForce) -> f32 {
-  let v = b - a;
-  if (object.mode == 4u) {
-    let aa = dot(v, v);
-    if (aa < 0.000000000001) { return 2.0; }
-    let ab = dot(a, v);
-    let c = dot(a, a) - object.center_radius.w * object.center_radius.w;
-    let disc = ab * ab - aa * c;
-    if (disc < 0.0) { return 2.0; }
-    let t = (-ab - sqrt(disc)) / aa;
-    if (t >= 0.0 && t <= 1.0) { return t; }
-    return 2.0;
-  }
-  var entry = 0.0;
-  var exit = 1.0;
-  let h = object.half_extents.xyz;
-  for (var axis = 0u; axis < 3u; axis += 1u) {
-    if (abs(v[axis]) < 0.0000001) {
-      if (abs(a[axis]) > h[axis]) { return 2.0; }
-    } else {
-      let t0 = (-h[axis] - a[axis]) / v[axis];
-      let t1 = (h[axis] - a[axis]) / v[axis];
-      entry = max(entry, min(t0, t1));
-      exit = min(exit, max(t0, t1));
-      if (entry > exit) { return 2.0; }
-    }
-  }
-  return entry;
-}
-
-struct ObjectCollision {
-  position: vec3f,
-  velocity: vec3f,
-};
-
-fn collide_world_objects(start: vec3f, finish: vec3f, input_velocity: vec3f, config: SimConfig) -> ObjectCollision {
-  var p = finish;
-  var v = input_velocity;
-  for (var i = 0u; i < min(config.world_force_count, ${MAX_WORLD_FORCES}u); i += 1u) {
-    let object = config.world_forces[i];
-    if (object.mode != 4u && object.mode != 5u) { continue; }
-    let q = select(object.rotation, vec4f(0.0, 0.0, 0.0, 1.0), object.mode == 4u);
-    let inverse = vec4f(-q.xyz, q.w);
-    let a = object_rotate(start - object.center_radius.xyz, inverse);
-    let b = object_rotate(p - object.center_radius.xyz, inverse);
-    let start_distance = object_sdf(a, object);
-    let end_distance = object_sdf(b, object);
-    var contact = b;
-    var collided = end_distance < 0.0;
-    if (start_distance >= 0.0) {
-      let t = object_entry(a, b, object);
-      if (t <= 1.0) { contact = mix(a, b, t); collided = true; }
-    }
-    if (!collided) { continue; }
-    let normal_local = object_normal(contact, object);
-    let surface = contact + normal_local * (max(0.0, -object_sdf(contact, object)) + 0.0001);
-    let normal = object_rotate(normal_local, q);
-    p = object.center_radius.xyz + object_rotate(surface, q);
-    let inward = dot(v, normal);
-    if (inward < 0.0) {
-      v -= (1.0 + clamp(object.strength, 0.0, 1.0)) * inward * normal;
-    }
-  }
-  return ObjectCollision(p, v);
-}
-
 @compute @workgroup_size(256)
 fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
   let i = gid.x;
@@ -7248,8 +7304,11 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
         let rr = sqrt(max(0.0, 1.0 - z * z));
         let direction = vec3f(cos(theta) * rr, z, sin(theta) * rr);
         let cohort = f32(config.paint_cohort);
-        particle.pos_cohort = vec4f(clamp_into_shape(config.pointer_center + direction * config.pointer_radius * pow(max(0.0001, r3), 0.3333), config.domain_shape), cohort);
-        particle.vel_id = vec4f(direction * 0.004, select(0.0, hash(vec2f(cohort)), config.color_by_cohort == 1u));
+        let candidate = clamp_into_shape(config.pointer_center + direction * config.pointer_radius * pow(max(0.0001, r3), 0.3333), config.domain_shape);
+        if (config.world_solid_count == 0u || point_is_free(candidate, config)) {
+          particle.pos_cohort = vec4f(candidate, cohort);
+          particle.vel_id = vec4f(direction * 0.004, select(0.0, hash(vec2f(cohort)), config.color_by_cohort == 1u));
+        }
       }
     }
     particles_out[i] = particle;
@@ -7272,8 +7331,8 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
     // Clamp the blended point too: if the particle started outside the (newly selected) domain,
     // a straight blend toward an inside target can stay outside for the whole morph.
     let morph_position = clamp_into_shape(mix(particle.pos_cohort.xyz, morph_target.pos_cohort.xyz, config.morph_alpha), config.domain_shape);
-    particles_out[i].pos_cohort = vec4f(morph_position, particle.pos_cohort.w);
-    particles_out[i].vel_id = vec4f(mix(particle.vel_id.xyz, morph_target.vel_id.xyz, config.morph_alpha), particle.vel_id.w);
+    let morphed = Particle(vec4f(morph_position, particle.pos_cohort.w), vec4f(mix(particle.vel_id.xyz, morph_target.vel_id.xyz, config.morph_alpha), particle.vel_id.w));
+    particles_out[i] = resolve_world_spawn(morphed, config);
     return;
   }
   let time_scale = sim_time_scale(config);
@@ -7527,9 +7586,11 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
             config.pointer_center + burst_dir * (brush_radius * 0.6 * pow(max(0.0001, r3), 0.3333)),
             config.domain_shape
           );
-          particles_out[i].pos_cohort = vec4f(burst_pos, cohort);
-          particles_out[i].vel_id = vec4f(burst_dir * (0.004 + brush_gain * 0.012), new_hue);
-          return;
+          if (config.world_solid_count == 0u || point_is_free(burst_pos, config)) {
+            particles_out[i].pos_cohort = vec4f(burst_pos, cohort);
+            particles_out[i].vel_id = vec4f(burst_dir * (0.004 + brush_gain * 0.012), new_hue);
+            return;
+          }
         }
       }
       velocity = velocity + pointer_push * POINTER_VELOCITY_SHARE;
@@ -7590,7 +7651,7 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
   }
   // Pointer brush slip is applied after the anti-oscillation guard so user input always steers.
   position = position + pointer_push;
-  if (config.world_force_count > 0u) {
+  if (config.world_solid_count > 0u) {
     let collision = collide_world_objects(particle.pos_cohort.xyz, position, velocity, config);
     position = collision.position;
     velocity = collision.velocity;
@@ -7664,6 +7725,19 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
       // Exact clamp, not a single gradient step: guarantees the written position is inside.
       position = clamp_into_shape(position, config.domain_shape);
     }
+  }
+  if (config.world_solid_count > 0u) {
+    let resolved = resolve_world_penetration(position, velocity, config);
+    if (!resolved.valid) {
+      if (point_is_free(particle.pos_cohort.xyz, config)) {
+        particles_out[i] = Particle(particle.pos_cohort, vec4f(vec3f(0.0), new_hue));
+      } else {
+        particles_out[i] = Particle(vec4f(resolved.position, -1.0), vec4f(vec3f(0.0), new_hue));
+      }
+      return;
+    }
+    position = resolved.position;
+    velocity = resolved.velocity;
   }
   particles_out[i].pos_cohort = vec4f(position, cohort);
   particles_out[i].vel_id = vec4f(velocity, new_hue);

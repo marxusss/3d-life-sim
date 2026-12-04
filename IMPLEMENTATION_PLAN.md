@@ -63,3 +63,7 @@ Optional world-space sphere wireframes, selectable markers, axis translation han
 ### Solid object foundation
 
 Solid sphere and oriented box objects share the world-object configuration and uniform list. Analytic sphere intersection and local-space slab intersection test the ordinary movement segment; endpoint penetration is projected out and inward velocity is reflected according to restitution. Box half extents and rotation are editable and rendered as wireframes. Initial seeding, hazard/respawn, painting, wrapping and overlapping solids still need dedicated collision tests and resolution; geometry is not yet a mesh/SDF import pipeline. Fog audit records unavailable display modes rather than timing out. Defaults unchanged.
+
+### Solid collision lifecycle
+
+Normal integration now checks the earliest swept contact, then resolves endpoint overlaps after the domain boundary operation. GPU initialization and reset/morph use bounded four-pass penetration resolution, and paint/reseed brush candidates inside solids are rejected. If a trapped particle cannot be projected free, retain its previous position when valid; otherwise deactivate the slot. This is a conservative bounded solver, not a full rigid-body contact manifold or arbitrary mesh collision solver. Solid count gates collision work independently of force-only worlds.
