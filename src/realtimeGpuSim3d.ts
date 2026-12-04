@@ -3323,26 +3323,29 @@ export class RealtimeGpuSim3d {
 
   async inspectLifetime(id: number): Promise<LifetimeRecord | null> { return this.metabolism?.inspectLifetime(id) ?? null; }
 
-  async captureMetabolismStats(includeEnergy = false): Promise<{ energyUnits: number; foodUnits: number; minFoodUnits: number; depletedVoxels: number; energized: number; voxelCount: number; maxGeneration: number; descendants: number; nonzeroEnergy?: number[]; lifetimes?: LifetimeRecord[] }> {
+  async captureMetabolismStats(includeEnergy = false): Promise<{ energyUnits: number; foodUnits: number; minFoodUnits: number; depletedVoxels: number; energized: number; voxelCount: number; maxGeneration: number; descendants: number; meanActivity: number; minActivity: number; maxActivity: number; nonzeroEnergy?: number[]; lifetimes?: LifetimeRecord[] }> {
     if (!this.metabolism) throw new Error("Resource metabolism is not enabled");
     const state = await this.metabolism.capture();
     const { energy, food } = state;
     let energyUnits = 0, foodUnits = 0, energized = 0, maxGeneration = 0, descendants = 0;
     const nonzeroEnergy: number[] = [];
     const lifetimes: LifetimeRecord[] = [];
+    let activitySum = 0, minActivity = Infinity, maxActivity = 0;
     for (let id = 0; id < energy.length; id++) {
       const value = energy[id];
       energyUnits += value;
       if (value > 0) {
         energized++;
         const lifetime = readLifetime(state, id);
+        const activity = lifetime?.metabolicActivity ?? 1;
+        activitySum += activity; minActivity = Math.min(minActivity, activity); maxActivity = Math.max(maxActivity, activity);
         if (lifetime) { maxGeneration = Math.max(maxGeneration, lifetime.generation); if (lifetime.generation > 0) descendants++; if (includeEnergy) lifetimes.push(lifetime); }
         if (includeEnergy) nonzeroEnergy.push(value);
       }
     }
     let minFoodUnits = Infinity, depletedVoxels = 0;
     for (const value of food) { foodUnits += value; minFoodUnits = Math.min(minFoodUnits, value); if (value === 0) depletedVoxels++; }
-    return { energyUnits, foodUnits, minFoodUnits, depletedVoxels, energized, voxelCount: food.length, maxGeneration, descendants, ...(includeEnergy ? { nonzeroEnergy, lifetimes } : {}) };
+    return { energyUnits, foodUnits, minFoodUnits, depletedVoxels, energized, voxelCount: food.length, maxGeneration, descendants, meanActivity: energized ? activitySum / energized : 0, minActivity: energized ? minActivity : 0, maxActivity, ...(includeEnergy ? { nonzeroEnergy, lifetimes } : {}) };
   }
 
   async captureWorld(): Promise<WorldState> {

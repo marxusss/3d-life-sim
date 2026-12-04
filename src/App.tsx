@@ -260,7 +260,7 @@ declare global {
       insideSolidsAfter: number;
       meanActiveSpeed: number;
       fieldDensitySum: number | null;
-      metabolismStats?: { energyUnits: number; foodUnits: number; minFoodUnits: number; depletedVoxels: number; energized: number; voxelCount: number; maxGeneration: number; descendants: number; nonzeroEnergy?: number[]; lifetimes?: LifetimeRecord[] };
+      metabolismStats?: { energyUnits: number; foodUnits: number; minFoodUnits: number; depletedVoxels: number; energized: number; voxelCount: number; maxGeneration: number; descendants: number; meanActivity: number; minActivity: number; maxActivity: number; nonzeroEnergy?: number[]; lifetimes?: LifetimeRecord[] };
       activePositions?: number[][];
     } | null>;
   }
@@ -4085,7 +4085,7 @@ export function App() {
               <p>Speed at selection: {Math.hypot(...pickedParticle.velocity).toFixed(5)}</p>
               {liveConfig.metabolism?.enabled && <>
                 <button type="button" onClick={() => void inspectPickedLifetime(pickedParticle.id)}>Read current slot lifetime</button>
-                {pickedLifetime?.slotId === pickedParticle.id && <div><p>Lifetime {pickedLifetime.lifetime} · Generation {pickedLifetime.generation}</p><p>Parent: {pickedLifetime.parentSlotId === null ? "Founder" : `#${pickedLifetime.parentSlotId}, lifetime ${pickedLifetime.parentLifetime}`}</p><p>Energy: {(pickedLifetime.energyUnits / RESOURCE_UNIT).toFixed(4)}</p><p>Last manual reading; a reused slot can contain a different individual.</p></div>}
+                {pickedLifetime?.slotId === pickedParticle.id && <div><p>Lifetime {pickedLifetime.lifetime} · Generation {pickedLifetime.generation}</p><p>Parent: {pickedLifetime.parentSlotId === null ? "Founder" : `#${pickedLifetime.parentSlotId}, lifetime ${pickedLifetime.parentLifetime}`}</p><p>Energy: {(pickedLifetime.energyUnits / RESOURCE_UNIT).toFixed(4)}</p><p>Metabolic activity: {(pickedLifetime.metabolicActivity ?? 1).toFixed(3)}×</p><p>Last manual reading; a reused slot can contain a different individual.</p></div>}
                 {lifetimeMessage && <p>{lifetimeMessage}</p>}
               </>}
               <label><input type="checkbox" data-testid="isolate-particle" checked={singleParticle} onChange={(event) => {
