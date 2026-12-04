@@ -113,7 +113,7 @@ try {
     await stretchPage.waitForFunction(() => window.__lifesimDiagnostics?.().renderer?.renderer === "webgpu-live-3d", null, { timeout: 120000 });
     await stretchPage.evaluate(() => window.__lifesimSetPlaying(false));
     await stretchPage.waitForFunction(() => window.__lifesimDiagnostics()?.playing === false);
-    const modes = ["compute", "prepared", "classic"];
+    const modes = ["compute", "compute-scanline", "prepared", "classic"];
     const levels = [0, 1.4, 3, 6];
     const variants = modes.flatMap(path => levels.map(stretch => ({ path, stretch })));
     report.velocityStretch = [];
@@ -121,12 +121,13 @@ try {
       for (const variant of round === 0 ? variants : [...variants].reverse()) {
         await stretchPage.evaluate(({ path, stretch }) => {
           window.__lifesimSetSplatPrepass(path !== "classic");
-          window.__lifesimSetComputeSplat(path === "compute");
+          window.__lifesimSetComputeSplat(path.startsWith("compute"));
+          window.__lifesimSetSplatScanline(path === "compute-scanline");
           window.__lifesimSetRenderControl({ renderLayer: "particles", particleBlendMode: "additive", fastParticleRender: true, particleDensityCutoff: 0, particleDensityNormalize: 0, particleSupportMask: 0, dofEnabled: false, dofDebug: false, ribbonFraction: 0, particleVelocityStretch: stretch > 0, particleStretchMin: stretch, particleStretch: stretch });
         }, variant);
         await stretchPage.waitForFunction(({ path, stretch }) => {
           const d = window.__lifesimDiagnostics();
-          return d.renderer?.splatPath === path && d.renderer?.particleVelocityStretch === (stretch > 0) && d.renderer?.particleStretch === stretch;
+          return d.renderer?.splatPath === (path === "compute-scanline" ? "compute" : path) && d.renderer?.particleVelocityStretch === (stretch > 0) && d.renderer?.particleStretch === stretch;
         }, variant, { timeout: 15000 });
         const sample = await stretchPage.evaluate(async () => {
           const read = () => window.__lifesimDiagnostics();

@@ -6,7 +6,7 @@ Preserve the current beautiful render mode and develop an interactive, editable 
 
 ## Performance workstream
 
-- Record the exact baseline commit, adapter/backend, GPU/driver, browser, seed, simulation configuration, resolution, particle count and render settings on the AllLocalAllAI Windows runner labelled rivet-pc1. Require real RTX 5090 hardware, never SwiftShader. Keep isolated workspaces; do not interfere with unrelated runs.
+- Record the exact baseline commit, adapter/backend, GPU/driver, browser, seed, simulation configuration, resolution, particle count and render settings on the AllLocalAllAI Windows runner labelled maxpc. Require real RTX 5090 hardware, never SwiftShader. Keep isolated workspaces; do not interfere with unrelated runs.
 - Record raw repeated samples and median/p95 frame time, GPU pass timings, steps/second, particles updated/second, input-to-visible-response latency, memory allocation and initialization time. Measure steady state and interaction, with rendering enabled and with simulation-only timing. Use representative beautiful presets and varied dense/sparse worlds, particle counts and grid resolutions. Save machine-readable results with code SHA and configuration.
 - First measure existing switches (field texture sensing, spatial sorting, splat prepass, compute splat, pipeline compilation). Establish actual default values and effective backend support. Never compare a software fallback to real hardware.
 - Implement new experiments behind independent flags: multidimensional/chunked volume clears; device-limit-aware allocation; buffer reuse and lazy allocation; memory layout and coalescing; workgroup size; deposition/atomic contention; field/sensor sampling; dispatch and bind-group overhead; simulation/render cadence; GPU-side picking/selection; rendering and zoom quality. Compare each against the same baseline, then combine compatible winners and remeasure. Separate quality-changing variants from equivalent work. Use deterministic checkpoints where supported and numerical tolerances and visual/motion comparisons where not. Reject regressions and report negative results.
@@ -41,3 +41,9 @@ Preserve the current beautiful render mode and develop an interactive, editable 
 ## Delivery gates
 
 Direct commits to main are authorized; do not open PRs unless required. Keep changes small and reversible; preserve existing visual defaults. Start with the benchmark harness and baseline, then measure independent and combined experiments. Do not claim performance gains until runner evidence is available. Store compact JSON evidence, not large unnecessary captures. Keep existing runner workloads intact. Record outstanding limitations and next experiments in the repository.
+
+## Performance control audit
+
+- Sweep controls individually across representative scenes and both paused rendering and active simulation. Record paired/reversed trials, full GPU queue wait, CPU frame time, medians and p95. Compare dense/sparse worlds and zoom/resolution separately. Avoid interpreting FPS capped by display cadence as throughput.
+- Prioritize velocity stretch, particle size/coverage, density gating, support compaction, depth of field, ray steps/resolution, fog scale, bloom, and simulation deposit/sensor cost. Track actual selected render path and active features.
+- Velocity stretch candidate: conservative scanline clipping of rotated compute splats, preserving the original per-pixel coverage test and all color/antialias math. Keep disabled until image equivalence and GPU timing are established. Compare classic/prepared/compute/scanline modes.

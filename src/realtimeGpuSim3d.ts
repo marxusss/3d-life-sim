@@ -278,6 +278,7 @@ type RenderUniforms = {
   inspectionCohort: number;
   inspectionIsolation: number;
   inspectionParticleId: number;
+  splatScanline: number;
   particleColorModeFrom: number;
   particleColorBlend: number;
   particleCutoffPrepass: number;
@@ -1233,6 +1234,7 @@ export class RealtimeGpuSim3d {
       inspectionCohort: controls.inspectionCohort === undefined ? 0 : Math.floor(controls.inspectionCohort) + 1,
       inspectionIsolation: controls.inspectionIsolation === "hide" ? 1 : 0,
       inspectionParticleId: controls.inspectionParticleId === undefined ? 0 : controls.inspectionParticleId + 1,
+      splatScanline: this.splatScanlineEnabled ? 1 : 0,
       particleColorMode: colorModeTarget,
       particleColorModeFrom: colorBlendState.from,
       particleColorBlend: colorBlendState.blend,
@@ -4449,6 +4451,7 @@ export class RealtimeGpuSim3d {
   splatPrepassEnabled = true;
   // A/B escape for the compute splatter (additive only); falls back to the prepared raster draw.
   computeSplatEnabled = true;
+  splatScanlineEnabled = false;
   // One-time init switch: when true, createPipelines() fires all ~45 pipeline compiles
   // concurrently (Promise.all) instead of awaiting each serially, cutting cold-start /
   // time-to-first-frame. Read once inside createPipelines(); flipping it after init has no
@@ -5687,6 +5690,7 @@ function encodeRenderUniforms(uniforms: RenderUniforms): ArrayBuffer {
   u32[119] = uniforms.inspectionCohort;
   u32[120] = uniforms.inspectionIsolation;
   u32[121] = uniforms.inspectionParticleId;
+  u32[122] = uniforms.splatScanline;
   f32[124] = Number.isFinite(uniforms.particleExponent) ? uniforms.particleExponent : 1;
   f32[125] = Number.isFinite(uniforms.particleBrightnessBoost) ? uniforms.particleBrightnessBoost : 1;
   f32[126] = Number.isFinite(uniforms.particleSupportSmoothing) ? uniforms.particleSupportSmoothing : 0;
@@ -7710,7 +7714,20 @@ fn update_field(@builtin(global_invocation_id) gid: vec3u) {
       w_final = max(0.0, w_final + config.gray_scott * du * time_scale * LENIA_RATE * 4.0);
     }
   }
-  let result = vec4f(clamp(mixed.xyz, vec3f(-8.0), vec3f(8.0)), min(w_final, 8.0));
+  var vector_final = mixed.xyz;
+  if (config.pointer_active != 0u && (config.pointer_mode == 5u || config.pointer_mode == 6u)) {
+    let point = (vec3f(f32(x), f32(y), f32(z)) + vec3f(0.5)) / vec3f(f32(config.width), f32(config.height), f32(config.depth)) * 2.0 - vec3f(1.0);
+    let radius = max(0.02, config.pointer_radius);
+    let falloff = 1.0 - smoothstep(0.0, radius, distance(point, config.pointer_center));
+    let amount = clamp(config.pointer_strength * falloff * time_scale, 0.0, 1.0);
+    if (config.pointer_mode == 5u) {
+      w_final = min(8.0, w_final + amount * DENSITY_HALF);
+    } else {
+      vector_final *= 1.0 - amount;
+      w_final *= 1.0 - amount;
+    }
+  }
+  let result = vec4f(clamp(vector_final, vec3f(-8.0), vec3f(8.0)), min(w_final, 8.0));
   field_out[flat] = result;
   ${writeTexture ? "textureStore(field_texture_out, vec3i(i32(x), i32(y), i32(z)), result);" : ""}
 }
@@ -7881,7 +7898,7 @@ struct RenderUniforms {
   inspection_cohort: u32,
   inspection_isolation: u32,
   inspection_particle_id: u32,
-  _reserved_122: u32,
+  splat_scanline: u32,
   _reserved_123: u32,
   // Particle haze/contrast controls (slots 124-127). Defaults are visual no-ops.
   particle_exponent: f32,
@@ -10020,7 +10037,31 @@ fn accumulate_splats(@builtin(global_invocation_id) gid: vec3u) {
   let hot = clamp(uniforms.particle_hot_core, 0.0, 1.0);
   let width_px = u32(res.x);
   for (var py = y0; py <= y1; py = py + 1) {
-    for (var px = x0; px <= x1; px = px + 1) {
+    var row_start = x0;
+    var row_end = x1;
+    if (uniforms.splat_scanline == 1u) {
+      let dy = f32(py) + 0.5 - center_px.y;
+      var lo = f32(x0) + 0.5 - center_px.x;
+      var hi = f32(x1) + 0.5 - center_px.x;
+      for (var axis = 0u; axis < 2u; axis += 1u) {
+        let inv = select(inv_r0, inv_r1, axis == 1u);
+        let offset = inv.y * dy;
+        if (abs(inv.x) > 0.000001) {
+          let a = (-1.0 - offset) / inv.x;
+          let b = (1.0 - offset) / inv.x;
+          lo = max(lo, min(a, b));
+          hi = min(hi, max(a, b));
+        } else if (abs(offset) > 1.000001) {
+          lo = 1.0;
+          hi = -1.0;
+          break;
+        }
+      }
+      if (lo > hi + 0.001) { continue; }
+      row_start = max(x0, i32(floor(lo + center_px.x - 0.5)) - 1);
+      row_end = min(x1, i32(ceil(hi + center_px.x - 0.5)) + 1);
+    }
+    for (var px = row_start; px <= row_end; px = px + 1) {
       let d = vec2f(f32(px) + 0.5, f32(py) + 0.5) - center_px;
       let local = vec2f(dot(inv_r0, d), dot(inv_r1, d));
       if (abs(local.x) > 1.0 || abs(local.y) > 1.0) {

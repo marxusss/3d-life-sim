@@ -186,6 +186,7 @@ declare global {
     __lifesimSetRenderControl?: (patch: Partial<RenderControls>) => void;
     __lifesimSetSplatPrepass?: (enabled: boolean) => void;
     __lifesimSetComputeSplat?: (enabled: boolean) => void;
+    __lifesimSetSplatScanline?: (enabled: boolean) => void;
     __lifesimSetFieldTextureSensing?: (enabled: boolean) => void;
     __lifesimSetParticleSort?: (enabled: boolean) => void;
     __lifesimSetNativeBrushClear?: (enabled: boolean) => void;
@@ -2774,6 +2775,7 @@ export function App() {
     window.__lifesimSetSplatPrepass = (enabled: boolean) => {
       liveRendererRef.current.splatPrepassEnabled = enabled;
     };
+    window.__lifesimSetSplatScanline = (enabled: boolean) => { liveRendererRef.current.splatScanlineEnabled = enabled; };
     window.__lifesimSetComputeSplat = (enabled: boolean) => {
       liveRendererRef.current.computeSplatEnabled = enabled;
     };
@@ -2795,6 +2797,7 @@ export function App() {
       delete window.__lifesimSetRenderControl;
       delete window.__lifesimSetSplatPrepass;
       delete window.__lifesimSetComputeSplat;
+      delete window.__lifesimSetSplatScanline;
       delete window.__lifesimSetFieldTextureSensing;
       delete window.__lifesimSetParticleSort;
       delete window.__lifesimSetNativeBrushClear;
