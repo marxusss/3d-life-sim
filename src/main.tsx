@@ -4,6 +4,12 @@ import { App } from "./App";
 import { SimSpeedDebugLab } from "./SimSpeedDebugLab";
 import "./styles.css";
 
+if (import.meta.hot) {
+  import.meta.hot.on("vite:beforeFullReload", () => {
+    window.__lifesimPersistHmrSettings?.();
+  });
+}
+
 const searchParams = new URLSearchParams(window.location.search);
 const Root = import.meta.env.DEV && searchParams.get("simSpeedLab") === "1" ? SimSpeedDebugLab : App;
 
