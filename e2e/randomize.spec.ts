@@ -94,7 +94,7 @@ test("section and value randomize respect inclusion and persist it", async ({ pa
   await openSection(page, "State");
   const shapeBefore = (await readProfile(page)).liveConfig.domainShape;
   await expect.poll(async () => {
-    await page.getByTestId("state/select/boundary-shape-randomize").click();
+    await page.getByTestId("state/select/domain-shape-randomize").click();
     return (await readProfile(page)).liveConfig.domainShape;
   }).not.toBe(shapeBefore);
   expect([0, 1, 2, 3]).toContain((await readProfile(page)).liveConfig.domainShape);
