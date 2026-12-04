@@ -49,6 +49,19 @@ describe("pointer ray at camera depth", () => {
     }
   });
 
+  it("matches panned cameras and changed field of view", () => {
+    for (const fov of [25, 70, 120]) {
+      const edited = { ...camera, fov, panX: 0.3, panY: -0.2 };
+      for (const point of points) {
+        const projected = projectWorldToNdc(point, edited);
+        const hit = rayPointAtCameraDepth([projected[0], projected[1]], edited, worldToCamera(point, edited)[2]);
+        expect(hit[0]).toBeCloseTo(point[0], 5);
+        expect(hit[1]).toBeCloseTo(point[1], 5);
+        expect(hit[2]).toBeCloseTo(point[2], 5);
+      }
+    }
+  });
+
   it("maps screen center to the camera axis at the requested depth", () => {
     const hit = rayPointAtCameraDepth([0, 0], camera, 0);
     expect(hit[0]).toBeCloseTo(0, 5);

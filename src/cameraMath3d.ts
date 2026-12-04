@@ -6,6 +6,9 @@ export type CameraMath3d = {
   pitch: number;
   distance: number;
   aspect: number;
+  fov?: number;
+  panX?: number;
+  panY?: number;
 };
 
 export const liveCameraFocal = 1.85 * 0.92;
@@ -34,21 +37,31 @@ export function cameraToWorld(position: Vec3, camera: CameraMath3d): [number, nu
   return [x, y, z];
 }
 
+function cameraFocal(camera: CameraMath3d): number {
+  return camera.fov === undefined ? liveCameraFocal : 1 / Math.tan(Math.min(170, Math.max(10, camera.fov)) * Math.PI / 360);
+}
+
+function rayOrigin(camera: CameraMath3d): [number, number, number] {
+  return cameraToWorld([-(camera.panX ?? 0), -(camera.panY ?? 0), -camera.distance], camera);
+}
+
 export function projectWorldToNdc(position: Vec3, camera: CameraMath3d): [number, number, number] {
   const cameraPosition = worldToCamera(position, camera);
-  const perspective = 1.85 / Math.max(0.62, camera.distance + cameraPosition[2]);
+  const depth = Math.max(0.62, camera.distance + cameraPosition[2]);
+  const perspective = 1.85 / depth;
+  const focal = cameraFocal(camera) / depth;
   return [
-    cameraPosition[0] * perspective * 0.92 / camera.aspect,
-    cameraPosition[1] * perspective * 0.92,
+    (cameraPosition[0] + (camera.panX ?? 0)) * focal / camera.aspect,
+    (cameraPosition[1] + (camera.panY ?? 0)) * focal,
     perspective
   ];
 }
 
 export function rayForNdc(ndc: Vec2, camera: CameraMath3d): { origin: [number, number, number]; direction: [number, number, number] } {
-  const origin = cameraToWorld([0, 0, -camera.distance], camera);
+  const origin = rayOrigin(camera);
   const cameraDirection: [number, number, number] = [
-    ndc[0] * camera.aspect / liveCameraFocal,
-    ndc[1] / liveCameraFocal,
+    ndc[0] * camera.aspect / cameraFocal(camera),
+    ndc[1] / cameraFocal(camera),
     1
   ];
   return { origin, direction: normalize(cameraToWorld(cameraDirection, camera)) };
@@ -59,12 +72,12 @@ export function rayForNdc(ndc: Vec2, camera: CameraMath3d): { origin: [number, n
 // on that plane during a drag without another particle readback.
 export function rayPointAtCameraDepth(ndc: Vec2, camera: CameraMath3d, depth: number): [number, number, number] {
   const cameraDirection = normalize([
-    ndc[0] * camera.aspect / liveCameraFocal,
-    ndc[1] / liveCameraFocal,
+    ndc[0] * camera.aspect / cameraFocal(camera),
+    ndc[1] / cameraFocal(camera),
     1
   ]);
   const direction = cameraToWorld(cameraDirection, camera);
-  const origin = cameraToWorld([0, 0, -camera.distance], camera);
+  const origin = rayOrigin(camera);
   const distanceAlongRay = (depth + camera.distance) / cameraDirection[2];
   return [
     origin[0] + direction[0] * distanceAlongRay,
@@ -75,18 +88,7 @@ export function rayPointAtCameraDepth(ndc: Vec2, camera: CameraMath3d, depth: nu
 
 export function rayPointForProjectedWorld(position: Vec3, camera: CameraMath3d): [number, number, number] {
   const projected = projectWorldToNdc(position, camera);
-  const cameraPosition = worldToCamera(position, camera);
-  const cameraDirection = normalize([
-    projected[0] * camera.aspect / liveCameraFocal,
-    projected[1] / liveCameraFocal,
-    1
-  ]);
-  const distanceAlongRay = (camera.distance + cameraPosition[2]) / cameraDirection[2];
-  return cameraToWorld([
-    cameraDirection[0] * distanceAlongRay,
-    cameraDirection[1] * distanceAlongRay,
-    -camera.distance + cameraDirection[2] * distanceAlongRay
-  ], camera);
+  return rayPointAtCameraDepth([projected[0], projected[1]], camera, worldToCamera(position, camera)[2]);
 }
 
 function normalize(value: Vec3): [number, number, number] {

@@ -3390,7 +3390,7 @@ export function App() {
       -(((clientY - rect.top) / height) * 2 - 1)
     ];
     const camera = cameraRef.current;
-    const cameraMath: CameraMath3d = { yaw: camera.yaw, pitch: camera.pitch, distance: camera.distance, aspect };
+    const cameraMath: CameraMath3d = { yaw: camera.yaw, pitch: camera.pitch, distance: camera.distance, aspect, fov: camera.fov, panX: camera.panX, panY: camera.panY };
     let center: [number, number, number] | null = null;
     if (press) {
       const ray: Ray = rayForNdc(ndc, cameraMath);
@@ -3528,12 +3528,14 @@ export function App() {
     const height = Math.max(1, rect.height);
     const ndc: [number, number] = [((clientX - rect.left) / width) * 2 - 1, -(((clientY - rect.top) / height) * 2 - 1)];
     const camera = cameraRef.current;
-    const ray: Ray = rayForNdc(ndc, { yaw: camera.yaw, pitch: camera.pitch, distance: camera.distance, aspect: width / height });
+    const ray: Ray = rayForNdc(ndc, { yaw: camera.yaw, pitch: camera.pitch, distance: camera.distance, aspect: width / height, fov: camera.fov, panX: camera.panX, panY: camera.panY });
     const particles = await liveRendererRef.current.captureParticles(TRACKING_PARTICLE_READBACK_LIMIT);
     if (!particles) return;
     const count = particles.length / PARTICLE_STRIDE;
     if (inspectionModeRef.current) {
-      selectInspectionCohort(cohortAt(particles, pickParticle(ray, particles, count, PICK_CONE_RADIUS)));
+      const visibleCohort = inspectionIsolationRef.current === "hide" ? inspectionCohortRef.current : null;
+      const selected = cohortAt(particles, pickParticle(ray, particles, count, PICK_CONE_RADIUS, visibleCohort));
+      if (selected !== null) selectInspectionCohort(selected);
       if (!trackingRef.current.follow && !trackingRef.current.look) return;
     }
     trackerRef.current.setEps(epsForParticleCount(count));

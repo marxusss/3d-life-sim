@@ -30,7 +30,8 @@ export function pickParticle(
   ray: Ray,
   particles: Float32Array,
   count: number,
-  coneRadius: number
+  coneRadius: number,
+  cohort: number | null = null
 ): number {
   const [ox, oy, oz] = ray.origin;
   const [dx, dy, dz] = ray.direction;
@@ -38,6 +39,7 @@ export function pickParticle(
   let bestT = Infinity;
   for (let i = 0; i < count; i++) {
     const b = i * PARTICLE_STRIDE;
+    if (cohort !== null && Math.floor(particles[b + 3]) !== cohort) continue;
     const px = particles[b] - ox;
     const py = particles[b + 1] - oy;
     const pz = particles[b + 2] - oz;

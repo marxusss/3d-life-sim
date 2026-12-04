@@ -11,6 +11,7 @@ describe("particle inspection", () => {
     expect(cohortAt(data, 1)).toBe(1);
     expect(cohortAt(data, -1)).toBeNull();
     expect(cohortAt(data, 2)).toBeNull();
+    expect(pickParticle({ origin: [0, 0, 0], direction: [0, 0, 1] }, data, 2, 0.01, 7)).toBe(-1);
     expect(pickParticle({ origin: [0, 0, 0], direction: [0, 0, 1] }, data, 2, 0.01)).toBe(1);
   });
 
