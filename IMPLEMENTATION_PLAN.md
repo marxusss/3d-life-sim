@@ -113,3 +113,33 @@ Optional deterministic GPU birth pass after feeding; parent must exceed the conf
 Verified prior reproduction on MAXPC: run 47401994051, 306/306 tests, GPU suite passed. One founder became two then three living agents while total energy remained exactly 0.75; full capacity and snapshot replay passed.
 
 Persistent per-slot lifetime serial, parent slot, parent lifetime serial and descent generation are tracked in chunked GPU buffers (16 bytes per capacity slot with metabolism enabled). Dead slots retain the last serial so later births can be distinguished from older occupants. Founders have no parent; reproducing offspring point to the actual parental lifetime. Inspector reads one slot's energy and lineage (20 bytes), and manual population measurements include living descendant count and maximum generation. Snapshot version 3 preserves lineage; older snapshots are readable, with existing energized particles treated as founders on the first subsequent feeding step. No complete historical family tree is retained, and existing particle picking identifies a reusable slot rather than locking to a lifetime. Metabolic snapshot restores reject identities that cross current chunk boundaries; normal simulation sorting preserves those boundaries. Added snapshot and seeded GPU lineage/replay checks. Hardware verification pending.
+
+### Hardware verification — metabolism and lifetime lineage
+
+MAXPC run 47401430580 passed 304/304 tests and GPU metabolism, cohort trait, resource budget and snapshot tests. Run 47403869881 passed 307/307 tests, production build and the full GPU suite. One founder (slot 0, lifetime 1) produced children (slots 4096 and 4097, lifetime 1) with parental references to slot 0 lifetime 1, all at total energy 0.75. This supersedes the previous hardware-pending notes.
+
+### Conservative food diffusion
+
+Optional bounded fixed-point food diffusion exchanges equal and opposite integer stock between disjoint adjacent voxel pairs, with alternating parity and axis order on successive ticks. Each axis is a separate GPU pass; no atomics, new resource buffers or per-particle storage. No wrapping across grid faces; diffusion coefficient controls pairwise mixing, not a calibrated physical diffusion coefficient. Zero (default) adds no diffusion dispatches. Added exact conservation, minimum stock/depletion measurements and GPU checkpoint replay regressions. Hardware verification pending.
+
+### Hardware verification — conservative diffusion
+
+MAXPC run 47406710479 passed 308/308 tests and the full GPU suite. The lowest food voxel rose from 0% to 87.5% capacity with no change in total stock (17,179,803,648 units); checkpoint replay matched exactly.
+
+### Inherited metabolic variation
+
+Each lifetime now has a fixed-point activity gene (0.5–1.5×, neutral founder 1×) that scales maximum intake and basal upkeep together. Offspring copy the parent's gene with optional deterministic bounded mutation driven by child slot, lifetime and world tick; zero probability preserves the gene. Mutation does not create energy or change the parent's gene. This introduces a heritable fitness tradeoff in finite-resource environments rather than random changes to a shared cohort. Activity uses 4 bytes per capacity slot with metabolism enabled and no new GPU dispatch; feed/reproduction share the existing passes. Snapshot version 4 retains genes, older snapshots initialize neutral activity. Exposed per-lifetime inspection and mean/min/max activity, adjustable mutation controls. GPU mutation, energy conservation and replay acceptance tests added. Hardware verification pending. Fourier rules are still shared by cohort, and a controlled multi-generation selection experiment is still needed; do not claim demonstrated natural selection yet.
+
+### Controlled natural-selection experiments
+
+MAXPC run 47407915910 verified inherited metabolic activity: 310/310 tests, full GPU regression suite passed. Seeded birth produced activity 0.9560546875 from a neutral founder, exact energy conservation and checkpoint replay.
+
+Added explicit seeded lifetime activity/energy to the deterministic browser probe, with validation and stable-ID indexing. Controlled selection trials compare eight equal-energy founders split between 0.5x and 1.5x activity. Each lives in a separate starting voxel; the labels swap positions and slots in a second trial. Mutation is disabled to isolate differential survival/reproduction and inherited activity. The resource-rich condition runs eight ticks and requires the high-activity type to outnumber the low type and reach a second descent generation; the zero-food condition runs five ticks and requires all four low-activity founders to survive while all high-activity founders starve. Replays must match exactly. This is a bounded artificial selection test, not a demonstration of emergent open-ended evolution; actual results require GPU verification.
+
+### Evolution observation panel
+
+Added a ten-bin living activity histogram and a bounded history of the latest 64 manual measurements. Histogram totals are checked against living lifetime records in the controlled selection trials. No new GPU dispatch or per-particle storage; the existing explicit measurement readback produces the histogram. Empty populations do not plot a fabricated mean. Measurements are indexed by sampling order, not uniform simulation time; clear history when starting a new world or comparison. This is observational tooling, not an isolated automated evolution laboratory. Hardware verification pending.
+
+### Spatial food sources and sinks
+
+New sphere/oriented-box world objects modify the separate fixed-point food grid without changing trail density or directly affecting particle motion or survival. Region rates are expressed as 0–1 capacity per world tick. The GPU uses voxel-center containment and sums signed source/sink rates across overlaps before clamping to capacity, making results independent of object order. Applied after global replenishment and before diffusion, so new stock becomes available for feeding on the next tick. Old nutrient/absorber behavior is unchanged. Existing world snapshots preserve the geometry and rates. Added a 1,040-byte uniform and one voxel dispatch only when an effective food region exists; no per-particle storage. Food sources/sinks are inert when metabolism is disabled and excluded from legacy shader world-force packing. Added unit packing and seeded GPU tests for rotated geometry, exact stock, overlap, order independence, disabled regions, trail isolation and replay. Hardware verification pending.

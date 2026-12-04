@@ -1,10 +1,38 @@
+import { sanitizeWorldForces } from "../worldForces";
 import { describe, expect, it } from "vitest";
-import { RESOURCE_UNIT, defaultMetabolism, resourceShare, resourceUnits, sanitizeMetabolism, reproductionTransfer, reproductionPair } from "../resourceMetabolism";
+import { RESOURCE_UNIT, defaultMetabolism, resourceShare, resourceUnits, sanitizeMetabolism, reproductionTransfer, reproductionPair, diffuseResourcePair, ACTIVITY_UNIT, MIN_ACTIVITY, MAX_ACTIVITY, activityScaledUnits, mutateActivity, packFoodRegions, FOOD_REGION_BYTES, ACTIVITY_BINS, activityBin } from "../resourceMetabolism";
 
 describe("fixed-point metabolism", () => {
   it("is disabled by default and clamps invalid settings", () => {
     expect(sanitizeMetabolism(undefined)).toEqual(defaultMetabolism);
     expect(sanitizeMetabolism({ enabled: true, initialFood: -2, intake: 3, movementCost: 5, basalCost: NaN })).toMatchObject({ enabled: true, initialFood: 0, intake: 1, movementCost: 4, basalCost: defaultMetabolism.basalCost });
+  });
+  it("maps both activity boundaries into the histogram", () => {
+    expect(activityBin(0.5)).toBe(0);
+    expect(activityBin(1)).toBe(5);
+    expect(activityBin(1.5)).toBe(ACTIVITY_BINS - 1);
+    expect(activityBin(2)).toBe(ACTIVITY_BINS - 1);
+  });
+  it("packs signed food rates, rotated geometry, and skips inert objects", () => {
+    const regions = sanitizeWorldForces([{ id: "a", kind: "food-source", center: [0.25,0,0], strength: 0.5 }, { id: "b", kind: "food-sink", shape: "box", halfExtents: [0.5,0.1,0.2], rotation: [0,0,Math.PI/2], strength: 0.25 }, { id: "c", kind: "food-sink", enabled: false, strength: 1 }, { id: "d", kind: "nutrient", strength: 1 }]);
+    const data = packFoodRegions(regions, 0.5);
+    const f = new Float32Array(data.buffer), s = new Int32Array(data.buffer);
+    expect(data.byteLength).toBe(FOOD_REGION_BYTES);
+    expect(data[0]).toBe(2);
+    expect(f[4]).toBe(0.25);
+    expect(s[16]).toBe(16384);
+    expect(s[32]).toBe(-8192);
+    expect(s[33]).toBe(1);
+    expect(f[26]).toBeCloseTo(Math.SQRT1_2);
+    expect(packFoodRegions(regions, 0)[0]).toBe(0);
+  });
+  it("bounds inherited activity and scales both intake and upkeep", () => {
+    expect(mutateActivity(0, 0)).toBe(ACTIVITY_UNIT);
+    expect(mutateActivity(ACTIVITY_UNIT, 1024)).toBe(MAX_ACTIVITY);
+    expect(mutateActivity(ACTIVITY_UNIT, -1024)).toBe(MIN_ACTIVITY);
+    expect(activityScaledUnits(1000, MIN_ACTIVITY)).toBe(500);
+    expect(activityScaledUnits(1000, MAX_ACTIVITY)).toBe(1500);
+    expect(activityScaledUnits(RESOURCE_UNIT, MAX_ACTIVITY)).toBe(RESOURCE_UNIT);
   });
   it("funds offspring only from a living parent with sufficient energy", () => {
     expect(reproductionTransfer(60000, 50000, 20000)).toBe(20000);
@@ -19,6 +47,17 @@ describe("fixed-point metabolism", () => {
       expect(pairs.flat().every(i => i >= 0 && i < count)).toBe(true);
     }
     expect(reproductionPair(0, 8, 0)).not.toEqual(reproductionPair(0, 8, 1));
+  });
+  it("diffuses food without losing units or exceeding capacity", () => {
+    expect(diffuseResourcePair(0, RESOURCE_UNIT, 1)).toEqual([RESOURCE_UNIT / 2, RESOURCE_UNIT / 2]);
+    expect(diffuseResourcePair(RESOURCE_UNIT, 0, 0.5)).toEqual([RESOURCE_UNIT * 0.75, RESOURCE_UNIT * 0.25]);
+    for (const a of [0, 1, 12345, RESOURCE_UNIT]) for (const b of [0, 7, 34567, RESOURCE_UNIT]) for (const rate of [0, 0.3, 1]) {
+      const [x, y] = diffuseResourcePair(a, b, rate);
+      expect(x + y).toBe(a + b);
+      expect(Math.abs(x - y)).toBeLessThanOrEqual(Math.abs(a - b));
+      expect(Math.min(x,y)).toBeGreaterThanOrEqual(0);
+      expect(Math.max(x,y)).toBeLessThanOrEqual(RESOURCE_UNIT);
+    }
   });
   it("preserves exact integer budgets under contention", () => {
     for (const occupants of [1, 3, 127, 8192]) {

@@ -6,7 +6,7 @@ export const WORLD_SOLID_COUNT_WORD = 67;
 export const WORLD_MATERIAL_START_WORD = WORLD_FORCE_START_WORD + MAX_WORLD_FORCES * WORLD_FORCE_WORDS;
 export const WORLD_FORCE_UNIFORM_BYTES = (WORLD_MATERIAL_START_WORD + 8) * 4;
 
-export const worldForceKinds = ["attract", "repel", "vortex", "solid-sphere", "solid-box", "permeable", "nutrient", "absorber", "viscosity", "sticky", "cohort-barrier", "portal", "time-region", "emitter", "hazard"] as const;
+export const worldForceKinds = ["attract", "repel", "vortex", "solid-sphere", "solid-box", "permeable", "nutrient", "absorber", "viscosity", "sticky", "cohort-barrier", "portal", "time-region", "emitter", "hazard", "food-source", "food-sink"] as const;
 export type WorldForceKind = typeof worldForceKinds[number];
 export type WorldForce = {
   id: string;
@@ -28,6 +28,10 @@ function bounded(value: unknown, min: number, max: number, fallback: number): nu
   return typeof value === "number" && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
 }
 
+export function isFoodRegion(kind: WorldForceKind): boolean {
+  return kind === "food-source" || kind === "food-sink";
+}
+
 export function sanitizeWorldForces(input: unknown): WorldForce[] {
   if (!Array.isArray(input)) return [];
   const result: WorldForce[] = [];
@@ -44,7 +48,7 @@ export function sanitizeWorldForces(input: unknown): WorldForce[] {
       id: value.id, kind: value.kind,
       center: [bounded(center[0], -1, 1, 0), bounded(center[1], -1, 1, 0), bounded(center[2], -1, 1, 0)],
       radius: bounded(value.radius, 0.02, 2, 0.28),
-      strength: value.kind === "time-region" ? bounded(value.strength, 0, 2, 1) : value.kind === "emitter" || value.kind === "hazard" ? bounded(value.strength, 0, 1, 0) : bounded(value.strength, 0, 4, 0.6),
+      strength: value.kind === "time-region" ? bounded(value.strength, 0, 2, 1) : value.kind === "emitter" || value.kind === "hazard" || isFoodRegion(value.kind) ? bounded(value.strength, 0, 1, 0) : bounded(value.strength, 0, 4, 0.6),
       enabled: value.enabled !== false,
       shape: value.shape === "box" ? "box" : "sphere",
       blockedCohort: Math.floor(bounded(value.blockedCohort, 0, 127, 0)),
@@ -67,7 +71,7 @@ export function writeWorldForceUniforms(f32: Float32Array, u32: Uint32Array, for
   let timeCount = 0;
   let emitterCount = 0;
   let hazardCount = 0;
-  const packed = (forces ?? []).filter(force => force.enabled && force.kind !== "permeable" && (force.kind === "time-region" ? bounded(force.strength, 0, 2, 1) !== 1 : force.strength > 0 || isSolidWorldObject(force) || force.kind === "portal")).slice(0, MAX_WORLD_FORCES);
+  const packed = (forces ?? []).filter(force => force.enabled && force.kind !== "permeable" && !isFoodRegion(force.kind) && (force.kind === "time-region" ? bounded(force.strength, 0, 2, 1) !== 1 : force.strength > 0 || isSolidWorldObject(force) || force.kind === "portal")).slice(0, MAX_WORLD_FORCES);
   for (const force of packed) {
     const base = WORLD_FORCE_START_WORD + count * WORLD_FORCE_WORDS;
     f32.set(force.center, base);

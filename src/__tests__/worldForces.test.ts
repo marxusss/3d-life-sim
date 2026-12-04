@@ -37,6 +37,19 @@ describe("world forces", () => {
   });
 });
 
+describe("separate food regions", () => {
+  it("preserves geometry and bounds rates without consuming legacy shader entries", () => {
+    const regions = sanitizeWorldForces([{ id: "source", kind: "food-source", strength: 2 }, { id: "sink", kind: "food-sink", shape: "box", strength: 0.25, halfExtents: [0.4, 0.1, 0.2] }, { id: "motion", kind: "attract", strength: 1 }]);
+    expect(regions.map(r => r.strength)).toEqual([1, 0.25, 1]);
+    const buffer = new ArrayBuffer(WORLD_FORCE_UNIFORM_BYTES);
+    const u = new Uint32Array(buffer);
+    writeWorldForceUniforms(new Float32Array(buffer), u, regions);
+    expect(u[WORLD_FORCE_COUNT_WORD]).toBe(1);
+    expect(u[WORLD_FORCE_START_WORD + 5]).toBe(1);
+    expect(u[WORLD_MATERIAL_START_WORD]).toBe(0);
+  });
+});
+
 describe("solid object geometry", () => {
   it("packs a rotated box with a zero restitution setting", () => {
     const objects = sanitizeWorldForces([{ id: "box", kind: "solid-box", strength: 0, halfExtents: [0.6, 0.1, 0.2], rotation: [0, 0, Math.PI / 2] }]);

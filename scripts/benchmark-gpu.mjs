@@ -420,6 +420,14 @@ try {
       !replenished || replenished.activeAfter !== 0 || replenished.metabolismStats?.foodUnits !== 64 ** 3 * 0.125 * u ||
       !fedTwoSteps || !restoredFed || JSON.stringify(fedTwoSteps.metabolismStats) !== JSON.stringify(restoredFed.metabolismStats) ||
       JSON.stringify(fedTwoSteps.activePositions) !== JSON.stringify(restoredFed.activePositions)) throw new Error("Resource metabolism or snapshot replay regression");
+  const diffusionOptions = { ...foodOptions, config: { ...metabolicConfig, metabolism: { ...metabolicConfig.metabolism, diffusion: 1 } } };
+  const spread = await probeMaterial([], diffusionOptions);
+  const spreadNext = await probeMaterial([], { ...diffusionOptions, settleSteps: 1 });
+  const spreadRestored = await probeMaterial([], { ...diffusionOptions, settleSteps: 1, snapshotRoundTrip: true });
+  report.resourceDiffusion = { without: fed.metabolismStats, spread: spread?.metabolismStats, spreadNext: spreadNext?.metabolismStats, spreadRestored: spreadRestored?.metabolismStats };
+  console.log("RESOURCE_DIFFUSION " + JSON.stringify(report.resourceDiffusion));
+  await save();
+  if (!spread || spread.metabolismStats?.foodUnits !== fed.metabolismStats.foodUnits || spread.metabolismStats.minFoodUnits !== 0.875 * u || spread.metabolismStats.depletedVoxels !== 0 || fed.metabolismStats.minFoodUnits !== 0 || fed.metabolismStats.depletedVoxels !== 1 || spread.metabolismStats.energyUnits !== fed.metabolismStats.energyUnits || !spreadNext || !spreadRestored || JSON.stringify(spreadNext.metabolismStats) !== JSON.stringify(spreadRestored.metabolismStats)) throw new Error("Conservative food diffusion or snapshot replay regression");
   const reproductiveSettings = { enabled: true, initialFood: 0, initialEnergy: 0.75, basalCost: 0, movementCost: 0, intake: 0, replenishment: 0, reproduction: true, reproductionThreshold: 0.5, offspringEnergy: 0.25 };
   const birthConfig = { ...metabolicConfig, cohortRules: [{ cohort: 2, coefficients: zeroRule }], metabolism: reproductiveSettings };
   const birthOptions = { ...foodOptions, config: birthConfig, seedParticles: [{ position: [0,0,0], velocity: [0,0,0.001], cohort: 2 }] };
@@ -452,6 +460,76 @@ try {
   report.lineage = { founding, offspring, secondGeneration };
   console.log("LIFETIME_LINEAGE " + JSON.stringify(report.lineage));
   await save();
+  const hashActivity = value => {
+    const state = (Math.imul(value, 747796405) + 2891336453) >>> 0;
+    const word = Math.imul((state >>> ((state >>> 28) + 4)) ^ state, 277803737) >>> 0;
+    return ((word >>> 22) ^ word) >>> 0;
+  };
+  const mutationSettings = { ...reproductiveSettings, mutationProbability: 1, mutationMagnitude: 1 };
+  const mutationOptions = { ...birthOptions, config: { ...birthConfig, metabolism: mutationSettings } };
+  const mutated = await probeMaterial([], mutationOptions);
+  const inherited = await probeMaterial([], { ...mutationOptions, settleSteps: 1, snapshotRoundTrip: true });
+  const mutationReplay = await probeMaterial([], { ...mutationOptions, settleSteps: 1 });
+  const mutantFounder = mutated?.metabolismStats?.lifetimes?.find(l => l.generation === 0);
+  const mutantChild = mutated?.metabolismStats?.lifetimes?.find(l => l.generation === 1);
+  const rand = mutantChild ? hashActivity((mutantChild.slotId ^ hashActivity(mutantChild.lifetime) ^ hashActivity(0)) >>> 0) : 0;
+  const expectedActivity = (1024 + hashActivity(rand) % 1025 - 512) / 1024;
+  if (!mutantFounder || !mutantChild || mutantFounder.metabolicActivity !== 1 ||
+      mutantChild.metabolicActivity !== expectedActivity || mutantChild.metabolicActivity === 1 ||
+      mutated.metabolismStats.energyUnits !== 0.75*u || born.metabolismStats.lifetimes.some(l => l.metabolicActivity !== 1) ||
+      !inherited || !mutationReplay || JSON.stringify(inherited.metabolismStats) !== JSON.stringify(mutationReplay.metabolismStats)) throw new Error("Inherited metabolic mutation or snapshot replay regression");
+  report.inheritedActivity = { mutated: mutated.metabolismStats, inherited: inherited.metabolismStats, expectedActivity };
+  console.log("INHERITED_ACTIVITY " + JSON.stringify(report.inheritedActivity));
+  await save();
+  const selectionSettings = { ...reproductiveSettings, initialEnergy: 0.5, initialFood: 1, basalCost: 0.125, intake: 0.25, replenishment: 1, reproductionThreshold: 0.75, offspringEnergy: 0.25, mutationProbability: 0 };
+  const selectionSeeds = flip => Array.from({ length: 8 }, (_, i) => ({
+    position: [-0.7 + 0.2*i, 0, 0], velocity: [0,0,0], cohort: 0,
+    metabolicActivity: (i % 2 === 0) !== flip ? 0.5 : 1.5, storedEnergy: 0.5
+  }));
+  const selectionProbe = (rich, flip, steps, snapshotRoundTrip = false) => probeMaterial([], {
+    ...foodOptions, steps: 1, settleSteps: steps - 1, snapshotRoundTrip,
+    config: { ...metabolicConfig, metabolism: { ...selectionSettings, initialFood: rich ? 1 : 0, replenishment: rich ? 1 : 0 } },
+    seedParticles: selectionSeeds(flip)
+  });
+  const summarizeSelection = probe => {
+    const lifetimes = probe?.metabolismStats?.lifetimes ?? [];
+    const bins = probe?.metabolismStats?.activityHistogram;
+    if (!bins || bins.length !== 10 || bins.reduce((sum, count) => sum + count, 0) !== lifetimes.length || bins[0] + bins[9] !== lifetimes.length) throw new Error("Selection histogram count mismatch");
+    return { population: lifetimes.length, low: lifetimes.filter(l => l.metabolicActivity === 0.5).length, high: lifetimes.filter(l => l.metabolicActivity === 1.5).length, maxGeneration: probe?.metabolismStats?.maxGeneration, meanActivity: probe?.metabolismStats?.meanActivity, energy: probe?.metabolismStats?.energyUnits };
+  };
+  const trials = [];
+  for (const flip of [false, true]) {
+    const rich = await selectionProbe(true, flip, 8);
+    const scarce = await selectionProbe(false, flip, 5);
+    const replay = await selectionProbe(true, flip, 8, true);
+    trials.push({ flip, rich: summarizeSelection(rich), scarce: summarizeSelection(scarce), replay: summarizeSelection(replay) });
+    if (!rich || !scarce || !replay || JSON.stringify(rich.metabolismStats) !== JSON.stringify(replay.metabolismStats)) throw new Error("Selection trial snapshot replay mismatch");
+  }
+  report.naturalSelection = { initial: { low: 4, high: 4, meanActivity: 1 }, trials };
+  console.log("NATURAL_SELECTION " + JSON.stringify(report.naturalSelection));
+  await save();
+  if (trials.some(t => t.rich.high <= t.rich.low || t.rich.high <= 4 || t.rich.maxGeneration < 2 || t.scarce.high !== 0 || t.scarce.low !== 4 || t.scarce.meanActivity !== 0.5)) throw new Error("Controlled selection or multigeneration inheritance regression");
+  const regionConfig = { ...metabolicConfig, depositMass: 0, metabolism: { ...metabolicConfig.metabolism, initialFood: 0, intake: 0, replenishment: 0 } };
+  const regionOptions = { ...foodOptions, config: regionConfig, seedParticles: [], measureField: true };
+  const sourceRegion = { id: "food-source", kind: "food-source", center: [1/64,1/64,1/64], radius: 0.02, shape: "box", halfExtents: [0.05,0.02,0.02], rotation: [0,0,Math.PI/2], strength: 0.5, enabled: true };
+  const sinkRegion = { id: "food-sink", kind: "food-sink", center: [1/64,3/64,1/64], radius: 0.02, strength: 0.25, enabled: true };
+  const regionsOnly = await probeMaterial([sourceRegion], regionOptions);
+  const regionsCombined = await probeMaterial([sourceRegion, sinkRegion], regionOptions);
+  const regionsReversed = await probeMaterial([sinkRegion, sourceRegion], regionOptions);
+  const regionsDisabled = await probeMaterial([{ ...sourceRegion, enabled: false }, sinkRegion], regionOptions);
+  const regionsReplay = await probeMaterial([sourceRegion, sinkRegion], { ...regionOptions, settleSteps: 1, snapshotRoundTrip: true });
+  const regionsTwo = await probeMaterial([sourceRegion, sinkRegion], { ...regionOptions, settleSteps: 1 });
+  const regionSummary = p => ({ stock: p?.metabolismStats?.foodUnits, depleted: p?.metabolismStats?.depletedVoxels, active: p?.activeAfter, trail: p?.fieldDensitySum });
+  report.foodRegions = { source: regionSummary(regionsOnly), combined: regionSummary(regionsCombined), reversed: regionSummary(regionsReversed), disabled: regionSummary(regionsDisabled), twoSteps: regionSummary(regionsTwo), replay: regionSummary(regionsReplay) };
+  console.log("FOOD_REGIONS " + JSON.stringify(report.foodRegions));
+  await save();
+  if (!regionsOnly || regionsOnly.metabolismStats?.foodUnits !== 1.5*u || regionsOnly.metabolismStats.depletedVoxels !== 64**3 - 3 ||
+      !regionsCombined || regionsCombined.metabolismStats?.foodUnits !== 1.25*u ||
+      !regionsReversed || regionsReversed.metabolismStats?.foodUnits !== 1.25*u ||
+      !regionsDisabled || regionsDisabled.metabolismStats?.foodUnits !== 0 ||
+      !regionsTwo || regionsTwo.metabolismStats?.foodUnits !== 2.5*u ||
+      !regionsReplay || JSON.stringify(regionsTwo.metabolismStats) !== JSON.stringify(regionsReplay.metabolismStats) ||
+      [regionsOnly, regionsCombined, regionsReversed, regionsDisabled, regionsTwo, regionsReplay].some(p => p.activeAfter !== 0 || p.fieldDensitySum !== 0)) throw new Error("Spatial food region, rotated geometry, net accounting or replay regression");
   report.pageErrors = errors;
   if (errors.length) report.failures.push("Page errors occurred");
   if (report.failures.length) throw new Error(report.failures.join("; "));

@@ -64,6 +64,15 @@ describe("binary world snapshots", () => {
     lineage[5] = 2;
     expect(() => encodeWorldSnapshot(original)).toThrow("Invalid lineage record");
   });
+  it("round-trips inherited activity and rejects out-of-range genes", async () => {
+    const original = sample();
+    original.state.config.metabolism = { ...defaultMetabolism, enabled: true };
+    original.state.metabolism = { energy: new Uint32Array(128), food: new Uint32Array(32 ** 3), lineage: new Uint32Array(128 * LINEAGE_WORDS), activity: new Uint32Array(128).fill(768) };
+    const decoded = await decodeWorldSnapshot(encodeWorldSnapshot(original));
+    expect(decoded).toEqual(original);
+    original.state.metabolism.activity![1] = 1537;
+    expect(() => encodeWorldSnapshot(original)).toThrow("Invalid inherited activity snapshot");
+  });
   it("rejects truncated and oversized snapshots", async () => {
     const blob = encodeWorldSnapshot(sample());
     await expect(decodeWorldSnapshot(blob.slice(0, blob.size - 4))).rejects.toThrow("length mismatch");

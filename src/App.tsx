@@ -18,7 +18,7 @@ import { decodeWorldSnapshot, encodeWorldSnapshot } from "./worldSnapshot";
 import { WorldSnapshotPanel } from "./WorldSnapshotPanel";
 import { WorldForcePanel } from "./WorldForcePanel";
 import { ResourceMetabolismPanel } from "./ResourceMetabolismPanel";
-import { RESOURCE_UNIT, sanitizeMetabolism, type LifetimeRecord } from "./resourceMetabolism";
+import { ACTIVITY_UNIT, LINEAGE_WORDS, MIN_ACTIVITY, MAX_ACTIVITY, RESOURCE_UNIT, sanitizeMetabolism, type LifetimeRecord } from "./resourceMetabolism";
 import { CohortRulePanel } from "./CohortRulePanel";
 import { sanitizeCohortRules } from "./cohortRules";
 import { WorldObjectOverlay } from "./WorldObjectOverlay";
@@ -237,7 +237,7 @@ declare global {
       measureField?: boolean;
       measureMetabolism?: boolean;
       snapshotRoundTrip?: boolean;
-      seedParticles?: { position: [number, number, number]; velocity: [number, number, number]; cohort: number }[];
+      seedParticles?: { position: [number, number, number]; velocity: [number, number, number]; cohort: number; metabolicActivity?: number; storedEnergy?: number }[];
       config?: Partial<LiveGpu3dConfig>;
       stepConfig?: Partial<LiveGpu3dConfig>;
     }) => Promise<{
@@ -260,7 +260,7 @@ declare global {
       insideSolidsAfter: number;
       meanActiveSpeed: number;
       fieldDensitySum: number | null;
-      metabolismStats?: { energyUnits: number; foodUnits: number; energized: number; voxelCount: number; maxGeneration: number; descendants: number; nonzeroEnergy?: number[]; lifetimes?: LifetimeRecord[] };
+      metabolismStats?: { energyUnits: number; foodUnits: number; minFoodUnits: number; depletedVoxels: number; energized: number; voxelCount: number; maxGeneration: number; descendants: number; meanActivity: number; minActivity: number; maxActivity: number; nonzeroEnergy?: number[]; lifetimes?: LifetimeRecord[] };
       activePositions?: number[][];
     } | null>;
   }
@@ -2666,10 +2666,21 @@ export function App() {
         if (options.seedParticles) {
           const state = await sim.captureWorld();
           state.particles.fill(0);
+          if (state.metabolism) { state.metabolism.energy.fill(0); state.metabolism.lineage?.fill(0); state.metabolism.activity?.fill(0); }
           for (let k = 3; k < state.particles.length; k += PARTICLE_STRIDE) state.particles[k] = -1;
           for (let i = 0; i < Math.min(options.seedParticles.length, state.ids.length); i++) {
             const item = options.seedParticles[i];
             state.particles.set([...item.position, item.cohort, ...item.velocity, 0], i * PARTICLE_STRIDE);
+            if (item.metabolicActivity !== undefined || item.storedEnergy !== undefined) {
+              if (!state.metabolism?.lineage || !state.metabolism.activity) throw new Error("Seeded activity requires enabled metabolism");
+              const id = state.ids[i];
+              const activity = item.metabolicActivity ?? 1;
+              const energy = item.storedEnergy ?? probeConfig.metabolism?.initialEnergy ?? 0.5;
+              if (!Number.isFinite(activity) || !Number.isFinite(energy) || energy <= 0 || energy > 1) throw new Error("Invalid seeded lifetime");
+              state.metabolism.energy[id] = Math.max(1, Math.round(energy * RESOURCE_UNIT));
+              state.metabolism.lineage[id * LINEAGE_WORDS] = 1;
+              state.metabolism.activity[id] = Math.max(MIN_ACTIVITY, Math.min(MAX_ACTIVITY, Math.round(activity * ACTIVITY_UNIT)));
+            }
           }
           state.previousParticles.set(state.particles);
           await sim.restoreWorld(canvas, state);
@@ -4085,7 +4096,7 @@ export function App() {
               <p>Speed at selection: {Math.hypot(...pickedParticle.velocity).toFixed(5)}</p>
               {liveConfig.metabolism?.enabled && <>
                 <button type="button" onClick={() => void inspectPickedLifetime(pickedParticle.id)}>Read current slot lifetime</button>
-                {pickedLifetime?.slotId === pickedParticle.id && <div><p>Lifetime {pickedLifetime.lifetime} · Generation {pickedLifetime.generation}</p><p>Parent: {pickedLifetime.parentSlotId === null ? "Founder" : `#${pickedLifetime.parentSlotId}, lifetime ${pickedLifetime.parentLifetime}`}</p><p>Energy: {(pickedLifetime.energyUnits / RESOURCE_UNIT).toFixed(4)}</p><p>Last manual reading; a reused slot can contain a different individual.</p></div>}
+                {pickedLifetime?.slotId === pickedParticle.id && <div><p>Lifetime {pickedLifetime.lifetime} · Generation {pickedLifetime.generation}</p><p>Parent: {pickedLifetime.parentSlotId === null ? "Founder" : `#${pickedLifetime.parentSlotId}, lifetime ${pickedLifetime.parentLifetime}`}</p><p>Energy: {(pickedLifetime.energyUnits / RESOURCE_UNIT).toFixed(4)}</p><p>Metabolic activity: {(pickedLifetime.metabolicActivity ?? 1).toFixed(3)}×</p><p>Last manual reading; a reused slot can contain a different individual.</p></div>}
                 {lifetimeMessage && <p>{lifetimeMessage}</p>}
               </>}
               <label><input type="checkbox" data-testid="isolate-particle" checked={singleParticle} onChange={(event) => {
