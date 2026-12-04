@@ -5,10 +5,11 @@ import { pickGpuParticle, type ParticlePick } from "./gpuParticlePicking";
 import type { Ray } from "./cameraTracking";
 import { referenceRayResolution, resizeCanvasToDisplayResolution } from "./renderTarget";
 import { writePointerUniforms, type PointerInteraction } from "./pointerInteraction";
-import { MAX_WORLD_FORCES, WORLD_FORCE_UNIFORM_BYTES, isSolidWorldObject, writeWorldForceUniforms, type WorldForce } from "./worldForces";
+import { MAX_WORLD_FORCES, WORLD_FORCE_UNIFORM_BYTES, WORLD_MATERIAL_START_WORD, isSolidWorldObject, writeWorldForceUniforms, type WorldForce } from "./worldForces";
 import { requestHighPerformanceWebGpuAdapter } from "./webgpu";
 import { configureHdrWebGpuCanvas, type WebGpuCanvasColor } from "./webgpuCanvas";
 import { maxDepositTapRadius } from "./trailRadius";
+import { COHORT_RULE_STRIDE, MAX_COHORT_RULES, RULE_COEFFICIENTS, RULE_TABLE_FLOATS, packCohortRuleTable, type CohortRule } from "./cohortRules";
 
 export type LiveGpu3dConfig = {
   seed: number;
@@ -49,6 +50,7 @@ export type LiveGpu3dConfig = {
   boundaryMode: 0 | 1 | 2 | 3 | 4 | 5 | 6;
   domainShape: 0 | 1 | 2 | 3;
   rule: number[];
+  cohortRules?: CohortRule[];
   worldForces?: WorldForce[];
   paintCohort?: number;
   initialPopulationFraction?: number;
@@ -1707,8 +1709,8 @@ export class RealtimeGpuSim3d {
         if (this.particleChunks.length > 0 && oldConfig.initialConditions !== config.initialConditions) {
           this.morphStepsRemaining = initialMorphSteps;
         }
-        if (this.ruleBuffer && !sameRule(oldConfig.rule, config.rule)) {
-          this.device!.queue.writeBuffer(this.ruleBuffer, 0, createRuleData(config.rule));
+        if (this.ruleBuffer && (!sameRule(oldConfig.rule, config.rule) || JSON.stringify(oldConfig.cohortRules ?? []) !== JSON.stringify(config.cohortRules ?? []))) {
+          this.device!.queue.writeBuffer(this.ruleBuffer, 0, packCohortRuleTable(config.rule, config.cohortRules));
         }
       }
     }
@@ -1897,7 +1899,7 @@ export class RealtimeGpuSim3d {
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST
     });
     this.ruleBuffer = device.createBuffer({
-      size: 80 * Float32Array.BYTES_PER_ELEMENT,
+      size: RULE_TABLE_FLOATS * Float32Array.BYTES_PER_ELEMENT,
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
     });
     if (initializeOnGpu) {
@@ -1914,7 +1916,7 @@ export class RealtimeGpuSim3d {
     this.fieldTextureDirty = true;
     device.queue.writeBuffer(this.visualFieldBuffers[0], 0, field);
     device.queue.writeBuffer(this.visualFieldBuffers[1], 0, field);
-    device.queue.writeBuffer(this.ruleBuffer, 0, createRuleData(this.config.rule));
+    device.queue.writeBuffer(this.ruleBuffer, 0, packCohortRuleTable(this.config.rule, this.config.cohortRules));
     this.simUniformBuffer = device.createBuffer({
       size: SIM_UNIFORM_BYTES,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
@@ -5427,6 +5429,7 @@ function encodeSimUniforms(
   f32[66] = clampNumber(config.initialPopulationFraction ?? 1, 0, 1);
   writePointerUniforms(f32, u32, pointerInteraction);
   writeWorldForceUniforms(f32, u32, config.worldForces);
+  u32[WORLD_MATERIAL_START_WORD + 6] = config.cohortRules?.length ? 1 : 0;
   return buffer;
 }
 
@@ -6112,9 +6115,13 @@ function fract(value: number): number {
 }
 
 export function computeRuleEvidence(config: LiveGpu3dConfig = defaultLiveGpu3dConfig): LiveRuleEvidence {
-  const first = ruleSignature(config.ruleSeed, 0, config.mutationScale, config.rule);
-  const repeat = ruleSignature(config.ruleSeed, 0, config.mutationScale, config.rule);
-  const second = ruleSignature(config.ruleSeed, Math.max(1, Math.min(config.cohorts - 1, 2)), config.mutationScale, config.rule);
+  const signatureFor = (cohort: number) => {
+    const authored = config.cohortRules?.find(item => item.cohort === cohort);
+    return ruleSignature(config.ruleSeed, cohort, config.mutationScale, config.rule, authored?.coefficients);
+  };
+  const first = signatureFor(0);
+  const repeat = signatureFor(0);
+  const second = signatureFor(Math.max(1, Math.min(config.cohorts - 1, 2)));
   return {
     nonzero: Math.abs(first) > 0.001,
     cohortDependent: Math.abs(first - second) > 0.001,
@@ -6124,11 +6131,11 @@ export function computeRuleEvidence(config: LiveGpu3dConfig = defaultLiveGpu3dCo
   };
 }
 
-function ruleSignature(seed: number, cohort: number, mutationScale: number, sourceRule: number[]): number {
-  const rule = sourceRule.some((value) => Math.abs(value) > 0.000001)
+function ruleSignature(seed: number, cohort: number, mutationScale: number, sourceRule: number[], authored?: number[]): number {
+  const rule = authored ? createRuleData(authored) : sourceRule.some((value) => Math.abs(value) > 0.000001)
     ? createRuleData(sourceRule)
     : generateRule(seed + Math.floor(cohort));
-  mutateRule(rule, mutationScale, seed + Math.floor(cohort));
+  if (!authored) mutateRule(rule, mutationScale, seed + Math.floor(cohort));
   let total = 0;
   for (let i = 0; i < rule.length; i += 1) {
     total = Math.fround(total + Math.fround(rule[i] * Math.sin(i + 1)));
@@ -6330,6 +6337,7 @@ struct SimConfig {
   world_time_count: u32,
   world_emitter_count: u32,
   world_hazard_count: u32,
+  cohort_rules_enabled: u32,
 };
 
 struct FourierCenter {
@@ -7374,11 +7382,11 @@ ${useFieldTexture
   return accum;
 }`}
 
-fn load_config_rule() -> Rule {
+fn load_config_rule(offset: u32) -> Rule {
   var rule: Rule;
   for (var i = 0u; i < 10u; i = i + 1u) {
-    rule.centers[i].frequency = config_rule[i * 2u];
-    rule.centers[i].amplitude = config_rule[i * 2u + 1u];
+    rule.centers[i].frequency = config_rule[offset + i * 2u];
+    rule.centers[i].amplitude = config_rule[offset + i * 2u + 1u];
   }
   return rule;
 }
@@ -7489,11 +7497,18 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
     }
   }
   let cohort = floor(particle.pos_cohort.w);
-  var rule = load_config_rule();
-  if (all(rule.centers[0].frequency == vec4f(0.0)) && all(rule.centers[5].amplitude == vec4f(0.0))) {
-    rule = generate_random_centers(config.rule_seed + cohort);
+  var rule_offset = 0u;
+  if (config.cohort_rules_enabled > 0u && cohort >= 0.0 && cohort < ${MAX_COHORT_RULES}.0) {
+    let offset = ${RULE_COEFFICIENTS / 4}u + u32(cohort) * ${COHORT_RULE_STRIDE / 4}u;
+    if (config_rule[offset + ${RULE_COEFFICIENTS / 4}u].x > 0.0) { rule_offset = offset; }
   }
-  rule = mutate_rule(rule, config.mutation_scale * time_scale, config.rule_seed + cohort);
+  var rule = load_config_rule(rule_offset);
+  if (rule_offset == 0u) {
+    if (all(rule.centers[0].frequency == vec4f(0.0)) && all(rule.centers[5].amplitude == vec4f(0.0))) {
+      rule = generate_random_centers(config.rule_seed + cohort);
+    }
+    rule = mutate_rule(rule, config.mutation_scale * time_scale, config.rule_seed + cohort);
+  }
   let frame = build_frame(orientation_axis(particle.pos_cohort.xyz, particle.vel_id.xyz, config));
   let forward = frame[0];
   let left = frame[1];

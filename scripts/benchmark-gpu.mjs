@@ -376,6 +376,16 @@ try {
   console.log("WORLD_SOURCES_AND_HAZARDS " + JSON.stringify(report.sourcesAndHazards));
   await save();
   if (!emitted || emitted.activeBefore !== 0 || emitted.activeAfter !== emitted.sampleCount || emitted.paintedCohortCount !== emitted.activeAfter || !obstructed || obstructed.activeAfter !== 0 || !hazard || hazard.activeAfter !== 1 || hazard.activePositions?.[0]?.[3] !== 1) throw new Error("World source or hazard regression");
+  const zeroRule = Array(80).fill(0);
+  const lateralRule = zeroRule.slice();
+  lateralRule[5] = 1;
+  const genotypeProbe = await probeMaterial([], { steps: 1, config: { cohorts: 4, dt: 1, drag: 1, globalForceMult: 1, axialForce: 1, lateralForce: 1, strafePower: 0, symmetryAxes: 0, absoluteOrientation: 1, energy: 0, restlessness: 0, mips: 0, anisoFollow: 0, flockAlign: 0, flockSeparate: 0, chemotaxis: 0, quorumStrength: 0, quorumArrest: 0, runTumble: 0, speciesForce: 0, predator: 0, alarm: 0, cyclicPursuit: 0, domainShape: 0, cohortRules: [] }, stepConfig: { cohortRules: [{ cohort: 0, coefficients: zeroRule }, { cohort: 1, coefficients: lateralRule }, { cohort: 2, coefficients: lateralRule }] }, seedParticles: [0, 1, 2].map(cohort => ({ position: [0,0,0], velocity: [0,0,0.02], cohort })) });
+  report.cohortRules = genotypeProbe;
+  console.log("COHORT_RULES " + JSON.stringify(genotypeProbe));
+  await save();
+  const ruleSamples = [0,1,2].map(cohort => genotypeProbe?.activePositions?.find(p => p[3] === cohort));
+  const velocityDelta = (a, b) => Math.hypot(a[4] - b[4], a[5] - b[5], a[6] - b[6]);
+  if (!genotypeProbe || genotypeProbe.activeAfter !== 3 || ruleSamples.some(p => !p) || velocityDelta(ruleSamples[0], ruleSamples[1]) <= 0.0001 || velocityDelta(ruleSamples[1], ruleSamples[2]) > 0.00001) throw new Error("Authored cohort rule live-update regression");
   report.pageErrors = errors;
   if (errors.length) report.failures.push("Page errors occurred");
   if (report.failures.length) throw new Error(report.failures.join("; "));

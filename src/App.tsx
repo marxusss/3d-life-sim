@@ -17,6 +17,8 @@ import type { ParticlePick } from "./gpuParticlePicking";
 import { decodeWorldSnapshot, encodeWorldSnapshot } from "./worldSnapshot";
 import { WorldSnapshotPanel } from "./WorldSnapshotPanel";
 import { WorldForcePanel } from "./WorldForcePanel";
+import { CohortRulePanel } from "./CohortRulePanel";
+import { sanitizeCohortRules } from "./cohortRules";
 import { WorldObjectOverlay } from "./WorldObjectOverlay";
 import { blocksWorldCohort, isSolidWorldObject, sanitizeWorldForces, worldObjectSignedDistance, type WorldForce } from "./worldForces";
 import {
@@ -233,6 +235,7 @@ declare global {
       measureField?: boolean;
       seedParticles?: { position: [number, number, number]; velocity: [number, number, number]; cohort: number }[];
       config?: Partial<LiveGpu3dConfig>;
+      stepConfig?: Partial<LiveGpu3dConfig>;
     }) => Promise<{
       tool: PointerForceTool;
       center: [number, number, number];
@@ -2674,7 +2677,8 @@ export function App() {
         const before = meanRadius(beforeParticles, allIndices);
         const beforeBrush = meanRadius(beforeParticles, brushIndices);
         sim.setPointerInteraction(options.persistent ? null : { tool, center, strength, radius });
-        await sim.advanceSteps(canvas, probeConfig, steps);
+        const stepConfig = options.stepConfig ? sanitizeLiveConfig({ ...probeConfig, ...options.stepConfig }) : probeConfig;
+        await sim.advanceSteps(canvas, stepConfig, steps);
         sim.setPointerInteraction(null);
         const activeCount = (data: Float32Array) => {
           let count = 0;
@@ -2691,7 +2695,7 @@ export function App() {
         };
         const brushResult = await sim.captureParticles(TRACKING_PARTICLE_READBACK_LIMIT);
         if (!brushResult) throw new Error("Pointer probe could not capture brush result");
-        if ((options.settleSteps ?? 0) > 0) await sim.advanceSteps(canvas, probeConfig, clampInteger(options.settleSteps, 0, 240));
+        if ((options.settleSteps ?? 0) > 0) await sim.advanceSteps(canvas, stepConfig, clampInteger(options.settleSteps, 0, 240));
         const afterParticles = await sim.captureParticles(TRACKING_PARTICLE_READBACK_LIMIT);
         if (!afterParticles) throw new Error("Pointer probe could not capture the result particles");
         let moved = 0;
@@ -4025,6 +4029,9 @@ export function App() {
         <ControlGroup title="World forces">
           <Checkbox label="World editor overlay" checked={worldEditor} onChange={setWorldEditor} testId="world-editor-checkbox" />
           <WorldForcePanel forces={liveConfig.worldForces ?? []} selected={selectedWorldForce} select={setSelectedWorldForce} update={worldForces => updateLiveConfig({ worldForces: sanitizeWorldForces(worldForces) })} brushCenter={() => lastBrushPoint.current} />
+        </ControlGroup>
+        <ControlGroup title="Cohort genotypes">
+          <CohortRulePanel cohorts={liveConfig.cohorts} selectedCohort={inspectionCohort} rules={liveConfig.cohortRules ?? []} update={cohortRules => updateLiveConfig({ cohortRules })} />
         </ControlGroup>
         <ControlGroup title="World snapshots">
           <WorldSnapshotPanel save={saveWorld} load={loadWorld} />
@@ -6152,6 +6159,7 @@ function sanitizeLiveConfig(value: unknown): LiveGpu3dConfig {
     boundaryMode,
     domainShape,
     rule: Array.isArray(source.rule) ? source.rule.slice(0, 80).map((value) => finiteNumber(value, 0)) : defaultLiveGpu3dConfig.rule,
+    cohortRules: sanitizeCohortRules(source.cohortRules),
     worldForces: sanitizeWorldForces(source.worldForces),
     paintCohort: clampInteger(source.paintCohort ?? 0, 0, clampInteger(source.cohorts, 1, 128) - 1),
     initialPopulationFraction: clamp(finiteNumber(source.initialPopulationFraction, 1), 0, 1),
