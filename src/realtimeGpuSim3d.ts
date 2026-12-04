@@ -6327,6 +6327,7 @@ struct SimConfig {
   world_field_count: u32,
   world_motion_count: u32,
   world_portal_count: u32,
+  world_time_count: u32,
 };
 
 struct FourierCenter {
@@ -6920,6 +6921,17 @@ fn collide_world_objects(start: vec3f, finish: vec3f, input_velocity: vec3f, coh
   return ObjectCollision(p, v, true);
 }
 
+fn local_particle_time_rate(position: vec3f, config: SimConfig) -> f32 {
+  var rate = 1.0;
+  for (var i = 0u; i < config.world_force_count; i += 1u) {
+    let object = config.world_forces[i];
+    if (object.mode == 13u && object_sdf(object_local(position, object), object) <= 0.0) {
+      rate *= object.strength;
+    }
+  }
+  return clamp(rate, 0.0, 2.0);
+}
+
 fn traverse_world_portal(start: vec3f, finish: vec3f, velocity: vec3f, cohort: f32, config: SimConfig) -> ObjectCollision {
   var earliest = 2.0;
   var result = ObjectCollision(finish, velocity, false);
@@ -7379,7 +7391,16 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
     particles_out[i] = resolve_world_spawn(morphed, config);
     return;
   }
-  let time_scale = sim_time_scale(config);
+  var local_rate = 1.0;
+  if (config.world_time_count > 0u) {
+    local_rate = local_particle_time_rate(particle.pos_cohort.xyz, config);
+    if (local_rate == 0.0) {
+      particles_out[i] = resolve_world_spawn(particle, config);
+      return;
+    }
+  }
+  let time_scale = sim_time_scale(config) * local_rate;
+  let local_dt = config.dt * local_rate;
   let hazard = config.hazard_rate * time_scale > hash(vec2f(f32(particle_id) / max(1.0, f32(config.particle_count)), f32(config.timestep)));
   if (hazard) {
     particles_out[i] = reset_particle(particle_id, config);
@@ -7451,13 +7472,13 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
   }
   let hue_blend = clamp(time_scale * 0.08, 0.0, 1.0);
   var new_hue = mix(particle.vel_id.w, hue, hue_blend);
-  let drag_factor = velocity_drag_factor(config.drag, time_scale);
+  let drag_factor = velocity_drag_factor(config.drag, select(time_scale, min(time_scale, 1.0), config.drag < 0.0));
   let force_factor = velocity_force_factor(config.drag, drag_factor, time_scale);
   var velocity = particle.vel_id.xyz * drag_factor + force * force_factor;
   // Strafe momentum blend (config.strafe_momentum, 0..1). The sensing strafe steers sideways. Applied raw
   // to position (the classic path, momentum=0) it has no inertia; folded into velocity (momentum=1) it gains
   // inertia + drag damping and avoids the low-speed per-step position 2-cycle.
-  velocity = velocity + strafe * config.strafe_power * STRAFE_VELOCITY_GAIN * config.strafe_momentum;
+  velocity = velocity + strafe * config.strafe_power * STRAFE_VELOCITY_GAIN * config.strafe_momentum * local_rate;
   velocity = guard_velocity_reversal(particle.vel_id.xyz, velocity);
   if (length(velocity) < 0.00001) {
     velocity = forward * 0.00001;
@@ -7493,7 +7514,7 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
       // Motility-induced phase separation: self-propelled particles slow in crowds. With no
       // attraction at all, this alone makes a dense droplet phase separate from a dilute gas.
       let crowd = local_density / (local_density + DENSITY_HALF);
-      velocity = velocity * (1.0 - config.mips * crowd * 0.85);
+      velocity = velocity * (1.0 - clamp(config.mips * crowd * 0.85 * local_rate, 0.0, 1.0));
     }
     if (config.aniso_follow > 0.0) {
       // Follow the deposited current's *direction* (the field already stores velocity). Polarizes
@@ -7501,7 +7522,7 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
       let current = center_field.xyz;
       let cmag = length(current);
       if (cmag > 0.0001) {
-        velocity = velocity + (current / cmag) * speed0 * config.aniso_follow * 0.25;
+        velocity = velocity + (current / cmag) * speed0 * config.aniso_follow * 0.25 * local_rate;
       }
     }
     if (config.flock_align > 0.0) {
@@ -7509,7 +7530,7 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
       let flow = center_field.xyz;
       let fmag = length(flow);
       if (fmag > 0.0001 && speed0 > 0.0001) {
-        velocity = mix(velocity, (flow / fmag) * speed0, clamp(config.flock_align * 0.5, 0.0, 1.0));
+        velocity = mix(velocity, (flow / fmag) * speed0, clamp(config.flock_align * 0.5 * local_rate, 0.0, 1.0));
       }
     }
     if (config.quorum_strength > 0.0) {
@@ -7518,11 +7539,11 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
       // ignition spreads as a contagious wave.
       let dens_norm = local_density / (local_density + DENSITY_HALF);
       let ignite = smoothstep(config.quorum_threshold, config.quorum_threshold + 0.1, dens_norm);
-      new_hue = mix(new_hue, 0.08, clamp(ignite * config.quorum_strength, 0.0, 1.0));
+      new_hue = mix(new_hue, 0.08, clamp(ignite * config.quorum_strength * local_rate, 0.0, 1.0));
       let cur = center_field.xyz;
       let cmag2 = length(cur);
       if (cmag2 > 0.0001 && ignite > 0.0) {
-        velocity = velocity + (cur / cmag2) * speed0 * ignite * config.quorum_strength * 0.4;
+        velocity = velocity + (cur / cmag2) * speed0 * ignite * config.quorum_strength * 0.4 * local_rate;
       }
     }
     if (config.quorum_arrest > 0.0) {
@@ -7531,7 +7552,7 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
       // threshold response is what separates this from the smooth crowd slowdown of MIPS.
       let dens_norm = local_density / (local_density + DENSITY_HALF);
       let quorate = smoothstep(config.quorum_threshold, config.quorum_threshold + 0.1, dens_norm);
-      velocity = velocity * (1.0 - config.quorum_arrest * quorate * 0.95);
+      velocity = velocity * (1.0 - clamp(config.quorum_arrest * quorate * 0.95 * local_rate, 0.0, 1.0));
     }
     if (want_grad) {
       // Forward-difference gradient: reuse center_field as the base, so 3 extra samples instead of 6.
@@ -7546,11 +7567,11 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
         let gdir = grad / gmag;
         if (config.flock_separate > 0.0) {
           // Steer down the density gradient -> spacing / collision avoidance.
-          velocity = velocity - gdir * speed0 * config.flock_separate * 0.3;
+          velocity = velocity - gdir * speed0 * config.flock_separate * 0.3 * local_rate;
         }
         if (abs(config.chemotaxis) > 0.0) {
           // Climb (+) or descend (-) the density gradient.
-          velocity = velocity + gdir * speed0 * config.chemotaxis * 0.3;
+          velocity = velocity + gdir * speed0 * config.chemotaxis * 0.3 * local_rate;
         }
       }
     }
@@ -7567,7 +7588,7 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
       let climb = clamp((ahead - behind) / (ahead + behind + DENSITY_HALF), -1.0, 1.0);
       let run_bias = 1.0 - 0.85 * max(0.0, climb);
       let run_seed = f32(particle_id % 1048576u) * 0.7548776662 + f32(config.timestep % 16384u) * 3.9375 + f32(config.seed % 65536u) * 0.0007;
-      if (hash(vec2f(run_seed, 11.0)) < config.run_tumble * 0.12 * run_bias) {
+      if (hash(vec2f(run_seed, 11.0)) < config.run_tumble * 0.12 * run_bias * local_rate) {
         let theta = hash(vec2f(run_seed, 17.0)) * 2.0 * PI;
         let z = hash(vec2f(run_seed, 19.0)) * 2.0 - 1.0;
         let r = sqrt(max(0.0, 1.0 - z * z));
@@ -7637,6 +7658,7 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
           }
         }
       }
+      pointer_push *= local_rate;
       velocity = velocity + pointer_push * POINTER_VELOCITY_SHARE;
     }
   }
@@ -7662,12 +7684,13 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
         world_push += normalize(tangent) * gain;
       }
     }
+    world_push *= local_rate;
     pointer_push += world_push;
     velocity += world_push * POINTER_VELOCITY_SHARE;
   }
   let displacement = guard_velocity_reversal(
-    particle.vel_id.xyz * config.dt,
-    velocity * config.dt + strafe * config.strafe_power * config.dt * (1.0 - config.strafe_momentum)
+    particle.vel_id.xyz * local_dt,
+    velocity * local_dt + strafe * config.strafe_power * local_dt * (1.0 - config.strafe_momentum)
   );
   var position = particle.pos_cohort.xyz + displacement;
   // Anti-oscillation override. Strafe is a per-step sideways slip applied straight to position along the
@@ -7684,12 +7707,12 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
   if (config.absolute_orientation >= 2u) {
     // Derive the slip from the already-computed displacement so this guard sees the same raw position slip
     // that will be applied this step.
-    let slip = displacement - velocity * config.dt;
+    let slip = displacement - velocity * local_dt;
     let strafe_cell = DOMAIN_SIZE / f32(max(1u, min(min(config.width, config.height), config.depth)));
     if (length(slip) > STRAFE_MAX_CELLS * strafe_cell) {
       position = particle.pos_cohort.xyz + guard_velocity_reversal(
-        particle.vel_id.xyz * config.dt,
-        velocity * config.dt
+        particle.vel_id.xyz * local_dt,
+        velocity * local_dt
       );
     }
   }
@@ -7931,7 +7954,7 @@ fn species_affinity(i: u32, j: u32, seed: f32) -> f32 {
       let chase = gradients[(myspec + 1u) % 3u] - gradients[(myspec + 2u) % 3u];
       let magnitude = length(chase);
       if (magnitude > 0.00000001) {
-        velocity += chase / magnitude * max(eco_speed, 0.002) * config.cyclic_pursuit * 0.35;
+        velocity += chase / magnitude * max(eco_speed, 0.002) * config.cyclic_pursuit * 0.35 * local_rate;
       }
     }
     if (config.species_force > 0.0) {
@@ -7939,16 +7962,16 @@ fn species_affinity(i: u32, j: u32, seed: f32) -> f32 {
         + grad1 * species_affinity(myspec, 1u, config.rule_seed)
         + grad2 * species_affinity(myspec, 2u, config.rule_seed);
       let fl = length(f);
-      if (fl > 0.00000001) { velocity = velocity + (f / fl) * eco_speed * config.species_force * 0.3; }
+      if (fl > 0.00000001) { velocity = velocity + (f / fl) * eco_speed * config.species_force * 0.3 * local_rate; }
     }
     if (config.predator > 0.0 && myspec == 0u) {
       let prey = grad1 + grad2;
       let pl = length(prey);
-      if (pl > 0.00000001) { velocity = velocity + (prey / pl) * eco_speed * config.predator * 0.4; }
+      if (pl > 0.00000001) { velocity = velocity + (prey / pl) * eco_speed * config.predator * 0.4 * local_rate; }
     }
     if (config.alarm > 0.0 && myspec != 0u) {
       let al = length(grad_scent);
-      if (al > 0.00000001) { velocity = velocity - (grad_scent / al) * eco_speed * config.alarm * 0.4; }
+      if (al > 0.00000001) { velocity = velocity - (grad_scent / al) * eco_speed * config.alarm * 0.4 * local_rate; }
     }
   }`
     );

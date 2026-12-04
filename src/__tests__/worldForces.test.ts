@@ -115,3 +115,19 @@ describe("portals", () => {
     expect(f[WORLD_FORCE_START_WORD + 15]).toBe(0);
   });
 });
+
+describe("local particle time", () => {
+  it("packs freeze regions, omits neutral regions, and clamps rates", () => {
+    const objects = sanitizeWorldForces([{ id: "normal", kind: "time-region", strength: 1 }, { id: "freeze", kind: "time-region", strength: 0 }, { id: "fast", kind: "time-region", strength: 9 }]);
+    const bytes = new ArrayBuffer(WORLD_FORCE_UNIFORM_BYTES);
+    const u = new Uint32Array(bytes), f = new Float32Array(bytes);
+    writeWorldForceUniforms(f, u, objects);
+    expect(u[WORLD_FORCE_COUNT_WORD]).toBe(2);
+    expect(u[WORLD_MATERIAL_START_WORD + 3]).toBe(2);
+    expect(u[WORLD_FORCE_START_WORD + 5]).toBe(13);
+    expect(f[WORLD_FORCE_START_WORD + 4]).toBe(0);
+    expect(f[WORLD_FORCE_START_WORD + WORLD_FORCE_WORDS + 4]).toBe(2);
+    writeWorldForceUniforms(f, u, [objects[0]]);
+    expect(u[WORLD_MATERIAL_START_WORD + 3]).toBe(0);
+  });
+});

@@ -345,7 +345,7 @@ try {
     { id: "entry", kind: "portal", enabled: true, center: [-0.55, 0, 0], halfExtents: [0.15, 0.15, 0.02], portalTargetId: "exit", portalCohort: 0, radius: 0.15, strength: 0 },
     { id: "exit", kind: "portal", enabled: true, center: [0.55, 0, 0], halfExtents: [0.15, 0.15, 0.02], portalTargetId: "entry", radius: 0.15, strength: 0 }
   ];
-  const portalProbe = await probeMaterial(portals, { steps: 1, settleSteps: 1, config: { dt: 1, drag: 0, globalForceMult: 0, strafePower: 0, energy: 0, initialConditions: 0, domainShape: 0 }, seedParticles: [
+  const portalProbe = await probeMaterial(portals, { steps: 1, settleSteps: 1, config: { dt: 1, drag: 1, globalForceMult: 0, strafePower: 0, energy: 0, restlessness: 0, mips: 0, anisoFollow: 0, flockAlign: 0, flockSeparate: 0, chemotaxis: 0, quorumStrength: 0, quorumArrest: 0, runTumble: 0, speciesForce: 0, predator: 0, alarm: 0, cyclicPursuit: 0, initialConditions: 0, domainShape: 0 }, seedParticles: [
     { position: [-0.55, 0, 0.021], velocity: [0, 0, -0.04], cohort: 0 },
     { position: [-0.55, 0, 0.021], velocity: [0, 0, -0.04], cohort: 1 },
     { position: [-0.55, 0, -0.021], velocity: [0, 0, 0.04], cohort: 2 }
@@ -354,6 +354,17 @@ try {
   console.log("WORLD_PORTALS " + JSON.stringify(portalProbe));
   await save();
   if (!portalProbe || portalProbe.activeAfter !== 3 || !portalProbe.activePositions?.some(p => p[3] === 0 && p[0] > 0.4 && p[6] > 0) || !portalProbe.activePositions?.some(p => p[3] === 1 && p[0] < -0.4) || !portalProbe.activePositions?.some(p => p[3] === 2 && p[0] < -0.4)) throw new Error("Directional portal regression");
+  const timeRegions = [
+    { id: "freeze", kind: "time-region", enabled: true, center: [-0.6, 0, 0], radius: 0.1, strength: 0 },
+    { id: "slow", kind: "time-region", enabled: true, center: [-0.2, 0, 0], radius: 0.1, strength: 0.5 },
+    { id: "fast", kind: "time-region", enabled: true, center: [0.6, 0, 0], radius: 0.1, strength: 2 }
+  ];
+  const localTimeProbe = await probeMaterial(timeRegions, { steps: 1, config: { dt: 1, drag: 1, globalForceMult: 0, strafePower: 0, energy: 0, restlessness: 0, mips: 0, anisoFollow: 0, flockAlign: 0, flockSeparate: 0, chemotaxis: 0, quorumStrength: 0, quorumArrest: 0, runTumble: 0, speciesForce: 0, predator: 0, alarm: 0, cyclicPursuit: 0, domainShape: 0 }, seedParticles: [-0.6, -0.2, 0.2, 0.6].map((x, cohort) => ({ position: [x, 0, 0], velocity: [0, 0, 0.02], cohort })) });
+  report.localTime = localTimeProbe;
+  console.log("LOCAL_TIME " + JSON.stringify(localTimeProbe));
+  await save();
+  const localZ = [0, 1, 2, 3].map(cohort => localTimeProbe?.activePositions?.find(p => p[3] === cohort)?.[2]);
+  if (!localTimeProbe || localTimeProbe.activeAfter !== 4 || localZ.some(z => z === undefined || !Number.isFinite(z)) || Math.abs(localZ[0]) > 0.00001 || !(localZ[2] > 0) || Math.abs(localZ[1] / localZ[2] - 0.5) > 0.01 || Math.abs(localZ[3] / localZ[2] - 2) > 0.01) throw new Error("Local particle time regression");
   report.pageErrors = errors;
   if (errors.length) report.failures.push("Page errors occurred");
   if (report.failures.length) throw new Error(report.failures.join("; "));

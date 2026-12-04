@@ -6,7 +6,7 @@ export const WORLD_SOLID_COUNT_WORD = 67;
 export const WORLD_MATERIAL_START_WORD = WORLD_FORCE_START_WORD + MAX_WORLD_FORCES * WORLD_FORCE_WORDS;
 export const WORLD_FORCE_UNIFORM_BYTES = (WORLD_MATERIAL_START_WORD + 4) * 4;
 
-export const worldForceKinds = ["attract", "repel", "vortex", "solid-sphere", "solid-box", "permeable", "nutrient", "absorber", "viscosity", "sticky", "cohort-barrier", "portal"] as const;
+export const worldForceKinds = ["attract", "repel", "vortex", "solid-sphere", "solid-box", "permeable", "nutrient", "absorber", "viscosity", "sticky", "cohort-barrier", "portal", "time-region"] as const;
 export type WorldForceKind = typeof worldForceKinds[number];
 export type WorldForce = {
   id: string;
@@ -43,7 +43,7 @@ export function sanitizeWorldForces(input: unknown): WorldForce[] {
       id: value.id, kind: value.kind,
       center: [bounded(center[0], -1, 1, 0), bounded(center[1], -1, 1, 0), bounded(center[2], -1, 1, 0)],
       radius: bounded(value.radius, 0.02, 2, 0.28),
-      strength: bounded(value.strength, 0, 4, 0.6),
+      strength: value.kind === "time-region" ? bounded(value.strength, 0, 2, 1) : bounded(value.strength, 0, 4, 0.6),
       enabled: value.enabled !== false,
       shape: value.shape === "box" ? "box" : "sphere",
       blockedCohort: Math.floor(bounded(value.blockedCohort, 0, 127, 0)),
@@ -62,12 +62,13 @@ export function writeWorldForceUniforms(f32: Float32Array, u32: Uint32Array, for
   let fieldCount = 0;
   let motionCount = 0;
   let portalCount = 0;
-  const packed = (forces ?? []).filter(force => force.enabled && force.kind !== "permeable" && (force.strength > 0 || isSolidWorldObject(force) || force.kind === "portal")).slice(0, MAX_WORLD_FORCES);
+  let timeCount = 0;
+  const packed = (forces ?? []).filter(force => force.enabled && force.kind !== "permeable" && (force.kind === "time-region" ? bounded(force.strength, 0, 2, 1) !== 1 : force.strength > 0 || isSolidWorldObject(force) || force.kind === "portal")).slice(0, MAX_WORLD_FORCES);
   for (const force of packed) {
     const base = WORLD_FORCE_START_WORD + count * WORLD_FORCE_WORDS;
     f32.set(force.center, base);
     f32[base + 3] = force.radius;
-    f32[base + 4] = force.strength;
+    f32[base + 4] = force.kind === "time-region" ? bounded(force.strength, 0, 2, 1) : force.strength;
     u32[base + 5] = worldForceKinds.indexOf(force.kind) + 1;
     u32[base + 6] = isBoxWorldObject(force) ? 1 : 0;
     u32[base + 7] = force.kind === "portal" ? Math.floor(bounded(force.portalCohort, -1, 127, -1)) + 1 : Math.floor(bounded(force.blockedCohort, 0, 127, 0));
@@ -82,6 +83,7 @@ export function writeWorldForceUniforms(f32: Float32Array, u32: Uint32Array, for
     }
     count++;
     if (isSolidWorldObject(force)) solidCount++;
+    if (force.kind === "time-region") timeCount++;
     if (force.kind === "nutrient" || force.kind === "absorber") fieldCount++;
     if (force.kind === "absorber" || force.kind === "viscosity" || force.kind === "sticky") motionCount++;
   }
@@ -90,6 +92,7 @@ export function writeWorldForceUniforms(f32: Float32Array, u32: Uint32Array, for
   u32[WORLD_MATERIAL_START_WORD] = fieldCount;
   u32[WORLD_MATERIAL_START_WORD + 1] = motionCount;
   u32[WORLD_MATERIAL_START_WORD + 2] = portalCount;
+  u32[WORLD_MATERIAL_START_WORD + 3] = timeCount;
 }
 
 export function isSolidWorldObject(object: WorldForce): boolean {
