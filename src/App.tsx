@@ -2399,7 +2399,7 @@ export function App() {
       const probeConfig = sanitizeLiveConfig({
         ...currentConfig,
         ...options.config,
-        particleCount: clampInteger(requestedParticleCount, minLiveParticles, maxLiveParticles),
+        particleCount: clampInteger(requestedParticleCount, minLiveParticles, 65536),
         simulationSpeed: 1,
         hazardRate: options.config?.hazardRate ?? 0,
         recycleEnabled: options.config?.recycleEnabled ?? false
@@ -2682,7 +2682,7 @@ export function App() {
       const benchConfig = sanitizeLiveConfig({
         ...currentConfig,
         ...options.config,
-        particleCount: clampInteger(requestedParticleCount, minLiveParticles, 65536),
+        particleCount: clampInteger(requestedParticleCount, minLiveParticles, maxLiveParticles),
         simulationSpeed: 1,
         hazardRate: options.config?.hazardRate ?? 0,
         recycleEnabled: options.config?.recycleEnabled ?? false
