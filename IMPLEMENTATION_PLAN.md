@@ -1,0 +1,43 @@
+# Artificial-life sandbox: implementation plan
+
+## Objective
+
+Preserve the current beautiful render mode and develop an interactive, editable artificial-life world for a single experienced user. Maximize verified performance on the RTX 5090, regardless of implementation effort. Do not replace the rendering or physics implementation merely because it is browser-based.
+
+## Performance workstream
+
+- Record the exact baseline commit, adapter/backend, GPU/driver, browser, seed, simulation configuration, resolution, particle count and render settings on the AllLocalAllAI Windows runner labelled rivet-pc1. Require real RTX 5090 hardware, never SwiftShader. Keep isolated workspaces; do not interfere with unrelated runs.
+- Record raw repeated samples and median/p95 frame time, GPU pass timings, steps/second, particles updated/second, input-to-visible-response latency, memory allocation and initialization time. Measure steady state and interaction, with rendering enabled and with simulation-only timing. Use representative beautiful presets and varied dense/sparse worlds, particle counts and grid resolutions. Save machine-readable results with code SHA and configuration.
+- First measure existing switches (field texture sensing, spatial sorting, splat prepass, compute splat, pipeline compilation). Establish actual default values and effective backend support. Never compare a software fallback to real hardware.
+- Implement new experiments behind independent flags: multidimensional/chunked volume clears; device-limit-aware allocation; buffer reuse and lazy allocation; memory layout and coalescing; workgroup size; deposition/atomic contention; field/sensor sampling; dispatch and bind-group overhead; simulation/render cadence; GPU-side picking/selection; rendering and zoom quality. Compare each against the same baseline, then combine compatible winners and remeasure. Separate quality-changing variants from equivalent work. Use deterministic checkpoints where supported and numerical tolerances and visual/motion comparisons where not. Reject regressions and report negative results.
+- Profile before refactoring hot code. Incrementally split App.tsx and realtimeGpuSim3d.ts into UI state/input, configuration, GPU resources, simulation passes, field, particle rendering, postprocessing and WGSL modules when needed for safe changes. Preserve defaults and existing behavior. Audit substantive tests rather than relying on source-string assertions.
+- Once WebGPU is optimized, compare matched native Vulkan/D3D12/CUDA implementations on the same GPU and workloads. Native migration is acceptable only if measured benefit justifies it; do not assume a particular API wins.
+
+## Phase 1: see and understand the world
+
+- Preserve current beauty mode as the default; add a separate inspection mode. Color by stable species/cohort/genotype, isolate or highlight selected individuals/populations, dim/desaturate/hide others, show particle markers and readable zoom, optional trails, density, sensors and velocity overlays.
+- Improve zoom quality without altering the default aesthetic; compare splat size, sampling, render scaling, aliasing and camera behavior. Avoid cosmetic changes that conceal physics.
+- GPU picking of a visible particle using depth and a small readback; support inspect, pin, follow and brush/region selection. Inspect stable particle identity, cohort, effective behavior rule, energy and motion. Account for GPU sorting and respawns.
+- Measure and make existing energy, resource drainage, predator/prey, mutation, sensor and trail settings observable. Add state/field probes, controlled comparison scenes and numerical behavior evidence. Fix ineffective controls based on measured behavior, not stronger arbitrary constants.
+- Save/load actual world checkpoints (particle IDs/state, fields, rules, time, seed, world objects and relevant settings); support pause, step, undo/redo, restore, branching and reproducible replay. Use binary storage/IndexedDB or local files rather than localStorage for large states.
+
+## Phase 2: direct world interaction
+
+- Particle paint, erase, select, move, duplicate, recolor and inject chosen species. Brush radius, depth, falloff and strength; camera-relative or world-space positioning. True particle creation/removal requires active-count/pool architecture rather than merely reseeding fixed slots.
+- Paint/erase chemical trails and separate pheromone channels; inspect sensor response in real time.
+- Persistent editable attractors, repulsors, vortices, emitters, absorbers, nutrients, hazards, mutagens, viscosity and sticky regions.
+- World editor with familiar Blender-style selection, G/R/S transforms, axis constraints, duplication and delete, plus simple gizmos. Avoid building a full mesh modeler or three-plane editor. Use primitive SDFs and transformed objects; import GLB/OBJ/STL with a bounded voxel/SDF conversion. Render geometry optionally, independently of its physical effect.
+- Solid and permeable obstacles, walls, tunnels, selective species barriers, selective portals with paired transforms and cooldown to avoid immediate loops. Support attraction/repulsion to surfaces, adhesion, absorption, emission, nutrient, mutagenic and viscous materials. Test containment, collisions, tunneling, portal reentry and species filtering.
+- Regional physics and local time scaling (define field coupling and boundary behavior explicitly); freeze/slow/accelerate selected regions. Cluster selection/manipulation and duplication.
+
+## Phase 3: evolution
+
+- Independent species/genotype rules, sensor/trail parameters and colors. Stable lineage IDs and a GPU-efficient rule table. Select a particle or formation, recover its actual effective rule, clone, mutate, breed and introduce variants without restarting the world. Review upstream Fluoddity/Web selection and mutation algorithms and licenses.
+- Evolution laboratory with seeded side-by-side mutations, checkpoints and selection. Keep beauty and analysis modes independently configurable.
+- Resource fields and metabolism with observable energy, consumption and replenishment; meaningful hunter/prey behavior. Reproduction, death, inheritance and natural selection; bounded populations, resource accounting and lineage tracking. Avoid presenting deterministic cohort perturbations or fixed-slot recycling as genetic evolution.
+- Multiple pheromone channels; trail attraction/avoidance; sensor adaptation and short-term memory; energy-dependent behavior; adhesion and elastic bonds; differentiation; dormancy; environmental cycles; selective permeability. Isolate features and expose useful controls rather than arbitrary coupled knobs.
+- Track populations, births/deaths, lineage changes and resource distributions; enable experimentation rather than impose gameplay objectives.
+
+## Delivery gates
+
+Direct commits to main are authorized; do not open PRs unless required. Keep changes small and reversible; preserve existing visual defaults. Start with the benchmark harness and baseline, then measure independent and combined experiments. Do not claim performance gains until runner evidence is available. Store compact JSON evidence, not large unnecessary captures. Keep existing runner workloads intact. Record outstanding limitations and next experiments in the repository.
