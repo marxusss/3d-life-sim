@@ -24,5 +24,7 @@ describe("particle inspection", () => {
     expect(beauty.bloomStrength).toBe(0.8);
     expect(inspectionRenderControls(beauty, true, 2, "hide")).toMatchObject({ inspectionCohort: 2, inspectionIsolation: "hide" });
     expect(inspectionRenderControls(beauty, false, 2, "hide")).toBe(beauty);
+    expect(inspectionRenderControls(beauty, true, 2, "hide", 123)).toMatchObject({ inspectionParticleId: 123 });
+    expect(inspectionRenderControls(beauty, false, 2, "hide", 123)).toBe(beauty);
   });
 });

@@ -65,8 +65,8 @@ fn displayed_position(i: u32) -> vec3f {
 }
 
 @compute @workgroup_size(${groupSize})
-fn scan(@builtin(global_invocation_id) global: vec3u, @builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) group: vec3u) {
-  let i = global.x;
+fn scan(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) group: vec3u) {
+  let i = gid.x;
   var candidate = MISS;
   if (i < params.count) {
     let cohort = u32(floor(current[i].pos_cohort.w));

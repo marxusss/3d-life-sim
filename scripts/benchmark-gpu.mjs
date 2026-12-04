@@ -154,6 +154,31 @@ try {
   report.worldRoundtrip = { exactParticleBytes: true, exactFieldBytes: true, timestep: beforeWorld.manifest.frame };
   console.log("WORLD_ROUNDTRIP " + JSON.stringify(report.worldRoundtrip));
   await save();
+  await page.evaluate(async () => {
+    await window.__lifesimLoadParityScene({
+      camera: { yaw: 0, pitch: 0, distance: 3, panX: 0, panY: 0, fov: 60, focusDistance: 1, aperture: 0, dofBlur: 0, dofEnabled: false },
+      particles: [
+        { x: 0, y: 0, z: 0.4, cohort: 0, velocity: [0.1, 0, 0] },
+        { x: 0, y: 0, z: -0.4, cohort: 0, velocity: [0.2, 0, 0] },
+        { x: 0.8, y: 0, z: -0.8, cohort: 0, velocity: [0.3, 0, 0] }
+      ],
+      seedField: false
+    });
+  });
+  await inspect.check();
+  await page.getByTestId("inspection-cohort-select").selectOption("");
+  await page.waitForFunction(() => window.__lifesimDiagnostics()?.renderer?.particleColorModel === "cohort");
+  const bounds = await page.getByTestId("simulation-canvas").boundingBox();
+  if (!bounds) throw new Error("No simulation canvas for picking test");
+  await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  const picked = page.getByTestId("picked-particle");
+  await picked.getByText("Speed at selection: 0.20000", { exact: true }).waitFor({ timeout: 15000 });
+  await page.getByTestId("isolate-particle").check();
+  await page.waitForTimeout(400);
+  if (!(await page.getByTestId("isolate-particle").isChecked())) throw new Error("Individual isolation failed");
+  report.gpuPicking = { frontmostOfOverlappingParticles: true, individualIsolationControl: true };
+  console.log("GPU_PICKING " + JSON.stringify(report.gpuPicking));
+  await save();
   report.pageErrors = errors;
   if (errors.length) report.failures.push("Page errors occurred");
   if (report.failures.length) throw new Error(report.failures.join("; "));
