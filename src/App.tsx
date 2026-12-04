@@ -1,4 +1,5 @@
 import { createContext, memo, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { PointerEvent, ReactNode } from "react";
 import { sliderPosToValue, sliderValueToPos } from "./sliderCurve";
 import {
@@ -4037,6 +4038,60 @@ function midiInputList(access: MidiAccessLike): MidiInputInfo[] {
   })).sort((a, b) => a.name.localeCompare(b.name));
 }
 
+// Floating control hint. The popover renders into document.body so the control panel's
+// scroll container cannot clip it near the bottom edge, and flips above the label when
+// there is not enough room below. The always-present sr-only description keeps the
+// slider's aria-describedby valid for assistive technology.
+function useControlHint(hint: string | undefined) {
+  const [anchor, setAnchor] = useState<{ left: number; top: number; above: boolean } | null>(null);
+  const visibleRef = useRef(false);
+
+  const show = useCallback((element: HTMLElement) => {
+    if (!hint) return;
+    const rect = element.getBoundingClientRect();
+    const width = Math.min(260, window.innerWidth - 16);
+    const above = window.innerHeight - rect.bottom < 120 && rect.top > 120;
+    visibleRef.current = true;
+    setAnchor({
+      left: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)),
+      top: above ? rect.top - 6 : rect.bottom + 6,
+      above
+    });
+  }, [hint]);
+
+  const hide = useCallback(() => {
+    visibleRef.current = false;
+    setAnchor(null);
+  }, []);
+
+  useEffect(() => {
+    if (!anchor) return;
+    const close = () => hide();
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    return () => {
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+    };
+  }, [anchor, hide]);
+
+  return { anchor, show, hide, visibleRef };
+}
+
+function SliderHint(props: { text: string; anchor: { left: number; top: number; above: boolean } }) {
+  return createPortal(
+    <span
+      role="tooltip"
+      aria-hidden="true"
+      className={`slider-hint${props.anchor.above ? " is-above" : ""}`}
+      style={{ left: props.anchor.left, top: props.anchor.top }}
+    >
+      {props.text}
+    </span>,
+    document.body
+  );
+}
+
 function SliderImpl(props: { label: string; value: number; min: number; max: number; step: number; curve?: number; testId?: string; formatValue?: (value: number) => string; limitNote?: string; onChange: (value: number) => void }) {
   const precision = stepPrecision(props.step);
   const inputId = useId();
@@ -4074,13 +4129,24 @@ function SliderImpl(props: { label: string; value: number; min: number; max: num
 
   const hint = controlHint(props.label);
   const hintId = hint ? `hint-${modulationKey}` : undefined;
-  const help = hint && <span id={hintId} role="tooltip" className="slider-hint">{hint}</span>;
+  const hintState = useControlHint(hint);
+  const hintDescription = hint && hintId ? <span id={hintId} className="sr-only">{hint}</span> : null;
+  const hintPopup = hint && hintState.anchor ? <SliderHint text={hint} anchor={hintState.anchor} /> : null;
   const label = (
     <span
       data-testid={`${modulationKey}-modulation-toggle`}
       className="slider-caption row-label"
       aria-describedby={hintId}
       tabIndex={0}
+      onPointerEnter={(event) => hintState.show(event.currentTarget)}
+      onPointerMove={(event) => {
+        if (!hintState.visibleRef.current) hintState.show(event.currentTarget);
+      }}
+      onPointerLeave={(event) => {
+        if (document.activeElement !== event.currentTarget) hintState.hide();
+      }}
+      onFocus={(event) => hintState.show(event.currentTarget)}
+      onBlur={hintState.hide}
       onClick={(event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -4090,6 +4156,8 @@ function SliderImpl(props: { label: string; value: number; min: number; max: num
         if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
           modulation?.setExpandedKey(modulationExpanded ? null : modulationKey);
+        } else if (event.key === "Escape") {
+          hintState.hide();
         }
       }}
     >
@@ -4151,7 +4219,8 @@ function SliderImpl(props: { label: string; value: number; min: number; max: num
           />
           <RandomizeButton row={row} />
         </div>
-        {help}
+        {hintDescription}
+        {hintPopup}
         {limitNote}
         {body}
       </div>
@@ -4187,7 +4256,8 @@ function SliderImpl(props: { label: string; value: number; min: number; max: num
         />
         <RandomizeButton row={row} />
       </div>
-      {help}
+      {hintDescription}
+      {hintPopup}
       {limitNote}
       {body}
     </div>

@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
+import { CONTROL_HINTS } from "../src/controlHints";
 
 const presetNames = ["Default", "Electric Current", "Ice Flower", "Viridian Aurora"];
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/?particles=16384");
@@ -104,4 +106,43 @@ test("runs microphone analysis entirely in the browser", async ({ page }) => {
     (window as unknown as { __lifesimBrowserAudio?: () => { frameCount: number } })
       .__lifesimBrowserAudio?.().frameCount ?? 0
   ))).toBeGreaterThan(0);
+});
+
+test("shows an unclipped hint when hovering every Motion and Emergent control label", async ({ page }) => {
+  const viewport = page.viewportSize();
+  expect(viewport).not.toBeNull();
+
+  for (const sectionTitle of ["Motion", "Emergent Behaviors"]) {
+    const section = page.locator("#control-panel > details").filter({
+      has: page.locator("summary", { hasText: sectionTitle })
+    });
+    await expect(section).toHaveCount(1);
+    if (!await section.evaluate((element) => (element as HTMLDetailsElement).open)) {
+      await section.locator("> summary").click();
+    }
+
+    const labels = await section.locator(".slider-caption").allTextContents();
+    expect(labels.length).toBeGreaterThan(0);
+
+    for (const label of labels) {
+      const caption = section.locator(".slider-caption", {
+        hasText: new RegExp(`^${escapeRegExp(label)}$`)
+      });
+      await caption.scrollIntoViewIfNeeded();
+      await caption.hover();
+
+      const tooltip = page.locator(".slider-hint");
+      await expect(tooltip, label).toBeVisible();
+      await expect(tooltip, label).toHaveText(CONTROL_HINTS[label]);
+
+      const box = await tooltip.boundingBox();
+      expect(box, label).not.toBeNull();
+      expect(box!.x, label).toBeGreaterThanOrEqual(0);
+      expect(box!.y, label).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width, label).toBeLessThanOrEqual(viewport!.width + 0.5);
+      expect(box!.y + box!.height, label).toBeLessThanOrEqual(viewport!.height + 0.5);
+
+      await page.mouse.move(4, 4);
+    }
+  }
 });

@@ -393,24 +393,37 @@ button.active {
 .slider-caption {
   justify-self: start;
 }
-.slider-hint {
-  display: none;
+
+.sr-only {
   position: absolute;
-  z-index: 5;
-  top: 100%;
-  left: 0;
-  width: min(245px, 100%);
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Floating hint rendered into <body>: fixed coordinates keep it out of the panel's
+   scroll clip, and .is-above flips it over the label near the bottom of the window. */
+.slider-hint {
+  position: fixed;
+  z-index: 40;
+  width: min(260px, calc(100vw - 16px));
   padding: 7px 9px;
   color: #f8f1e7;
   background: #152326;
   border: 1px solid #54767a;
   border-radius: 5px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
   font-size: 12px;
   line-height: 1.4;
   pointer-events: none;
 }
-.slider-shell:has(> .control-row > .slider-caption:is(:hover, :focus-visible)) > .slider-hint {
-  display: block;
+.slider-hint.is-above {
+  transform: translateY(-100%);
 }
 
 .slider-shell .control-row {
