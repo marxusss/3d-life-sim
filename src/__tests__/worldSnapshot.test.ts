@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { decodeWorldSnapshot, encodeWorldSnapshot, type WorldSnapshot } from "../worldSnapshot";
 import { defaultLiveGpu3dConfig } from "../realtimeGpuSim3d";
 import type { RenderControls } from "../renderControls";
-import { defaultMetabolism, RESOURCE_UNIT } from "../resourceMetabolism";
+import { defaultMetabolism, LINEAGE_WORDS, RESOURCE_UNIT, readLifetime } from "../resourceMetabolism";
 
 function sample(): WorldSnapshot {
   const config = { ...defaultLiveGpu3dConfig, width: 32, height: 32, depth: 32, particleCount: 128 };
@@ -50,6 +50,19 @@ describe("binary world snapshots", () => {
     expect(await decodeWorldSnapshot(encodeWorldSnapshot(original))).toEqual(original);
     original.state.metabolism.food[7] = RESOURCE_UNIT + 1;
     expect(() => encodeWorldSnapshot(original)).toThrow("resource capacity");
+  });
+  it("preserves generation-specific parent references across slot reuse", async () => {
+    const original = sample();
+    original.state.config.metabolism = { ...defaultMetabolism, enabled: true };
+    const lineage = new Uint32Array(128 * LINEAGE_WORDS);
+    lineage.set([3, 0, 0, 0], 0);
+    lineage.set([2, 1, 2, 1], 4);
+    original.state.metabolism = { energy: new Uint32Array(128).fill(100), food: new Uint32Array(32 ** 3), lineage };
+    const decoded = await decodeWorldSnapshot(encodeWorldSnapshot(original));
+    expect(decoded).toEqual(original);
+    expect(readLifetime(decoded.state.metabolism!, 1)).toEqual({ slotId: 1, lifetime: 2, parentSlotId: 0, parentLifetime: 2, generation: 1, energyUnits: 100 });
+    lineage[5] = 2;
+    expect(() => encodeWorldSnapshot(original)).toThrow("Invalid lineage record");
   });
   it("rejects truncated and oversized snapshots", async () => {
     const blob = encodeWorldSnapshot(sample());
