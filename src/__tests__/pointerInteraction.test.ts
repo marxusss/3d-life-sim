@@ -125,6 +125,6 @@ describe("cockpit pointer controls", () => {
     expect(appSource).toContain("rayPointAtCameraDepth(ndc, cameraMath, brush.depth)");
     expect(appSource).toContain("liveRendererRef.current.setPointerInteraction(null)");
     expect(realtimeSource).toContain("writePointerUniforms(f32, u32, pointerInteraction);");
-    expect(realtimeSource).toContain("const SIM_UNIFORM_BYTES = 304;");
+    expect(realtimeSource).toContain("const SIM_UNIFORM_BYTES = WORLD_FORCE_UNIFORM_BYTES;");
   });
 });
