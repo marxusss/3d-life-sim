@@ -107,6 +107,52 @@ try {
     await save();
     console.log(JSON.stringify({ name, live: live.windows.map(w => ({ fps: w.completed * 1000 / w.elapsedMs, stepsPerSecond: w.stepDelta * 1000 / w.elapsedMs })) }));
   }
+  const stretchPage = await browser.newPage({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
+  try {
+    await stretchPage.goto(url + "/?skipAppCompute=1&particles=65536&profileGpu=1&traceGpu=1");
+    await stretchPage.waitForFunction(() => window.__lifesimDiagnostics?.().renderer?.renderer === "webgpu-live-3d", null, { timeout: 120000 });
+    await stretchPage.evaluate(() => window.__lifesimSetPlaying(false));
+    await stretchPage.waitForFunction(() => window.__lifesimDiagnostics()?.playing === false);
+    const modes = ["compute", "prepared", "classic"];
+    const levels = [0, 1.4, 3, 6];
+    const variants = modes.flatMap(path => levels.map(stretch => ({ path, stretch })));
+    report.velocityStretch = [];
+    for (let round = 0; round < 2; round++) {
+      for (const variant of round === 0 ? variants : [...variants].reverse()) {
+        await stretchPage.evaluate(({ path, stretch }) => {
+          window.__lifesimSetSplatPrepass(path !== "classic");
+          window.__lifesimSetComputeSplat(path === "compute");
+          window.__lifesimSetRenderControl({ renderLayer: "particles", particleBlendMode: "additive", fastParticleRender: true, particleDensityCutoff: 0, particleDensityNormalize: 0, particleSupportMask: 0, dofEnabled: false, dofDebug: false, ribbonFraction: 0, particleVelocityStretch: stretch > 0, particleStretchMin: stretch, particleStretch: stretch });
+        }, variant);
+        await stretchPage.waitForFunction(({ path, stretch }) => {
+          const d = window.__lifesimDiagnostics();
+          return d.renderer?.splatPath === path && d.renderer?.particleVelocityStretch === (stretch > 0) && d.renderer?.particleStretch === stretch;
+        }, variant, { timeout: 15000 });
+        const sample = await stretchPage.evaluate(async () => {
+          const read = () => window.__lifesimDiagnostics();
+          let last = read().renderer;
+          const samples = [];
+          let warmup = 0;
+          const start = performance.now();
+          while (samples.length < 20 && performance.now() - start < 30000) {
+            await new Promise(requestAnimationFrame);
+            const now = read().renderer;
+            if (!now || now === last) continue;
+            last = now;
+            if (++warmup <= 5) continue;
+            samples.push({ frameMs: now.frameTimeMs, queueWaitMs: now.timings.gpuQueueWaitMs });
+          }
+          return { samples, timestep: last?.timestep, particleCount: last?.particleCount, controls: read().controls, path: last?.splatPath };
+        });
+        if (sample.samples.length !== 20 || sample.particleCount !== 65536 || sample.samples.some(x => !Number.isFinite(x.queueWaitMs) || x.queueWaitMs < 0)) throw new Error("Invalid velocity stretch timing");
+        report.velocityStretch.push({ round, ...variant, ...sample });
+        await save();
+        console.log("VELOCITY_STRETCH " + JSON.stringify({ round, ...variant, queueWaitMs: sample.samples.map(x => x.queueWaitMs), frameMs: sample.samples.map(x => x.frameMs) }));
+      }
+    }
+  } finally {
+    await stretchPage.close();
+  }
   for (const ecology of [false, true]) {
     const opts = { particleCount: 8192, steps: 12, config: { width: 32, height: 32, depth: 32, seed: 42, speciesForce: ecology ? 0.5 : 0, predator: 0, alarm: 0, cyclicPursuit: 0 } };
     await setFlags(defaults);
