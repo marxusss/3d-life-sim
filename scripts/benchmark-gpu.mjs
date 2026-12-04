@@ -315,6 +315,23 @@ try {
   console.log("SOLID_LIFECYCLE " + JSON.stringify(report.solidLifecycle));
   await save();
   if (!collision || !blockedPaint || !freePaint || collision.activeBefore < 8000 || collision.activeAfter < 8000 || blockedPaint.activeAfter !== 0 || freePaint.activeAfter === 0 || [collision, blockedPaint, freePaint].some(x => x.insideSolidsBefore || x.insideSolidsAfterBrush || x.insideSolidsAfter)) throw new Error("Solid collision lifecycle regression");
+  const materialOptions = { tool: "attract", strength: 0, radius: 2, center: [0, 0, 0], particleCount: 8192, steps: 12 };
+  const material = (kind, strength) => [{ id: kind, kind, strength, radius: 2, center: [0,0,0], enabled: true }];
+  const probeMaterial = (worldForces, extra = {}) => page.evaluate(o => window.__lifesimPointerProbe(o), { ...materialOptions, worldForces, ...extra });
+  const base = await probeMaterial([]);
+  const permeable = await probeMaterial(material("permeable", 1));
+  const viscosity = await probeMaterial(material("viscosity", 4));
+  const sticky = await probeMaterial(material("sticky", 1));
+  const absorber = await probeMaterial(material("absorber", 4));
+  const empty = await probeMaterial([], { initialPopulationFraction: 0, measureField: true });
+  const nutrient = await probeMaterial(material("nutrient", 4), { initialPopulationFraction: 0, measureField: true });
+  report.materials = { base, permeable, viscosity, sticky, absorber, empty, nutrient };
+  console.log("WORLD_MATERIALS " + JSON.stringify(report.materials));
+  await save();
+  if (!base || !permeable || !viscosity || !sticky || !absorber || !empty || !nutrient ||
+      base.activeAfter !== permeable.activeAfter || Math.abs(base.meanActiveSpeed - permeable.meanActiveSpeed) > 0.00001 ||
+      viscosity.meanActiveSpeed >= base.meanActiveSpeed || sticky.meanActiveSpeed !== 0 || absorber.activeAfter >= base.activeAfter ||
+      nutrient.fieldDensitySum <= empty.fieldDensitySum || nutrient.activeAfter !== 0) throw new Error("Regional material regression");
   report.pageErrors = errors;
   if (errors.length) report.failures.push("Page errors occurred");
   if (report.failures.length) throw new Error(report.failures.join("; "));

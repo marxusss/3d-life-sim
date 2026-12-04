@@ -230,6 +230,7 @@ declare global {
       paintCohort?: number;
       settleSteps?: number;
       worldForces?: WorldForce[];
+      measureField?: boolean;
     }) => Promise<{
       tool: PointerForceTool;
       center: [number, number, number];
@@ -248,6 +249,8 @@ declare global {
       insideSolidsBefore: number;
       insideSolidsAfterBrush: number;
       insideSolidsAfter: number;
+      meanActiveSpeed: number;
+      fieldDensitySum: number | null;
     } | null>;
   }
 }
@@ -2685,6 +2688,15 @@ export function App() {
           const dz = afterParticles[b + 2] - beforeParticles[b + 2];
           if (Math.hypot(dx, dy, dz) > 1e-5) moved += 1;
         }
+        let speedSum = 0;
+        for (let k = 0; k < afterParticles.length; k += PARTICLE_STRIDE) if (afterParticles[k + 3] >= 0) speedSum += Math.hypot(afterParticles[k + 4], afterParticles[k + 5], afterParticles[k + 6]);
+        let fieldDensitySum: number | null = null;
+        if (options.measureField) {
+          const state = await sim.captureState();
+          if (!state) throw new Error("Could not capture material field");
+          fieldDensitySum = 0;
+          for (let k = 3; k < state.field.length; k += 4) fieldDensitySum += state.field[k];
+        }
         return {
           tool,
           center,
@@ -2702,7 +2714,9 @@ export function App() {
           paintedCohortCount: allIndices.filter(index => afterParticles[index * PARTICLE_STRIDE + 3] === probeConfig.paintCohort).length,
           insideSolidsBefore: insideSolids(beforeParticles),
           insideSolidsAfterBrush: insideSolids(brushResult),
-          insideSolidsAfter: insideSolids(afterParticles)
+          insideSolidsAfter: insideSolids(afterParticles),
+          meanActiveSpeed: speedSum / Math.max(1, activeCount(afterParticles)),
+          fieldDensitySum
         };
       } finally {
         try {
