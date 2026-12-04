@@ -180,6 +180,12 @@ declare global {
     __lifesimInjectMidiMessage?: (data: ArrayLike<number>, inputId?: string, inputName?: string) => void;
     __lifesimBrowserAudio?: () => BrowserAudioSnapshot;
     __lifesimPersistHmrSettings?: () => void;
+    // Forces the renderer through its device-loss rebuild path; used by the HMR/device-recovery
+    // browser regression script (scripts/hmr-recovery-check.mjs).
+    __lifesimSimulateDeviceLoss?: () => void;
+    // Incremented once per App mount. React StrictMode mounts twice in dev; a Fast Refresh
+    // remount adds another pair, which lets the browser regression script prove a remount ran.
+    __lifesimAppMounts?: number;
   }
 }
 
@@ -225,6 +231,7 @@ type SavedUiState = {
 
 type HmrRecoverySnapshot = {
   version: 1;
+  savedAt: number;
   settings: SavedSettingsPreset;
   instantDemo: boolean;
   viewLocked: boolean;
@@ -232,6 +239,11 @@ type HmrRecoverySnapshot = {
   selectedSettingsId: string;
   selectedBuiltInPresetId: string;
 };
+
+// A snapshot is written immediately before every HMR update (Fast Refresh included). If the update
+// preserves App's state the snapshot is never read; rejecting stale entries keeps a later manual
+// reload from resurrecting settings captured minutes ago.
+const hmrRecoveryMaxAgeMs = 60_000;
 
 type FilePickerFileType = {
   description: string;
@@ -1081,6 +1093,7 @@ export function App() {
   // whenever an external capture seek is pending, so export stays frame-exact regardless.
   const timelineEnabledRef = useRef(pendingHmrRecovery?.settings.ui.timeline.enabled ?? false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const loadErrorShownRef = useRef(false);
   const [trackingControls, setTrackingControls] = useState<TrackingControls>(pendingHmrRecovery?.settings.ui.trackingControls ?? trackingDefaults);
   const [, setTrackState] = useState<{ active: boolean; members: number; miss?: string }>({ active: false, members: 0 });
   const [cameraOrbit, setCameraOrbit] = useState(pendingHmrRecovery?.settings.ui.cameraOrbit.enabled ?? defaultCameraOrbit.enabled);
@@ -1292,6 +1305,7 @@ export function App() {
       };
       const snapshot: HmrRecoverySnapshot = {
         version: 1,
+        savedAt: Date.now(),
         settings: buildSavedSettingsPreset(
           "HMR recovery",
           selectedPresetId,
@@ -1317,9 +1331,27 @@ export function App() {
   useEffect(() => {
     const persistLatestSettings = () => hmrPersistenceRef.current();
     window.__lifesimPersistHmrSettings = persistLatestSettings;
+    // A manual reload has no Vite event to hook; pagehide still gives us the same session-level
+    // settings restore that HMR gets.
+    window.addEventListener("pagehide", persistLatestSettings);
     return () => {
+      window.removeEventListener("pagehide", persistLatestSettings);
       if (window.__lifesimPersistHmrSettings === persistLatestSettings) {
         delete window.__lifesimPersistHmrSettings;
+      }
+    };
+  }, []);
+
+  // Runs before the RAF effect below. A Fast Refresh remount creates a new renderer during render;
+  // this releases the previous mount's device instead of leaving it allocated on the same canvas.
+  useEffect(() => {
+    window.__lifesimAppMounts = (window.__lifesimAppMounts ?? 0) + 1;
+    liveRendererRef.current.activateAsLiveRenderer();
+    const loseDevice = () => liveRendererRef.current.debugLoseDevice();
+    window.__lifesimSimulateDeviceLoss = loseDevice;
+    return () => {
+      if (window.__lifesimSimulateDeviceLoss === loseDevice) {
+        delete window.__lifesimSimulateDeviceLoss;
       }
     };
   }, []);
@@ -1985,11 +2017,18 @@ export function App() {
                 if (isPlaying) timelineDispatch({ type: "scrub", frame: targetFrame });
               }, lastUiPublishRef);
             }
+            if (loadErrorShownRef.current) {
+              loadErrorShownRef.current = false;
+              setLoadError(null);
+            }
           }
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
           console.error(error);
-          if (!cancelled) setLoadError(message);
+          if (!cancelled) {
+            loadErrorShownRef.current = true;
+            setLoadError(message);
+          }
           liveRendererRef.current.recover();
         } finally {
           renderBusyRef.current = false;
@@ -2060,6 +2099,7 @@ export function App() {
     window.__lifesimDiagnostics = () => ({
       webgpu,
       mode: "live",
+      appMounts: window.__lifesimAppMounts ?? 1,
       renderer: liveDiagnosticsRef.current,
       live: liveDiagnosticsRef.current,
       controls,
@@ -5108,10 +5148,13 @@ function loadHmrRecoverySnapshot(): HmrRecoverySnapshot | null {
     if (!raw) return null;
     const value: unknown = JSON.parse(raw);
     if (!isRecord(value) || value.version !== 1) return null;
+    const savedAt = typeof value.savedAt === "number" ? value.savedAt : 0;
+    if (Date.now() - savedAt > hmrRecoveryMaxAgeMs) return null;
     const settings = settingsPresetFromUnknown(value.settings, "HMR recovery");
     if (!settings) return null;
     return {
       version: 1,
+      savedAt,
       settings,
       instantDemo: typeof value.instantDemo === "boolean" ? value.instantDemo : false,
       viewLocked: typeof value.viewLocked === "boolean" ? value.viewLocked : false,

@@ -6,6 +6,7 @@ playwright-report/
 test-results/
 *.tsbuildinfo
 *.log
+hmr-recovery-evidence/
 
 .env
 .env.*

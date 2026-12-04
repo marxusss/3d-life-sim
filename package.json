@@ -12,6 +12,7 @@
     "test:e2e": "pnpm build && playwright test",
     "check": "pnpm lint && pnpm test && pnpm build",
     "check:all": "pnpm check && playwright test",
+    "check:hmr": "node scripts/hmr-recovery-check.mjs",
     "deploy": "pnpm build && wrangler pages deploy && node scripts/verifyDeployedHeaders.mjs"
   },
   "dependencies": {

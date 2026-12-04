@@ -120,6 +120,8 @@ export type LiveGpu3dDiagnostics = {
   fieldBufferBytes: number;
   requestedRenderLayer: RenderControls["renderLayer"];
   effectiveRenderLayer: RenderControls["renderLayer"];
+  deviceGeneration: number;
+  deviceLossRecoveries: number;
   deviceLimits: {
     maxBufferSize: number;
     maxStorageBufferBindingSize: number;
@@ -732,7 +734,19 @@ export class RealtimeGpuSim3d {
   private visualFieldActiveLastFrame = false;
   private renderFrame = 0;
   private failed = false;
+  // A lost device stops accepting work; render() notices this at the start of the next frame and
+  // tears down the device so ensureInitialized() can request a fresh one. Without this the loop
+  // keeps submitting to a dead device and the canvas stays black forever.
+  private deviceLost = false;
+  private deviceGeneration = 0;
+  private deviceLossRecoveries = 0;
+  private disposed = false;
   private renderValidationChecked = false;
+  // The app creates a fresh renderer when React Fast Refresh remounts App after a hook-order or
+  // dependency change. The previous renderer no longer has a RAF owner, so its device and buffers
+  // would leak (and can exhaust GPU memory after a few saves). activateAsLiveRenderer() disposes
+  // the previous instance before the new one starts.
+  private static activeLiveRenderer?: RealtimeGpuSim3d;
   private lastFieldStats: LiveFieldStats = emptyStats;
   private targetParticleDensityReference = 0;
   private smoothedParticleDensityReference = 0;
@@ -781,6 +795,9 @@ export class RealtimeGpuSim3d {
   }
 
   recover(): void {
+    if (this.disposed) return;
+    if (this.deviceLost) this.deviceLossRecoveries += 1;
+    this.deviceLost = false;
     this.destroyDeviceResources();
     this.context = undefined;
     this.format = undefined;
@@ -805,6 +822,40 @@ export class RealtimeGpuSim3d {
     this.fogHistoryResetFrames = 0;
   }
 
+  // Fast Refresh remount support: adopt this renderer as the live one and release any renderer the
+  // previous App instance left behind. The new instance starts from the settings snapshot, so this
+  // keeps HMR from leaking a full device (buffers + textures) on every source save.
+  activateAsLiveRenderer(): void {
+    const previous = RealtimeGpuSim3d.activeLiveRenderer;
+    if (previous && previous !== this) previous.dispose();
+    RealtimeGpuSim3d.activeLiveRenderer = this;
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.destroyDeviceResources();
+    try {
+      this.context?.unconfigure();
+    } catch {
+      // The context may already be gone (page unload); nothing left to release.
+    }
+    this.context = undefined;
+    this.format = undefined;
+    this.canvasColor = undefined;
+    this.failed = false;
+    if (RealtimeGpuSim3d.activeLiveRenderer === this) {
+      RealtimeGpuSim3d.activeLiveRenderer = undefined;
+    }
+  }
+
+  // Diagnostics/regression hook: force the same recovery path a driver-reset device loss uses.
+  debugLoseDevice(): void {
+    if (this.disposed) return;
+    this.deviceLost = true;
+    this.device?.destroy();
+  }
+
   get currentTimestep(): number {
     return this.timestep;
   }
@@ -814,6 +865,8 @@ export class RealtimeGpuSim3d {
   // Additive: reuses encodeStepPasses; does not touch the render/post-process path.
   async advanceSteps(canvas: HTMLCanvasElement, config: LiveGpu3dConfig, count: number): Promise<void> {
     if (count <= 0) return;
+    if (this.disposed) throw new Error("live WebGPU renderer was disposed");
+    if (this.deviceLost) this.recover();
     await this.ensureInitialized(canvas, config);
     await this.ensureEcologyResources();
     const device = this.device!;
@@ -963,6 +1016,14 @@ export class RealtimeGpuSim3d {
       gpuPassMs: this.lastGpuPassTimings,
       statsReadMs: 0
     };
+    if (this.disposed) {
+      throw new Error("live WebGPU renderer was disposed");
+    }
+    if (this.deviceLost) {
+      // Device loss is detected asynchronously by the device.lost handler. Rebuild here rather
+      // than throwing: the RAF loop keeps running and the next frame presents a fresh device.
+      this.recover();
+    }
     if (this.failed) {
       throw new Error("live WebGPU renderer previously failed");
     }
@@ -1521,6 +1582,8 @@ export class RealtimeGpuSim3d {
       fieldBufferBytes: this.voxelCount() * 4 * Float32Array.BYTES_PER_ELEMENT,
       requestedRenderLayer,
       effectiveRenderLayer: controls.renderLayer,
+      deviceGeneration: this.deviceGeneration,
+      deviceLossRecoveries: this.deviceLossRecoveries,
       deviceLimits: {
         maxBufferSize: device.limits.maxBufferSize,
         maxStorageBufferBindingSize: device.limits.maxStorageBufferBindingSize
@@ -1588,6 +1651,9 @@ export class RealtimeGpuSim3d {
   private morphStepsRemaining = 0;
 
   private async ensureInitialized(canvas: HTMLCanvasElement, config: LiveGpu3dConfig): Promise<void> {
+    if (this.disposed) {
+      throw new Error("live WebGPU renderer was disposed");
+    }
     if (!navigator.gpu) {
       this.failed = true;
       throw new Error("navigator.gpu unavailable");
@@ -1628,7 +1694,7 @@ export class RealtimeGpuSim3d {
       if (requiredFeatures.length > 0) {
         descriptor.requiredFeatures = requiredFeatures;
       }
-      this.device = await adapter.requestDevice(descriptor);
+      this.installDevice(await adapter.requestDevice(descriptor));
     }
     if (this.timestampQueriesSupported && !this.timestampQuerySet) {
       this.createTimestampResources();
@@ -1640,6 +1706,10 @@ export class RealtimeGpuSim3d {
         throw new Error("No WebGPU canvas context");
       }
       this.context = context;
+    }
+    if (!this.device) {
+      this.failed = true;
+      throw new Error("No WebGPU device");
     }
     const canvasColor = configureHdrWebGpuCanvas(this.context, this.device);
     if (this.format && this.format !== canvasColor.format) {
@@ -1656,6 +1726,23 @@ export class RealtimeGpuSim3d {
     if (this.particleInitializationPending) {
       this.initializeParticleBuffers();
     }
+  }
+
+  private installDevice(device: GPUDevice): void {
+    this.device = device;
+    this.deviceLost = false;
+    const generation = ++this.deviceGeneration;
+    // device.lost resolves when the GPU process resets, the driver crashes, or resources are
+    // exhausted. It never rejects. Explicit destroy() also resolves it with reason "destroyed";
+    // the identity/generation guards below ignore that intentional path.
+    void device.lost.then((info) => {
+      if (this.disposed || this.device !== device || this.deviceGeneration !== generation) return;
+      if (info.reason === "destroyed") return;
+      this.deviceLost = true;
+      console.warn("[3d-life-sim] WebGPU device lost; rebuilding the renderer.", info.reason, info.message);
+    }).catch(() => {
+      // Some implementations can reject if the device was created during teardown; ignore.
+    });
   }
 
   private createBuffers(): void {
@@ -1914,8 +2001,10 @@ export class RealtimeGpuSim3d {
     this.timestampResolveBuffer = undefined;
     this.timestampReadBuffer = undefined;
     this.resetPipelines();
-    this.device?.destroy();
+    const device = this.device;
     this.device = undefined;
+    this.deviceGeneration += 1;
+    device?.destroy();
     this.timestampQueriesSupported = false;
   }
 
