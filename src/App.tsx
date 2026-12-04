@@ -12,7 +12,7 @@ import {
   type RandomizeInclusion
 } from "./randomize";
 import type { RenderControls } from "./renderControls";
-import { inspectionRenderControls } from "./particleInspection";
+import { cohortAt, inspectionRenderControls } from "./particleInspection";
 import {
   defaultGpuSim3dConfig,
   GpuSim3dSummary,
@@ -1030,6 +1030,14 @@ export function App() {
   const liveRendererRef = useRef(new RealtimeGpuSim3d());
   const [inspectionMode, setInspectionMode] = useState(false);
   const inspectionModeRef = useRef(false);
+  const [inspectionCohort, setInspectionCohort] = useState<number | null>(null);
+  const inspectionCohortRef = useRef<number | null>(null);
+  const [inspectionIsolation, setInspectionIsolation] = useState<"dim" | "hide">("dim");
+  const inspectionIsolationRef = useRef<"dim" | "hide">("dim");
+  const selectInspectionCohort = useCallback((cohort: number | null) => {
+    inspectionCohortRef.current = cohort;
+    setInspectionCohort(cohort);
+  }, []);
   // Apply the init-time parallel-compile switch before the renderer's first createPipelines().
   // Idempotent; runs synchronously during render, ahead of any ensureInitialized()/rAF.
   liveRendererRef.current.parallelPipelineCompile = parallelPipelines;
@@ -2067,7 +2075,7 @@ export function App() {
             cameraRef.current.targetYaw = orbitedYaw;
           }
           applyTrackingToCamera(cameraRef.current, trackerRef.current, trackingRef.current, followSpringRef.current, aspect, followDt);
-          const currentControls = inspectionRenderControls(smoothedRenderControls(controlsRef.current, cameraRef.current), inspectionModeRef.current);
+          const currentControls = inspectionRenderControls(smoothedRenderControls(controlsRef.current, cameraRef.current), inspectionModeRef.current, inspectionCohortRef.current !== null && inspectionCohortRef.current < liveConfigRef.current.cohorts ? inspectionCohortRef.current : null, inspectionIsolationRef.current);
           const isPlaying = playingRef.current;
           const isOverlay = overlayRef.current;
           {
@@ -3524,6 +3532,10 @@ export function App() {
     const particles = await liveRendererRef.current.captureParticles(TRACKING_PARTICLE_READBACK_LIMIT);
     if (!particles) return;
     const count = particles.length / PARTICLE_STRIDE;
+    if (inspectionModeRef.current) {
+      selectInspectionCohort(cohortAt(particles, pickParticle(ray, particles, count, PICK_CONE_RADIUS)));
+      if (!trackingRef.current.follow && !trackingRef.current.look) return;
+    }
     trackerRef.current.setEps(epsForParticleCount(count));
     const seed = pickParticle(ray, particles, count, PICK_CONE_RADIUS);
     if (seed < 0) {
@@ -3533,7 +3545,7 @@ export function App() {
     const locked = trackerRef.current.lockFromSeed(particles, count, seed);
     const s = trackerRef.current.state;
     setTrackState({ active: locked && s.active, members: s.members, miss: locked ? undefined : "too sparse here — try a denser blob" });
-  }, []);
+  }, [selectInspectionCohort]);
 
   const endTumble = useCallback((event: PointerEvent<HTMLCanvasElement>) => {
     if (event.pointerType === "touch" && touchPointsRef.current.delete(event.pointerId)) {
@@ -3569,7 +3581,7 @@ export function App() {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
     const moved = Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY);
-    if (moved < 4 && drag.mode === "orbit" && (trackingRef.current.follow || trackingRef.current.look)) {
+    if (moved < 4 && drag.mode === "orbit" && (inspectionModeRef.current || trackingRef.current.follow || trackingRef.current.look)) {
       void pickAtClient(event.clientX, event.clientY);
     }
     if (drag.mode === "interact") {
@@ -3843,6 +3855,16 @@ export function App() {
 
         <ControlGroup title="Interact">
           <Checkbox label="Inspect Cohorts" checked={inspectionMode} testId="inspection-mode-checkbox" onChange={(enabled) => { inspectionModeRef.current = enabled; setInspectionMode(enabled); }} />
+          {inspectionMode && <>
+            <label>Selected cohort <select data-testid="inspection-cohort-select" value={inspectionCohort !== null && inspectionCohort < liveConfig.cohorts ? String(inspectionCohort) : ""} onChange={(event) => selectInspectionCohort(event.target.value === "" ? null : Number(event.target.value))}>
+              <option value="">All cohorts</option>
+              {Array.from({ length: liveConfig.cohorts }, (_, i) => <option key={i} value={i}>Cohort {i + 1}</option>)}
+            </select></label>
+            <label>Other cohorts <select data-testid="inspection-isolation-select" value={inspectionIsolation} onChange={(event) => { const value = event.target.value === "hide" ? "hide" : "dim"; inspectionIsolationRef.current = value; setInspectionIsolation(value); }}>
+              <option value="dim">Dim gray</option><option value="hide">Hide</option>
+            </select></label>
+            <p className="pointer-tool-description">Click a particle with Orbit selected, or choose its cohort above. Selecting changes only the view, not physics.</p>
+          </>}
           <ModeSlider
             label="Pointer Tool"
             testId="pointer-tool-slider"

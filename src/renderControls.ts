@@ -28,6 +28,8 @@ export type RenderControls = {
   particleOpacity: number;
   particleBrightness: number;
   particleColorMode: ParticleColorMode;
+  inspectionCohort?: number;
+  inspectionIsolation?: "dim" | "hide";
   particleVelocityStretch: boolean;
   particleStretch: number;
   particleStretchMin: number;

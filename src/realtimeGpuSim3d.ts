@@ -272,6 +272,8 @@ type RenderUniforms = {
   particleOpacity: number;
   particleBrightness: number;
   particleColorMode: number;
+  inspectionCohort: number;
+  inspectionIsolation: number;
   particleColorModeFrom: number;
   particleColorBlend: number;
   particleCutoffPrepass: number;
@@ -1222,6 +1224,8 @@ export class RealtimeGpuSim3d {
       particleMaxPx: controls.particleMaxPx * particleResolutionScale,
       particleOpacity: controls.particleOpacity,
       particleBrightness: controls.particleBrightness,
+      inspectionCohort: controls.inspectionCohort === undefined ? 0 : Math.floor(controls.inspectionCohort) + 1,
+      inspectionIsolation: controls.inspectionIsolation === "hide" ? 1 : 0,
       particleColorMode: colorModeTarget,
       particleColorModeFrom: colorBlendState.from,
       particleColorBlend: colorBlendState.blend,
@@ -5613,6 +5617,8 @@ function encodeRenderUniforms(uniforms: RenderUniforms): ArrayBuffer {
   f32[117] = uniforms.particleColorBlend;
   // Render-side optimization toggles (slots 118-123; buffer grown 480B -> 496B).
   u32[118] = uniforms.particleCutoffPrepass;
+  u32[119] = uniforms.inspectionCohort;
+  u32[120] = uniforms.inspectionIsolation;
   f32[124] = Number.isFinite(uniforms.particleExponent) ? uniforms.particleExponent : 1;
   f32[125] = Number.isFinite(uniforms.particleBrightnessBoost) ? uniforms.particleBrightnessBoost : 1;
   f32[126] = Number.isFinite(uniforms.particleSupportSmoothing) ? uniforms.particleSupportSmoothing : 0;
@@ -7804,8 +7810,8 @@ struct RenderUniforms {
   particle_color_mode_from: u32,
   particle_color_blend: f32,
   particle_cutoff_prepass: u32,
-  _reserved_119: u32,
-  _reserved_120: u32,
+  inspection_cohort: u32,
+  inspection_isolation: u32,
   _reserved_121: u32,
   _reserved_122: u32,
   _reserved_123: u32,
@@ -8594,6 +8600,9 @@ fn dof_debug_tint(defocus: f32) -> vec3f {
 
 // Parameterized so the compute splatter shares the exact same color math as the fragment path.
 fn splat_color_for_mode(color_hsv: vec4f, speed: f32, species: f32, mode: u32) -> vec3f {
+  if (uniforms.inspection_cohort != 0u && u32(round(species * f32(uniforms.cohorts))) + 1u != uniforms.inspection_cohort) {
+    return vec3f(0.12);
+  }
   if (mode == 0u) {
     return particle_tint_color();
   }
@@ -9595,6 +9604,9 @@ ${liveParticleVsCommon}
 fn particle_vs(@builtin(vertex_index) vertex_index: u32, @builtin(instance_index) instance_index: u32) -> SplatOut {
   let index = particle_instance_index(instance_index);
   let particle = particles[index];
+  if (uniforms.inspection_cohort != 0u && uniforms.inspection_isolation == 1u && u32(floor(particle.pos_cohort.w)) + 1u != uniforms.inspection_cohort) {
+    return culled_splat(0.0);
+  }
   let previous_particle = particles_prev[index];
   // Interpolate position between the previous and current whole-step state for smooth motion
   // at any sim speed. Use torus-shortest interpolation so wrapped particles do not streak
@@ -9684,6 +9696,9 @@ fn particle_vs(@builtin(vertex_index) vertex_index: u32, @builtin(instance_index
 fn particle_fast_vs(@builtin(vertex_index) vertex_index: u32, @builtin(instance_index) instance_index: u32) -> SplatOut {
   let index = particle_instance_index(instance_index);
   let particle = particles[index];
+  if (uniforms.inspection_cohort != 0u && uniforms.inspection_isolation == 1u && u32(floor(particle.pos_cohort.w)) + 1u != uniforms.inspection_cohort) {
+    return culled_splat(1.0);
+  }
   let previous_particle = particles_prev[index];
   let particle_lerp_t = particle_lerp_amount(previous_particle.pos_cohort.xyz, particle.pos_cohort.xyz, uniforms.render_lerp_t);
   let large_motion_fade = particle_large_motion_fade(previous_particle.pos_cohort.xyz, particle.pos_cohort.xyz, uniforms.render_lerp_t);
@@ -9759,6 +9774,10 @@ fn prepare_splats(@builtin(global_invocation_id) gid: vec3u) {
     return;
   }
   let particle = particles[index];
+  if (uniforms.inspection_cohort != 0u && uniforms.inspection_isolation == 1u && u32(floor(particle.pos_cohort.w)) + 1u != uniforms.inspection_cohort) {
+    splat_records[index] = splat_record_off_screen();
+    return;
+  }
   let previous_particle = particles_prev[index];
   let particle_lerp_t = particle_lerp_amount(previous_particle.pos_cohort.xyz, particle.pos_cohort.xyz, uniforms.render_lerp_t);
   let large_motion_fade = particle_large_motion_fade(previous_particle.pos_cohort.xyz, particle.pos_cohort.xyz, uniforms.render_lerp_t);

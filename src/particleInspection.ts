@@ -2,12 +2,14 @@ import type { RenderControls } from "./renderControls";
 
 export const PARTICLE_STRIDE = 8;
 
-export function inspectionRenderControls(beauty: RenderControls, enabled: boolean): RenderControls {
+export function inspectionRenderControls(beauty: RenderControls, enabled: boolean, cohort: number | null = null, isolation: "dim" | "hide" = "dim"): RenderControls {
   if (!enabled) return beauty;
   return {
     ...beauty,
     renderLayer: "particles",
     particleColorMode: "cohort",
+    inspectionCohort: cohort ?? undefined,
+    inspectionIsolation: isolation,
     particleTint: "#ffffff",
     particleBlendMode: "opaque",
     particleSizePx: Math.max(beauty.particleSizePx, 4),
@@ -16,6 +18,8 @@ export function inspectionRenderControls(beauty: RenderControls, enabled: boolea
     particleOpacity: 1,
     particleBrightness: 1,
     particleDensityCutoff: 0,
+    particleDensityNormalize: 0,
+    particleSupportFlow: 0,
     particleSupportMask: 0,
     particleHazeCull: 0,
     particleDespeckle: 0,
@@ -34,4 +38,10 @@ export function inspectionRenderControls(beauty: RenderControls, enabled: boolea
     colorSaturation: 1,
     colorContrast: 1
   };
+}
+
+export function cohortAt(particles: Float32Array, index: number): number | null {
+  if (!Number.isInteger(index) || index < 0 || (index + 1) * PARTICLE_STRIDE > particles.length) return null;
+  const cohort = particles[index * PARTICLE_STRIDE + 3];
+  return Number.isFinite(cohort) && cohort >= 0 ? Math.floor(cohort) : null;
 }
