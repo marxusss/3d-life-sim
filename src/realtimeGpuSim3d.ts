@@ -7090,11 +7090,11 @@ fn cohort_rule_offset(cohort: f32, config: SimConfig) -> u32 {
 }
 fn cohort_trait(rule_offset: u32, trait_index: u32, fallback: f32) -> f32 {
   if (rule_offset == 0u) { return fallback; }
-  let meta = rule_offset + ${RULE_COEFFICIENTS / 4}u;
-  let flags = u32(config_rule[meta].y);
+  let trait_header = rule_offset + ${RULE_COEFFICIENTS / 4}u;
+  let flags = u32(config_rule[trait_header].y);
   if ((flags & (1u << trait_index)) == 0u) { return fallback; }
   let word = trait_index + 2u;
-  return config_rule[meta + word / 4u][word % 4u];
+  return config_rule[trait_header + word / 4u][word % 4u];
 }
 `;
 
