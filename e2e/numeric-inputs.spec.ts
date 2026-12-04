@@ -6,13 +6,20 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("slider values can be typed beyond the slider range", async ({ page }) => {
-  await page.locator("#control-panel summary", { hasText: "Trail Field" }).click();
+  await page.locator("#control-panel summary", { hasText: "Particles" }).click();
 
+  const opacity = page.locator('input[name="p-opacity-value"]');
+  await expect(opacity).toBeVisible();
+  await opacity.fill("2");
+  await opacity.press("Enter");
+  await expect(opacity).toHaveValue("2");
+  await expect(page.locator('input[name="p-opacity"]')).toHaveAttribute("type", "range");
+
+  await page.locator("#control-panel summary", { hasText: "Trail Field" }).click();
   const emit = page.getByTestId("trail-amount-slider-value");
   await expect(emit).toBeVisible();
   await emit.fill("10");
   await emit.press("Enter");
-
   await expect(emit).toHaveValue("10");
   await expect(page.getByTestId("trail-amount-slider")).toHaveAttribute("type", "range");
 });

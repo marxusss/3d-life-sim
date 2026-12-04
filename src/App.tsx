@@ -1268,10 +1268,13 @@ export function App() {
     panel: audioPanel,
     sliders: sliderModulations
   }), [audioPanel, sliderModulations]);
+  // Use the live values the user typed, not a range-clamped copy: the sliders are editable
+  // numeric inputs and their ranges are only dragging aids. Saved settings are still sanitized
+  // on load/save; runtime bounds (GPU limits) are enforced by the handler that owns them.
   const controls = useMemo(
     () => normalizeRenderControlsForDisplayMode(
       displayMode,
-      renderControlsWithModulationRangeOverrides(sanitizeRenderControls(controlsState), controlsState, sliderModulations)
+      renderControlsWithModulationRangeOverrides(controlsState, controlsState, sliderModulations)
     ),
     [controlsState, displayMode, sliderModulations]
   );
