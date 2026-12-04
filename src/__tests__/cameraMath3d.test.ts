@@ -1,5 +1,14 @@
 import { describe, it, expect } from "vitest";
-import { DOF_DEPTH_K, focalToFocus, focusToFocal } from "../cameraMath3d";
+import {
+  DOF_DEPTH_K,
+  focalToFocus,
+  focusToFocal,
+  projectWorldToNdc,
+  rayPointAtCameraDepth,
+  worldToCamera,
+  type CameraMath3d,
+  type Vec3
+} from "../cameraMath3d";
 
 describe("DOF focal-distance conversion", () => {
   it("focus plane sits at DOF_DEPTH_K / focusDistance in world units", () => {
@@ -18,5 +27,32 @@ describe("DOF focal-distance conversion", () => {
 
   it("is monotonic: larger focal distance -> smaller stored focusDistance (it was inverted)", () => {
     expect(focalToFocus(2)).toBeGreaterThan(focalToFocus(10));
+  });
+});
+
+describe("pointer ray at camera depth", () => {
+  const camera: CameraMath3d = { yaw: 0.42, pitch: -0.32, distance: 3.15, aspect: 1.6 };
+  const points: Vec3[] = [
+    [0, 0, 0],
+    [0.55, -0.2, 0.3],
+    [-0.8, 0.45, -0.6]
+  ];
+
+  it("round-trips a projected world point through the depth plane", () => {
+    for (const point of points) {
+      const projected = projectWorldToNdc(point, camera);
+      const depth = worldToCamera(point, camera)[2];
+      const hit = rayPointAtCameraDepth([projected[0], projected[1]], camera, depth);
+      expect(hit[0]).toBeCloseTo(point[0], 5);
+      expect(hit[1]).toBeCloseTo(point[1], 5);
+      expect(hit[2]).toBeCloseTo(point[2], 5);
+    }
+  });
+
+  it("maps screen center to the camera axis at the requested depth", () => {
+    const hit = rayPointAtCameraDepth([0, 0], camera, 0);
+    expect(hit[0]).toBeCloseTo(0, 5);
+    expect(hit[1]).toBeCloseTo(0, 5);
+    expect(hit[2]).toBeCloseTo(0, 5);
   });
 });

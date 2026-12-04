@@ -42,6 +42,7 @@ import { MIN_TRAIL_RADIUS, maxGpuTrailRadius, maxSupportedTrailRadius, normalize
 import { probeWebGpu, WebGpuDiagnostics } from "./webgpu";
 import {
   SwimmerTracker,
+  PARTICLE_STRIDE,
   pickParticle,
   springStep,
   epsForParticleCount,
@@ -49,7 +50,16 @@ import {
   type Ray,
   type Spring
 } from "./cameraTracking";
-import { rayForNdc, worldToCamera, focalToFocus, focusToFocal, type CameraMath3d, type Vec3 } from "./cameraMath3d";
+import { rayForNdc, rayPointAtCameraDepth, worldToCamera, focalToFocus, focusToFocal, type CameraMath3d, type Vec3 } from "./cameraMath3d";
+import {
+  pointerToolHints,
+  pointerToolLabel,
+  pointerToolVerb,
+  pointerTools,
+  type PointerForceTool,
+  type PointerInteraction,
+  type PointerTool
+} from "./pointerInteraction";
 import { TIMELINE_FPS, TIMELINE_TOTAL_FRAMES, advanceFrame, normalizeLoop, planSeek, type TimelineState } from "./timeline";
 import { useTimelineTransport } from "./useTimelineTransport";
 import { createCameraRecorder, type CameraPose } from "./cameraRecorder";
@@ -188,6 +198,36 @@ declare global {
     // Incremented once per App mount. React StrictMode mounts twice in dev; a Fast Refresh
     // remount adds another pair, which lets the browser regression script prove a remount ran.
     __lifesimAppMounts?: number;
+    // Pointer brush readout for browser checks: active while a tool drag is held, plus the
+    // last picked 3D point and the current strength/radius.
+    __lifesimPointerState?: () => {
+      tool: PointerTool;
+      active: boolean;
+      center: readonly [number, number, number] | null;
+      strength: number;
+      radius: number;
+    };
+    // Deterministic GPU probe: reset, capture radial spread, step with a fixed brush, capture
+    // again. Proves the force is applied on the GPU without relying on screenshots.
+    __lifesimPointerProbe?: (options?: {
+      tool?: PointerForceTool;
+      center?: [number, number, number];
+      strength?: number;
+      radius?: number;
+      steps?: number;
+      particleCount?: number;
+    }) => Promise<{
+      tool: PointerForceTool;
+      center: [number, number, number];
+      steps: number;
+      meanRadiusBefore: number;
+      meanRadiusAfter: number;
+      brushMeanRadiusBefore: number;
+      brushMeanRadiusAfter: number;
+      brushSampleCount: number;
+      movedParticles: number;
+      sampleCount: number;
+    } | null>;
   }
 }
 
@@ -308,7 +348,7 @@ type OrbitCamera = {
   targetFov: number;
 };
 
-type ViewportDragMode = "orbit" | "pan";
+type ViewportDragMode = "orbit" | "pan" | "interact";
 
 const cameraDefaults = {
   yaw: 0.42,
@@ -442,6 +482,10 @@ const renderControlSliderTargets = {
 } as const satisfies Partial<Record<string, keyof RenderControls>>;
 
 const PICK_CONE_RADIUS = 0.04;
+// A quick click still needs a visible nudge: hold the brush for a short tail after release.
+const POINTER_RELEASE_TAIL_MS = 110;
+const defaultPointerStrength = 0.6;
+const defaultPointerRadius = 0.28;
 const RECLUSTER_INTERVAL_MS = 66; // ~15 Hz
 const TRACKING_PARTICLE_READBACK_LIMIT = 262144;
 const liveParticleFloatCount = 8;
@@ -1034,6 +1078,18 @@ export function App() {
     startX: 0,
     startY: 0
   });
+  // Click/drag interaction: one transient 3D brush at a time. The refs are read by the
+  // pointer handlers so drag updates do not re-render the panel every frame.
+  const pointerToolRef = useRef<PointerTool>("orbit");
+  const pointerStrengthRef = useRef(defaultPointerStrength);
+  const pointerRadiusRef = useRef(defaultPointerRadius);
+  const pointerBrushRef = useRef<{
+    active: boolean;
+    pointerId: number | null;
+    depth: number;
+    center: [number, number, number] | null;
+  }>({ active: false, pointerId: null, depth: 0, center: null });
+  const pointerReleaseTimerRef = useRef(0);
   const trackerRef = useRef<SwimmerTracker>(new SwimmerTracker({ ...DEFAULT_TRACKER_PARAMS }));
   const trackingRef = useRef<TrackingControls>(pendingRestore?.settings.ui.trackingControls ?? trackingDefaults);
   // Orbit mode: auto-advance yaw each frame so the camera circles the current tumble point.
@@ -1124,6 +1180,9 @@ export function App() {
   const [timelineEnabled, setTimelineEnabled] = useState(pendingRestore?.settings.ui.timeline.enabled ?? false);
   const [overlay, setOverlay] = useState(pendingRestore?.settings.ui.overlay ?? false);
   const [dragMode, setDragMode] = useState<ViewportDragMode | null>(null);
+  const [pointerTool, setPointerTool] = useState<PointerTool>("orbit");
+  const [pointerStrength, setPointerStrength] = useState(defaultPointerStrength);
+  const [pointerRadius, setPointerRadius] = useState(defaultPointerRadius);
   // Embedded mode boots clean (menu + FPS hidden) so site visitors see only the sim;
   // the M key toggles the cockpit back. Touch-primary clients boot collapsed too and
   // use the floating menu toggle instead of the keyboard.
@@ -1456,6 +1515,42 @@ export function App() {
   useEffect(() => {
     viewLockedRef.current = viewLocked;
   }, [viewLocked]);
+
+  useEffect(() => {
+    pointerToolRef.current = pointerTool;
+    if (pointerTool !== "orbit") return;
+    window.clearTimeout(pointerReleaseTimerRef.current);
+    pointerBrushRef.current = { active: false, pointerId: null, depth: 0, center: null };
+    liveRendererRef.current.setPointerInteraction(null);
+  }, [pointerTool]);
+
+  useEffect(() => {
+    pointerStrengthRef.current = pointerStrength;
+    const brush = pointerBrushRef.current;
+    const tool = pointerToolRef.current;
+    if (!brush.active || !brush.center || tool === "orbit") return;
+    liveRendererRef.current.setPointerInteraction({
+      tool,
+      center: brush.center,
+      strength: pointerStrength,
+      radius: pointerRadiusRef.current
+    });
+  }, [pointerStrength]);
+
+  useEffect(() => {
+    pointerRadiusRef.current = pointerRadius;
+    const brush = pointerBrushRef.current;
+    const tool = pointerToolRef.current;
+    if (!brush.active || !brush.center || tool === "orbit") return;
+    liveRendererRef.current.setPointerInteraction({
+      tool,
+      center: brush.center,
+      strength: pointerStrengthRef.current,
+      radius: pointerRadius
+    });
+  }, [pointerRadius]);
+
+  useEffect(() => () => window.clearTimeout(pointerReleaseTimerRef.current), []);
 
   useEffect(() => {
     frameCapRef.current = frameCap;
@@ -2137,6 +2232,19 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    window.__lifesimPointerState = () => ({
+      tool: pointerToolRef.current,
+      active: pointerBrushRef.current.active,
+      center: pointerBrushRef.current.center,
+      strength: pointerStrengthRef.current,
+      radius: pointerRadiusRef.current
+    });
+    return () => {
+      delete window.__lifesimPointerState;
+    };
+  }, []);
+
+  useEffect(() => {
     window.__lifesimDiagnostics = () => ({
       webgpu,
       mode: "live",
@@ -2427,6 +2535,110 @@ export function App() {
     };
     return () => {
       delete window.__lifesimHashParticles;
+    };
+  }, [profileGpu]);
+
+  useEffect(() => {
+    window.__lifesimPointerProbe = async (options = {}) => {
+      const canvas = canvasRef.current;
+      if (!canvas) return null;
+      // First WebGPU pipeline compilation can take tens of seconds (and slower on software
+      // adapters), so allow the live loop to finish its first frame before taking the renderer.
+      for (let attempt = 0; renderBusyRef.current && attempt < 2400; attempt += 1) {
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 16));
+      }
+      if (renderBusyRef.current) {
+        throw new Error("Pointer probe could not acquire the renderer");
+      }
+      const wasPlaying = playingRef.current;
+      playingRef.current = false;
+      setPlaying(false);
+      renderBusyRef.current = true;
+      const sim = liveRendererRef.current;
+      const currentConfig = liveConfigRef.current;
+      const tool = options.tool ?? "attract";
+      const center: [number, number, number] = options.center ?? [0, 0, 0];
+      const strength = Math.max(0, Number.isFinite(options.strength) ? (options.strength as number) : 1);
+      const radius = Math.max(0.02, Number.isFinite(options.radius) ? (options.radius as number) : 0.6);
+      const steps = clampInteger(options.steps ?? 24, 1, 240);
+      const probeConfig = sanitizeLiveConfig({
+        ...currentConfig,
+        particleCount: clampInteger(options.particleCount ?? Math.min(currentConfig.particleCount, 8192), minLiveParticles, 65536),
+        simulationSpeed: 1,
+        hazardRate: 0,
+        recycleEnabled: false
+      });
+      const meanRadius = (particles: Float32Array, indices: number[]) => {
+        if (indices.length === 0) return 0;
+        let sum = 0;
+        for (const i of indices) {
+          const b = i * PARTICLE_STRIDE;
+          const dx = particles[b] - center[0];
+          const dy = particles[b + 1] - center[1];
+          const dz = particles[b + 2] - center[2];
+          sum += Math.hypot(dx, dy, dz);
+        }
+        return sum / indices.length;
+      };
+      try {
+        await sim.reset();
+        await sim.render(canvas, controlsRef.current, overlayRef.current, false, probeConfig, profileGpu);
+        const beforeParticles = await sim.captureParticles(TRACKING_PARTICLE_READBACK_LIMIT);
+        if (!beforeParticles) throw new Error("Pointer probe could not capture the baseline particles");
+        const sampleCount = Math.floor(beforeParticles.length / PARTICLE_STRIDE);
+        const allIndices = Array.from({ length: sampleCount }, (_, index) => index);
+        const brushIndices: number[] = [];
+        for (let i = 0; i < sampleCount; i += 1) {
+          const b = i * PARTICLE_STRIDE;
+          const dx = beforeParticles[b] - center[0];
+          const dy = beforeParticles[b + 1] - center[1];
+          const dz = beforeParticles[b + 2] - center[2];
+          if (Math.hypot(dx, dy, dz) < radius) brushIndices.push(i);
+        }
+        const before = meanRadius(beforeParticles, allIndices);
+        const beforeBrush = meanRadius(beforeParticles, brushIndices);
+        sim.setPointerInteraction({ tool, center, strength, radius });
+        await sim.advanceSteps(canvas, probeConfig, steps);
+        sim.setPointerInteraction(null);
+        const afterParticles = await sim.captureParticles(TRACKING_PARTICLE_READBACK_LIMIT);
+        if (!afterParticles) throw new Error("Pointer probe could not capture the result particles");
+        let moved = 0;
+        const afterCount = Math.min(sampleCount, Math.floor(afterParticles.length / PARTICLE_STRIDE));
+        for (let i = 0; i < afterCount; i += 1) {
+          const b = i * PARTICLE_STRIDE;
+          const dx = afterParticles[b] - beforeParticles[b];
+          const dy = afterParticles[b + 1] - beforeParticles[b + 1];
+          const dz = afterParticles[b + 2] - beforeParticles[b + 2];
+          if (Math.hypot(dx, dy, dz) > 1e-5) moved += 1;
+        }
+        return {
+          tool,
+          center,
+          steps,
+          meanRadiusBefore: before,
+          meanRadiusAfter: meanRadius(afterParticles, allIndices),
+          brushMeanRadiusBefore: beforeBrush,
+          brushMeanRadiusAfter: meanRadius(afterParticles, brushIndices),
+          brushSampleCount: brushIndices.length,
+          movedParticles: moved,
+          sampleCount
+        };
+      } finally {
+        try {
+          sim.setPointerInteraction(null);
+          await sim.reset();
+          const diagnostics = await sim.render(canvas, controlsRef.current, overlayRef.current, false, currentConfig, profileGpu);
+          liveDiagnosticsRef.current = diagnostics;
+          setLiveDiagnostics(diagnostics);
+        } finally {
+          renderBusyRef.current = false;
+          playingRef.current = wasPlaying;
+          setPlaying(wasPlaying);
+        }
+      }
+    };
+    return () => {
+      delete window.__lifesimPointerProbe;
     };
   }, [profileGpu]);
 
@@ -3121,15 +3333,75 @@ export function App() {
     }));
   }, []);
 
+  const clearPointerInteraction = useCallback(() => {
+    window.clearTimeout(pointerReleaseTimerRef.current);
+    pointerBrushRef.current = { active: false, pointerId: null, depth: 0, center: null };
+    liveRendererRef.current.setPointerInteraction(null);
+  }, []);
+
+  // Ray-pick the world point under the cursor, then stream the brush to the GPU. A press does one
+  // existing captureParticles + pickParticle pass; drag moves re-intersect the ray with the same
+  // camera-depth plane, so there is no per-frame CPU loop over the particle buffer.
+  const applyPointerAtClient = useCallback(async (clientX: number, clientY: number, pointerId: number, press: boolean) => {
+    const tool = pointerToolRef.current;
+    const brush = pointerBrushRef.current;
+    if (tool === "orbit" || !brush.active || brush.pointerId !== pointerId) return;
+    if (!press && !brush.center) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const width = Math.max(1, rect.width);
+    const height = Math.max(1, rect.height);
+    const aspect = width / height;
+    const ndc: [number, number] = [
+      ((clientX - rect.left) / width) * 2 - 1,
+      -(((clientY - rect.top) / height) * 2 - 1)
+    ];
+    const camera = cameraRef.current;
+    const cameraMath: CameraMath3d = { yaw: camera.yaw, pitch: camera.pitch, distance: camera.distance, aspect };
+    let center: [number, number, number] | null = null;
+    if (press) {
+      const ray: Ray = rayForNdc(ndc, cameraMath);
+      const particles = await liveRendererRef.current.captureParticles(TRACKING_PARTICLE_READBACK_LIMIT);
+      const active = pointerBrushRef.current;
+      if (!active.active || active.pointerId !== pointerId || pointerToolRef.current !== tool) return;
+      if (particles) {
+        const count = particles.length / PARTICLE_STRIDE;
+        const seed = pickParticle(ray, particles, count, PICK_CONE_RADIUS);
+        if (seed >= 0) {
+          const index = seed * PARTICLE_STRIDE;
+          center = [particles[index], particles[index + 1], particles[index + 2]];
+          active.depth = worldToCamera(center, cameraMath)[2];
+        }
+      }
+      if (!center) {
+        center = rayPointAtCameraDepth(ndc, cameraMath, 0);
+        active.depth = 0;
+      }
+    } else {
+      center = rayPointAtCameraDepth(ndc, cameraMath, brush.depth);
+    }
+    if (!pointerBrushRef.current.active || pointerBrushRef.current.pointerId !== pointerId) return;
+    pointerBrushRef.current.center = center;
+    liveRendererRef.current.setPointerInteraction({
+      tool,
+      center,
+      strength: pointerStrengthRef.current,
+      radius: pointerRadiusRef.current
+    });
+  }, []);
+
   const beginTumble = useCallback((event: PointerEvent<HTMLCanvasElement>) => {
     if (viewLockedRef.current) return;
     if (event.button !== 0 && event.button !== 1) return;
     event.preventDefault();
+    const wantsBrush = event.button === 0 && pointerToolRef.current !== "orbit";
     if (event.pointerType === "touch") {
       touchPointsRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
       event.currentTarget.setPointerCapture(event.pointerId);
       if (touchPointsRef.current.size === 2) {
-        // Second finger down: switch from orbit to pinch (zoom + two-finger pan).
+        // Second finger down: switch from orbit/brush to pinch (zoom + two-finger pan).
+        clearPointerInteraction();
         const [a, b] = [...touchPointsRef.current.values()];
         pinchRef.current = {
           span: Math.max(12, Math.hypot(b.x - a.x, b.y - a.y)),
@@ -3143,7 +3415,7 @@ export function App() {
       }
       if (touchPointsRef.current.size > 2) return;
     }
-    const mode: ViewportDragMode = event.button === 1 ? "pan" : "orbit";
+    const mode: ViewportDragMode = event.button === 1 ? "pan" : wantsBrush ? "interact" : "orbit";
     const camera = cameraRef.current;
     setCameraTarget({
       yaw: camera.yaw,
@@ -3155,7 +3427,12 @@ export function App() {
     dragRef.current = { active: true, mode, pointerId: event.pointerId, x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY };
     event.currentTarget.setPointerCapture(event.pointerId);
     setDragMode(mode);
-  }, [setCameraTarget]);
+    if (wantsBrush) {
+      window.clearTimeout(pointerReleaseTimerRef.current);
+      pointerBrushRef.current = { active: true, pointerId: event.pointerId, depth: 0, center: null };
+      void applyPointerAtClient(event.clientX, event.clientY, event.pointerId, true);
+    }
+  }, [applyPointerAtClient, clearPointerInteraction, setCameraTarget]);
 
   const tumble = useCallback((event: PointerEvent<HTMLCanvasElement>) => {
     if (viewLockedRef.current) return;
@@ -3164,6 +3441,7 @@ export function App() {
       const pinch = pinchRef.current;
       if (pinch && touchPointsRef.current.size >= 2) {
         event.preventDefault();
+        if (pointerBrushRef.current.active) clearPointerInteraction();
         const [a, b] = [...touchPointsRef.current.values()];
         const span = Math.max(12, Math.hypot(b.x - a.x, b.y - a.y));
         const cx = (a.x + b.x) / 2;
@@ -3190,7 +3468,9 @@ export function App() {
     const dy = event.clientY - drag.y;
     dragRef.current = { ...drag, x: event.clientX, y: event.clientY };
     const camera = cameraRef.current;
-    if (drag.mode === "pan") {
+    if (drag.mode === "interact") {
+      void applyPointerAtClient(event.clientX, event.clientY, event.pointerId, false);
+    } else if (drag.mode === "pan") {
       const canvas = event.currentTarget;
       const width = Math.max(1, canvas.clientWidth);
       const height = Math.max(1, canvas.clientHeight);
@@ -3206,7 +3486,7 @@ export function App() {
         pitch: camera.targetPitch - dy * 0.0042
       });
     }
-  }, [setCameraTarget]);
+  }, [applyPointerAtClient, clearPointerInteraction, setCameraTarget]);
 
   const pickAtClient = useCallback(async (clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
@@ -3244,11 +3524,18 @@ export function App() {
         };
       } else if (touchPointsRef.current.size < 2) pinchRef.current = null;
       if (touchPointsRef.current.size === 1 && !dragRef.current.active && !viewLockedRef.current) {
-        // Pinch ended with one finger still down: rebase it into an orbit drag so the
+        // Pinch ended with one finger still down: rebase it into orbit (or the active tool) so the
         // view keeps steering without a jump.
         const [[id, point]] = [...touchPointsRef.current.entries()];
-        dragRef.current = { active: true, mode: "orbit", pointerId: id, x: point.x, y: point.y, startX: point.x, startY: point.y };
-        setDragMode("orbit");
+        const wantsBrush = pointerToolRef.current !== "orbit";
+        const mode: ViewportDragMode = wantsBrush ? "interact" : "orbit";
+        dragRef.current = { active: true, mode, pointerId: id, x: point.x, y: point.y, startX: point.x, startY: point.y };
+        setDragMode(mode);
+        if (wantsBrush) {
+          window.clearTimeout(pointerReleaseTimerRef.current);
+          pointerBrushRef.current = { active: true, pointerId: id, depth: 0, center: null };
+          void applyPointerAtClient(point.x, point.y, id, true);
+        }
         return;
       }
     }
@@ -3261,9 +3548,23 @@ export function App() {
     if (moved < 4 && drag.mode === "orbit" && (trackingRef.current.follow || trackingRef.current.look)) {
       void pickAtClient(event.clientX, event.clientY);
     }
+    if (drag.mode === "interact") {
+      // Keep the force alive briefly so a single quick click still nudges the cloud, then clear it.
+      const hadCenter = pointerBrushRef.current.center !== null;
+      pointerBrushRef.current.active = false;
+      pointerBrushRef.current.pointerId = null;
+      window.clearTimeout(pointerReleaseTimerRef.current);
+      if (hadCenter) {
+        pointerReleaseTimerRef.current = window.setTimeout(() => {
+          if (!pointerBrushRef.current.active) liveRendererRef.current.setPointerInteraction(null);
+        }, POINTER_RELEASE_TAIL_MS);
+      } else {
+        liveRendererRef.current.setPointerInteraction(null);
+      }
+    }
     dragRef.current = { active: false, mode: null, pointerId: null, x: event.clientX, y: event.clientY, startX: drag.startX, startY: drag.startY };
     setDragMode(null);
-  }, [pickAtClient]);
+  }, [applyPointerAtClient, pickAtClient]);
 
   const applyZoom = useCallback((deltaY: number, deltaMode: number) => {
     if (viewLockedRef.current) return;
@@ -3365,7 +3666,7 @@ export function App() {
       <section className="viewport-band" data-testid="viewport-band">
         <canvas
           ref={canvasRef}
-          className={`simulation-canvas${dragMode === "orbit" ? " is-tumbling" : dragMode === "pan" ? " is-panning" : ""}`}
+          className={`simulation-canvas${dragMode === "orbit" ? " is-tumbling" : dragMode === "pan" ? " is-panning" : ""}${pointerTool !== "orbit" ? " is-pointer-tool" : ""}${dragMode === "interact" ? " is-brushing" : ""}`}
           data-testid="simulation-canvas"
           onPointerDown={beginTumble}
           onPointerMove={tumble}
@@ -3374,6 +3675,12 @@ export function App() {
           onLostPointerCapture={endTumble}
           onAuxClick={(event) => event.preventDefault()}
         />
+        {pointerTool !== "orbit" ? (
+          <div className="pointer-tool-hint" data-testid="pointer-tool-hint" role="status">
+            <strong>{pointerToolLabel(pointerTool)}</strong>
+            <span>{" "}· drag in the view to {pointerToolVerb[pointerTool]}</span>
+          </div>
+        ) : null}
         {panelOpen ? (
           <div className="viewport-stats" data-testid="viewport-stats" aria-label="Viewport performance">
             <div><span>FPS</span><strong>{fps > 0 ? fps.toFixed(0) : "..."}</strong></div>
@@ -3508,6 +3815,25 @@ export function App() {
           <Slider label="Stretch Speed" value={controls.particleStretchSpeed} {...renderSliderRanges.particleStretchSpeed} testId="particle-stretch-speed-slider" onChange={(particleStretchSpeed) => setControls((c) => ({ ...c, particleStretchSpeed }))} />
           <Slider label="P Speed Cut" value={controls.particleSpeedCutoff} {...renderSliderRanges.particleSpeedCutoff} testId="particle-speed-cutoff-slider" onChange={(particleSpeedCutoff) => setControls((c) => ({ ...c, particleSpeedCutoff }))} />
           <Slider label="P Slow Cut" value={controls.particleSlowCutoff} {...renderSliderRanges.particleSlowCutoff} testId="particle-slow-cutoff-slider" onChange={(particleSlowCutoff) => setControls((c) => ({ ...c, particleSlowCutoff }))} />
+        </ControlGroup>
+
+        <ControlGroup title="Interact">
+          <ModeSelect
+            label="Pointer Tool"
+            value={pointerTool}
+            options={pointerTools}
+            onChange={(value) => setPointerTool(value as PointerTool)}
+          />
+          <ModeSlider
+            label="Pointer Tool"
+            testId="pointer-tool-slider"
+            value={pointerTool}
+            options={pointerTools}
+            onChange={(value) => setPointerTool(value as PointerTool)}
+          />
+          <Slider label="Brush Strength" value={pointerStrength} min={0} max={2} step={0.01} testId="pointer-strength-slider" onChange={setPointerStrength} />
+          <Slider label="Brush Radius" value={pointerRadius} min={0.02} max={1} step={0.01} testId="pointer-radius-slider" onChange={setPointerRadius} />
+          <p className="pointer-tool-description">{pointerToolHints[pointerTool]}</p>
         </ControlGroup>
 
         <ControlGroup title="Variation">

@@ -1,5 +1,6 @@
 import type { ParticleBlendMode, ParticleColorMode, RenderControls, TrailColorMode } from "./renderControls";
 import { referenceRayResolution, resizeCanvasToDisplayResolution } from "./renderTarget";
+import { writePointerUniforms, type PointerInteraction } from "./pointerInteraction";
 import { requestHighPerformanceWebGpuAdapter } from "./webgpu";
 import { configureHdrWebGpuCanvas, type WebGpuCanvasColor } from "./webgpuCanvas";
 import { maxDepositTapRadius } from "./trailRadius";
@@ -456,10 +457,12 @@ const emptyStats: LiveFieldStats = {
 const particleFloatCount = 8;
 // Sim uniform buffer size in bytes. The classic engine used 176 (44 f32/u32 slots, indices 0..43).
 // The emergent-behavior knobs append at slots 43+, so the buffer grows to 272 (65 slots, WGSL size
-// 260 rounded up to 16). When every emergent knob is 0 the new slots are written but read by no
-// shader branch, so sim output stays byte-identical to the classic engine. Must equal the WGSL
-// `struct SimConfig` size (rounded to 16).
-const SIM_UNIFORM_BYTES = 272;
+// 260 rounded up to 16). Slots 63..64 hold quorum arrest / run-tumble. The transient pointer brush
+// needs 16-byte alignment for its vec3f center, so it starts at slot 68 (byte 272); mode, radius,
+// strength and active follow at slots 71..74 and the struct rounds to 304 (76 slots). When every
+// optional knob is 0 the extra slots are written but read by no shader branch, so sim output stays
+// byte-identical to the classic engine.
+const SIM_UNIFORM_BYTES = 304;
 const timestampQueryCount = 32;
 const timestampQueryBufferSize = 256;
 const fogTextureFormat: GPUTextureFormat = "rgba16float";
@@ -531,6 +534,9 @@ export class RealtimeGpuSim3d {
   private config = defaultLiveGpu3dConfig;
   // Latest audio band levels (0..1) for the audio-reactive color mode; fed each frame by the host.
   private audioLevels = { low: 0, mid: 0, high: 0 };
+  // Transient click/drag brush. Null (the default) leaves the pointer uniform block zeroed, so the
+  // shader branch is skipped and the simulation is byte-identical to the view-only engine.
+  private pointerInteraction: PointerInteraction | null = null;
   // Time-based color-mode cross-fade. When the color mode changes we ease `colorBlend` 0->1 over
   // COLOR_BLEND_MS, blending the previous mode into the new one. A swipe through several modes keeps
   // the original `from` and retargets `to` to the latest pick, so it eases into wherever you land.
@@ -825,6 +831,7 @@ export class RealtimeGpuSim3d {
     this.lastGpuPassTimings = null;
     this.lastFogHistoryView = undefined;
     this.fogHistoryResetFrames = 0;
+    this.pointerInteraction = null;
   }
 
   // Fast Refresh remount support: adopt this renderer as the live one and release any renderer the
@@ -991,6 +998,12 @@ export class RealtimeGpuSim3d {
     this.audioLevels.low = low;
     this.audioLevels.mid = mid;
     this.audioLevels.high = high;
+  }
+
+  // Set or clear the transient pointer brush. The next simulation step writes the uniform block;
+  // null zeroes it so the shader's `pointer_active` branch never runs.
+  setPointerInteraction(interaction: PointerInteraction | null): void {
+    this.pointerInteraction = interaction;
   }
 
   async render(
@@ -2660,7 +2673,7 @@ export class RealtimeGpuSim3d {
     if (this.morphStepsRemaining > 0) {
       this.morphStepsRemaining -= 1;
     }
-    device.queue.writeBuffer(this.simUniformBuffer!, 0, encodeSimUniforms(this.config, this.timestep, stepTimeScale));
+    device.queue.writeBuffer(this.simUniformBuffer!, 0, encodeSimUniforms(this.config, this.timestep, stepTimeScale, 0, this.config.particleCount, stepTimeScale, 0, this.pointerInteraction));
     if (this.fieldTextureDirty && this.usesFieldTextureSensing() && this.fieldTexturePipeline) {
       // Field buffers were uploaded directly (seed/cache/zero); re-mirror them into the
       // sensing texture before the update pass reads it.
@@ -2684,7 +2697,7 @@ export class RealtimeGpuSim3d {
     timings.clearBrushEncodeMs = performance.now() - passStart;
     for (let chunkIndex = 0; chunkIndex < this.particleChunks.length; chunkIndex += 1) {
       const chunk = this.particleChunks[chunkIndex];
-      device.queue.writeBuffer(this.chunkSimUniformBuffers[chunkIndex], 0, encodeSimUniforms(this.config, this.timestep, stepTimeScale, chunk.offset, chunk.count, stepTimeScale, morphAlpha));
+      device.queue.writeBuffer(this.chunkSimUniformBuffers[chunkIndex], 0, encodeSimUniforms(this.config, this.timestep, stepTimeScale, chunk.offset, chunk.count, stepTimeScale, morphAlpha, this.pointerInteraction));
     }
     passStart = performance.now();
     const depositPass = encoder.beginComputePass(useTimestamps ? { timestampWrites: this.timestampWrites(2, 3) } : undefined);
@@ -2733,7 +2746,7 @@ export class RealtimeGpuSim3d {
     }
     updatePass.end();
     timings.particleUpdateEncodeMs = performance.now() - passStart;
-    device.queue.writeBuffer(this.simUniformBuffer!, 0, encodeSimUniforms(this.config, this.timestep, stepTimeScale));
+    device.queue.writeBuffer(this.simUniformBuffer!, 0, encodeSimUniforms(this.config, this.timestep, stepTimeScale, 0, this.config.particleCount, stepTimeScale, 0, this.pointerInteraction));
     passStart = performance.now();
     const fieldPass = encoder.beginComputePass(useTimestamps ? { timestampWrites: this.timestampWrites(6, 7) } : undefined);
     fieldPass.setPipeline(this.fieldPipeline!);
@@ -5246,7 +5259,8 @@ function encodeSimUniforms(
   particleOffset = 0,
   activeParticleCount = config.particleCount,
   visualLerpT = stepTimeScale,
-  morphAlpha = 0
+  morphAlpha = 0,
+  pointerInteraction: PointerInteraction | null = null
 ): ArrayBuffer {
   const buffer = new ArrayBuffer(SIM_UNIFORM_BYTES);
   const u32 = new Uint32Array(buffer);
@@ -5321,6 +5335,7 @@ function encodeSimUniforms(
   f32[62] = config.cyclicPursuit ?? 0;
   f32[63] = config.quorumArrest;
   f32[64] = config.runTumble;
+  writePointerUniforms(f32, u32, pointerInteraction);
   return buffer;
 }
 
@@ -6112,6 +6127,11 @@ const STRAFE_MAX_CELLS = 2.0;
 // when strafe_momentum is enabled; this gain keeps the velocity path in the same visual scale as the classic
 // per-step position slip while drag supplies damping.
 const STRAFE_VELOCITY_GAIN = 0.25;
+// Pointer brush: world-space slip per step at full falloff/strength, and the per-step hash
+// probability that a particle inside the brush is reseeded into the Spawn burst.
+const POINTER_PUSH = 0.012;
+const POINTER_VELOCITY_SHARE = 0.4;
+const POINTER_SPAWN_RATE = 0.035;
 
 struct Particle {
   pos_cohort: vec4f,  // xyz = position, w = cohort
@@ -6187,6 +6207,13 @@ struct SimConfig {
   // Additional emergent knobs (slots 63..64, appended so every earlier slot offset is unchanged).
   quorum_arrest: f32,
   run_tumble: f32,
+  // Transient click/drag brush (slots 68..74; slots 65..67 are the vec3f alignment padding).
+  // active == 0 -> no branch runs, so the view-only simulation is byte-identical.
+  pointer_center: vec3f,
+  pointer_mode: u32,
+  pointer_radius: f32,
+  pointer_strength: f32,
+  pointer_active: u32,
 };
 
 struct FourierCenter {
@@ -7224,6 +7251,58 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
       velocity = velocity * (EMERGENT_VMAX / vmag);
     }
   }
+  // --- Pointer interaction (click/drag). Every particle evaluates one local brush force in
+  // parallel; there is no CPU loop and no extra buffer read. active == 0 keeps the block dead.
+  // pointer_mode: 1 attract, 2 repel, 3 vortex, 4 spawn. pointer_push is applied to velocity and
+  // also directly to the integrated position below, so a fast brush can steer particles that the
+  // anti-reversal guard would otherwise clamp.
+  var pointer_push = vec3f(0.0);
+  if (config.pointer_active == 1u && config.pointer_mode != 0u) {
+    let brush_delta = particle.pos_cohort.xyz - config.pointer_center;
+    let brush_dist = length(brush_delta);
+    let brush_radius = max(0.02, config.pointer_radius);
+    if (brush_dist < brush_radius) {
+      let brush_falloff = 1.0 - brush_dist / brush_radius;
+      let brush_gain = brush_falloff * brush_falloff * max(0.0, config.pointer_strength);
+      let brush_dir = select(vec3f(0.0), brush_delta / max(0.000001, brush_dist), brush_dist > 0.000001);
+      if (config.pointer_mode == 1u) {
+        pointer_push = -brush_dir * brush_gain * POINTER_PUSH;
+      } else if (config.pointer_mode == 2u) {
+        pointer_push = brush_dir * brush_gain * POINTER_PUSH;
+      } else if (config.pointer_mode == 3u) {
+        var tangent = cross(vec3f(0.0, 1.0, 0.0), brush_dir);
+        if (length(tangent) < 0.0001) {
+          tangent = cross(vec3f(1.0, 0.0, 0.0), brush_dir);
+        }
+        let tangent_len = length(tangent);
+        if (tangent_len > 0.0001) {
+          pointer_push = (tangent / tangent_len) * brush_gain * POINTER_PUSH;
+        }
+      } else if (config.pointer_mode == 4u) {
+        // Spawn: reseed a hash-gated fraction of the particles already inside the brush into a
+        // compact burst, then throw them outward. Deterministic per (particle id, timestep).
+        let roll = hash(vec2f(f32(particle_id) * 0.127 + 5.0, f32(config.timestep) * 0.173 + 0.5));
+        if (roll < clamp(brush_gain * POINTER_SPAWN_RATE, 0.0, 0.4)) {
+          let r1 = hash(vec2f(f32(particle_id) * 0.311 + 1.0, f32(config.timestep) * 0.071 + 9.0));
+          let r2 = hash(vec2f(f32(particle_id) * 0.733 + 7.0, f32(config.timestep) * 0.113 + 2.0));
+          let r3 = hash(vec2f(f32(particle_id) * 0.191 + 13.0, f32(config.timestep) * 0.157 + 4.0));
+          let theta = r1 * PI * 2.0;
+          let z = r2 * 2.0 - 1.0;
+          let rr = sqrt(max(0.0, 1.0 - z * z));
+          let burst_dir = vec3f(cos(theta) * rr, z, sin(theta) * rr);
+          let burst_pos = clamp(
+            config.pointer_center + burst_dir * (brush_radius * 0.6 * pow(max(0.0001, r3), 0.3333)),
+            vec3f(-0.999),
+            vec3f(0.999)
+          );
+          particles_out[i].pos_cohort = vec4f(burst_pos, cohort);
+          particles_out[i].vel_id = vec4f(burst_dir * (0.004 + brush_gain * 0.012), new_hue);
+          return;
+        }
+      }
+      velocity = velocity + pointer_push * POINTER_VELOCITY_SHARE;
+    }
+  }
   let displacement = guard_velocity_reversal(
     particle.vel_id.xyz * config.dt,
     velocity * config.dt + strafe * config.strafe_power * config.dt * (1.0 - config.strafe_momentum)
@@ -7252,6 +7331,8 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
       );
     }
   }
+  // Pointer brush slip is applied after the anti-oscillation guard so user input always steers.
+  position = position + pointer_push;
   if (config.domain_shape == 0u) {
   if (config.boundary_mode == 0u) {
     if (position.x < -1.0 || position.x > 1.0) {

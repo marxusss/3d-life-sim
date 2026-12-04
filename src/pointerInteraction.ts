@@ -1,0 +1,89 @@
+// Click/drag particle interaction state shared by the cockpit UI and the GPU renderer.
+// The interaction is transient brush state (never saved into presets): the host ray-picks a
+// world point and streams it into one extra uniform block per simulation step, where every
+// particle evaluates the same local force in parallel.
+
+export type PointerTool = "orbit" | "attract" | "repel" | "vortex" | "spawn";
+export type PointerForceTool = Exclude<PointerTool, "orbit">;
+
+export type PointerInteraction = {
+  tool: PointerForceTool;
+  center: readonly [number, number, number];
+  strength: number;
+  radius: number;
+};
+
+export const pointerTools: [string, string][] = [
+  ["orbit", "Orbit"],
+  ["attract", "Attract"],
+  ["repel", "Repel"],
+  ["vortex", "Vortex"],
+  ["spawn", "Spawn"]
+];
+
+export const pointerToolModes: Record<PointerForceTool, number> = {
+  attract: 1,
+  repel: 2,
+  vortex: 3,
+  spawn: 4
+};
+
+export const pointerToolHints: Record<PointerTool, string> = {
+  orbit: "Drag to orbit the camera (the default). Pick a tool below to interact with particles.",
+  attract: "Drag in the view to pull particles toward the picked 3D point.",
+  repel: "Drag in the view to push particles away from the picked 3D point.",
+  vortex: "Drag in the view to swirl particles around the picked 3D point.",
+  spawn: "Click or drag in the view to reseed nearby particles into a burst."
+};
+
+export const pointerToolVerb: Record<PointerForceTool, string> = {
+  attract: "pull particles",
+  repel: "push particles",
+  vortex: "swirl particles",
+  spawn: "burst particles"
+};
+
+export function pointerToolLabel(tool: PointerTool): string {
+  return pointerTools.find(([value]) => value === tool)?.[1] ?? "Orbit";
+}
+
+// Sim uniform slots. Slots 0..64 are the classic + emergent config (63..64 are quorum arrest and
+// run-tumble); slots 65..67 are the vec3f alignment padding before the pointer block. Keep in sync
+// with SimConfig in realtimeGpuSim3d.ts.
+export const POINTER_UNIFORM_SLOTS = {
+  center: 68,
+  mode: 71,
+  radius: 72,
+  strength: 73,
+  active: 74
+} as const;
+
+export function writePointerUniforms(
+  f32: Float32Array,
+  u32: Uint32Array,
+  interaction: PointerInteraction | null
+): void {
+  const center = POINTER_UNIFORM_SLOTS.center;
+  if (!interaction) {
+    f32[center] = 0;
+    f32[center + 1] = 0;
+    f32[center + 2] = 0;
+    u32[POINTER_UNIFORM_SLOTS.mode] = 0;
+    f32[POINTER_UNIFORM_SLOTS.radius] = 0;
+    f32[POINTER_UNIFORM_SLOTS.strength] = 0;
+    u32[POINTER_UNIFORM_SLOTS.active] = 0;
+    return;
+  }
+  f32[center] = clamp(interaction.center[0], -1, 1);
+  f32[center + 1] = clamp(interaction.center[1], -1, 1);
+  f32[center + 2] = clamp(interaction.center[2], -1, 1);
+  u32[POINTER_UNIFORM_SLOTS.mode] = pointerToolModes[interaction.tool];
+  f32[POINTER_UNIFORM_SLOTS.radius] = clamp(interaction.radius, 0.02, 2);
+  f32[POINTER_UNIFORM_SLOTS.strength] = clamp(interaction.strength, 0, 4);
+  u32[POINTER_UNIFORM_SLOTS.active] = 1;
+}
+
+function clamp(value: number, min: number, max: number): number {
+  if (!Number.isFinite(value)) return min;
+  return Math.min(max, Math.max(min, value));
+}

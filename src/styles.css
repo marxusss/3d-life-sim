@@ -91,6 +91,45 @@ select {
   cursor: move;
 }
 
+.simulation-canvas.is-pointer-tool {
+  cursor: crosshair;
+}
+
+.simulation-canvas.is-brushing {
+  cursor: cell;
+}
+
+.pointer-tool-hint {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 7px 13px;
+  color: #ece7df;
+  background: rgba(4, 7, 8, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  backdrop-filter: blur(10px);
+  font-size: 13px;
+  pointer-events: none;
+}
+
+.pointer-tool-hint strong {
+  color: #8fd6ff;
+  font-weight: 600;
+}
+
+.pointer-tool-description {
+  margin: 2px 0 4px;
+  color: #a9b1b8;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
 .load-error {
   position: absolute;
   left: 16px;

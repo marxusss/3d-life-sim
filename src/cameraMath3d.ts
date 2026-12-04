@@ -54,6 +54,25 @@ export function rayForNdc(ndc: Vec2, camera: CameraMath3d): { origin: [number, n
   return { origin, direction: normalize(cameraToWorld(cameraDirection, camera)) };
 }
 
+// Point where the ray through `ndc` crosses the camera-space plane at `depth` (the same depth
+// returned by worldToCamera). Used by the pointer brush: pick once on press, then slide the brush
+// on that plane during a drag without another particle readback.
+export function rayPointAtCameraDepth(ndc: Vec2, camera: CameraMath3d, depth: number): [number, number, number] {
+  const cameraDirection = normalize([
+    ndc[0] * camera.aspect / liveCameraFocal,
+    ndc[1] / liveCameraFocal,
+    1
+  ]);
+  const direction = cameraToWorld(cameraDirection, camera);
+  const origin = cameraToWorld([0, 0, -camera.distance], camera);
+  const distanceAlongRay = (depth + camera.distance) / cameraDirection[2];
+  return [
+    origin[0] + direction[0] * distanceAlongRay,
+    origin[1] + direction[1] * distanceAlongRay,
+    origin[2] + direction[2] * distanceAlongRay
+  ];
+}
+
 export function rayPointForProjectedWorld(position: Vec3, camera: CameraMath3d): [number, number, number] {
   const projected = projectWorldToNdc(position, camera);
   const cameraPosition = worldToCamera(position, camera);
