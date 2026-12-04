@@ -3103,10 +3103,10 @@ export function App() {
       cameraOrbitRef.current = false;
       setDemoMode(false);
       demoModeRef.current = false;
-      trackerRef.current = new SwimmerTracker();
+      trackerRef.current = new SwimmerTracker({ ...DEFAULT_TRACKER_PARAMS, cohesion: trackingRef.current.cohesion });
       setTrackState({ active: false, members: 0 });
       selectInspectionCohort(null);
-      const diagnostics = await liveRendererRef.current.render(canvas, controls, overlayRef.current, false, config, profileGpu);
+      const diagnostics = await liveRendererRef.current.render(canvas, inspectionRenderControls(controls, inspectionModeRef.current), overlayRef.current, false, config, profileGpu);
       liveDiagnosticsRef.current = diagnostics;
       setLiveDiagnostics(diagnostics);
     } finally {

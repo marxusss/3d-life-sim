@@ -1,0 +1,51 @@
+import { describe, expect, it } from "vitest";
+import { decodeWorldSnapshot, encodeWorldSnapshot, type WorldSnapshot } from "../worldSnapshot";
+import { defaultLiveGpu3dConfig } from "../realtimeGpuSim3d";
+import type { RenderControls } from "../renderControls";
+
+function sample(): WorldSnapshot {
+  const config = { ...defaultLiveGpu3dConfig, width: 32, height: 32, depth: 32, particleCount: 128 };
+  const particles = new Float32Array(config.particleCount * 8);
+  const previousParticles = particles.slice();
+  particles[4] = 0.125;
+  previousParticles[4] = -0.25;
+  const ids = Uint32Array.from({ length: config.particleCount }, (_, i) => config.particleCount - 1 - i);
+  const field = new Float32Array(config.width * config.height * config.depth * 4);
+  field[7] = 0.25;
+  const previousField = field.slice();
+  previousField[7] = 0.5;
+  const ecology = field.slice();
+  ecology[3] = 0.75;
+  return { state: { config, timestep: 17, simulationTime: 17, accumulator: 0.4, renderLerpT: 0.4, morphStepsRemaining: 5,
+    particles, previousParticles, ids, field, previousField, ecology }, controls: { particleColorMode: "cohort" } as RenderControls };
+}
+
+describe("binary world snapshots", () => {
+  it("preserves both buffers, ecology, sorted IDs and clocks", async () => {
+    const original = sample();
+    const decoded = await decodeWorldSnapshot(encodeWorldSnapshot(original));
+    expect(decoded).toEqual(original);
+  });
+
+  it("supports a world without ecology", async () => {
+    const original = sample();
+    original.state.ecology = null;
+    const decoded = await decodeWorldSnapshot(encodeWorldSnapshot(original));
+    expect(decoded).toEqual(original);
+  });
+
+  it("rejects truncated and oversized snapshots", async () => {
+    const blob = encodeWorldSnapshot(sample());
+    await expect(decodeWorldSnapshot(blob.slice(0, blob.size - 4))).rejects.toThrow("length mismatch");
+    await expect(decodeWorldSnapshot(new Blob([blob, new Uint8Array(4)]))).rejects.toThrow("length mismatch");
+  });
+
+  it("rejects invalid particle identities and non-finite state", () => {
+    const duplicate = sample();
+    duplicate.state.ids[1] = duplicate.state.ids[0];
+    expect(() => encodeWorldSnapshot(duplicate)).toThrow("invalid particle IDs");
+    const invalid = sample();
+    invalid.state.field[0] = NaN;
+    expect(() => encodeWorldSnapshot(invalid)).toThrow("non-finite simulation data");
+  });
+});

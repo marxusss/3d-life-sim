@@ -1,6 +1,6 @@
 import { chromium } from "@playwright/test";
 import { execFileSync, spawn } from "node:child_process";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, writeFile, rm } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
 const output = resolve(process.argv[2] ?? "results/gpu-benchmark.json");
@@ -133,6 +133,27 @@ try {
   report.inspectionSmoke = { cohortSelection: true, hideControl: true, restoredBeautyMode: beautyMode };
   await save();
   console.log("INSPECTION_SMOKE " + JSON.stringify(report.inspectionSmoke));
+  await page.evaluate(() => window.__lifesimSetPlaying(false));
+  await page.waitForFunction(() => window.__lifesimDiagnostics()?.playing === false);
+  const beforeWorld = await page.evaluate(() => window.__lifesimCaptureState());
+  if (!beforeWorld) throw new Error("World snapshot test could not capture original");
+  await page.locator("#control-panel summary", { hasText: "World snapshots" }).click();
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByTestId("world-save").click()]);
+  const snapshotPath = resolve(dirname(output), "world-roundtrip.lifesim-world");
+  await download.saveAs(snapshotPath);
+  await page.evaluate(() => window.__lifesimSetPlaying(true));
+  await page.waitForFunction(frame => (window.__lifesimDiagnostics()?.renderer?.timestep ?? 0) > frame + 2, beforeWorld.manifest.frame);
+  await page.evaluate(() => window.__lifesimSetPlaying(false));
+  await page.getByTestId("world-file").setInputFiles(snapshotPath);
+  await page.getByTestId("world-status").getByText("World restored (paused)", { exact: true }).waitFor();
+  const afterWorld = await page.evaluate(() => window.__lifesimCaptureState());
+  if (!afterWorld || beforeWorld.fieldB64 !== afterWorld.fieldB64 || beforeWorld.particlesB64 !== afterWorld.particlesB64 || beforeWorld.manifest.frame !== afterWorld.manifest.frame) {
+    throw new Error("World snapshot roundtrip differs");
+  }
+  await rm(snapshotPath, { force: true });
+  report.worldRoundtrip = { exactParticleBytes: true, exactFieldBytes: true, timestep: beforeWorld.manifest.frame };
+  console.log("WORLD_ROUNDTRIP " + JSON.stringify(report.worldRoundtrip));
+  await save();
   report.pageErrors = errors;
   if (errors.length) report.failures.push("Page errors occurred");
   if (report.failures.length) throw new Error(report.failures.join("; "));
