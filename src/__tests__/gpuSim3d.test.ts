@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { projectWorldToNdc, rayForNdc, rayPointForProjectedWorld, worldToCamera } from "../cameraMath3d";
 import { defaultGpuSim3dConfig, runCpuReference3d } from "../gpuSim3d";
-import { computeRuleEvidence, defaultLiveGpu3dConfig, liveShaderSources } from "../realtimeGpuSim3d";
+import { computeRuleEvidence, createInitialParticles, defaultLiveGpu3dConfig, liveShaderSources } from "../realtimeGpuSim3d";
 import { hdrCanvasColorSpace, hdrCanvasFormat, hdrCanvasToneMappingMode, wideGamut2dSettings } from "../webgpuCanvas";
 
 describe("3D WebGPU compute reference", () => {
@@ -891,3 +891,16 @@ describe("3D WebGPU compute reference", () => {
 function distance(a: readonly [number, number, number], b: readonly [number, number, number]): number {
   return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 }
+
+
+describe("particle pool initialization", () => {
+  it("reserves inactive slots while retaining the eight-float particle layout", () => {
+    const config = { ...defaultLiveGpu3dConfig, particleCount: 128, initialPopulationFraction: 0.25 };
+    const particles = createInitialParticles(config);
+    expect(particles.length).toBe(128 * 8);
+    expect(Array.from({ length: 128 }, (_, i) => particles[i * 8 + 3]).filter(cohort => cohort >= 0)).toHaveLength(32);
+    expect(Array.from({ length: 128 }, (_, i) => particles[i * 8 + 3]).filter(cohort => cohort === -1)).toHaveLength(96);
+    expect(createInitialParticles({ ...config, initialPopulationFraction: 0 })[3]).toBe(-1);
+    expect(createInitialParticles({ ...config, initialPopulationFraction: 1 })[3]).toBeGreaterThanOrEqual(0);
+  });
+});

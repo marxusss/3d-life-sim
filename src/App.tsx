@@ -225,6 +225,9 @@ declare global {
       radius?: number;
       steps?: number;
       particleCount?: number;
+      initialPopulationFraction?: number;
+      paintCohort?: number;
+      settleSteps?: number;
     }) => Promise<{
       tool: PointerForceTool;
       center: [number, number, number];
@@ -236,6 +239,10 @@ declare global {
       brushSampleCount: number;
       movedParticles: number;
       sampleCount: number;
+      activeBefore: number;
+      activeAfterBrush: number;
+      activeAfter: number;
+      paintedCohortCount: number;
     } | null>;
   }
 }
@@ -2589,14 +2596,14 @@ export function App() {
       if (renderBusyRef.current) {
         throw new Error("Pointer probe could not acquire the renderer");
       }
+      const tool = options.tool ?? "attract";
+      if (options.persistent && tool !== "attract" && tool !== "repel" && tool !== "vortex") throw new Error("Persistent probe requires a force tool");
       const wasPlaying = playingRef.current;
       playingRef.current = false;
       setPlaying(false);
       renderBusyRef.current = true;
       const sim = liveRendererRef.current;
       const currentConfig = liveConfigRef.current;
-      const tool = options.tool ?? "attract";
-      if (options.persistent && tool !== "attract" && tool !== "repel" && tool !== "vortex") throw new Error("Persistent probe requires a force tool");
       const center: [number, number, number] = options.center ?? [0, 0, 0];
       const strength = Math.max(0, Number.isFinite(options.strength) ? (options.strength as number) : 1);
       const radius = Math.max(0.02, Number.isFinite(options.radius) ? (options.radius as number) : 0.6);
@@ -2607,6 +2614,8 @@ export function App() {
         simulationSpeed: 1,
         hazardRate: 0,
         recycleEnabled: false,
+        initialPopulationFraction: options.initialPopulationFraction ?? 1,
+        paintCohort: options.paintCohort ?? 0,
         worldForces: options.persistent ? [{ id: "probe", kind: tool, center, strength, radius, enabled: true }] : []
       });
       const meanRadius = (particles: Float32Array, indices: number[]) => {
@@ -2641,6 +2650,14 @@ export function App() {
         sim.setPointerInteraction(options.persistent ? null : { tool, center, strength, radius });
         await sim.advanceSteps(canvas, probeConfig, steps);
         sim.setPointerInteraction(null);
+        const activeCount = (data: Float32Array) => {
+          let count = 0;
+          for (let k = 3; k < data.length; k += PARTICLE_STRIDE) if (data[k] >= 0) count++;
+          return count;
+        };
+        const brushResult = await sim.captureParticles(TRACKING_PARTICLE_READBACK_LIMIT);
+        if (!brushResult) throw new Error("Pointer probe could not capture brush result");
+        if ((options.settleSteps ?? 0) > 0) await sim.advanceSteps(canvas, probeConfig, clampInteger(options.settleSteps, 0, 240));
         const afterParticles = await sim.captureParticles(TRACKING_PARTICLE_READBACK_LIMIT);
         if (!afterParticles) throw new Error("Pointer probe could not capture the result particles");
         let moved = 0;
@@ -2662,7 +2679,11 @@ export function App() {
           brushMeanRadiusAfter: meanRadius(afterParticles, brushIndices),
           brushSampleCount: brushIndices.length,
           movedParticles: moved,
-          sampleCount
+          sampleCount,
+          activeBefore: activeCount(beforeParticles),
+          activeAfterBrush: activeCount(brushResult),
+          activeAfter: activeCount(afterParticles),
+          paintedCohortCount: allIndices.filter(index => afterParticles[index * PARTICLE_STRIDE + 3] === probeConfig.paintCohort).length
         };
       } finally {
         try {

@@ -290,6 +290,15 @@ try {
   report.worldForces = { noForce, attract, repel };
   console.log("WORLD_FORCES " + JSON.stringify(report.worldForces));
   await save();
+  const erase = await page.evaluate(o => window.__lifesimPointerProbe(o), { tool: "erase-particles", center: [0, 0, 0], strength: 4, radius: 2, steps: 8, settleSteps: 8, particleCount: 8192 });
+  const paint = await page.evaluate(o => window.__lifesimPointerProbe(o), { tool: "paint-particles", center: [0, 0, 0], strength: 2, radius: 0.5, steps: 8, settleSteps: 8, particleCount: 8192, initialPopulationFraction: 0, paintCohort: 0 });
+  if (!erase || !paint || erase.activeBefore !== 8192 || erase.activeAfterBrush >= erase.activeBefore || erase.activeAfter !== erase.activeAfterBrush ||
+      paint.activeBefore !== 0 || paint.activeAfterBrush <= 0 || paint.activeAfter !== paint.activeAfterBrush || paint.paintedCohortCount !== paint.activeAfter) {
+    throw new Error("Particle pool lifecycle test failed");
+  }
+  report.particlePool = { erase, paint };
+  console.log("PARTICLE_POOL " + JSON.stringify(report.particlePool));
+  await save();
   report.pageErrors = errors;
   if (errors.length) report.failures.push("Page errors occurred");
   if (report.failures.length) throw new Error(report.failures.join("; "));
