@@ -184,6 +184,7 @@ declare global {
     __lifesimSetComputeSplat?: (enabled: boolean) => void;
     __lifesimSetFieldTextureSensing?: (enabled: boolean) => void;
     __lifesimSetParticleSort?: (enabled: boolean) => void;
+    __lifesimSetNativeBrushClear?: (enabled: boolean) => void;
     // Init-time flag (see RealtimeGpuSim3d.parallelPipelineCompile): only takes effect on the
     // next pipeline build, so callers must set it before first init (or use ?parallelPipelines=1).
     __lifesimSetParallelPipelineCompile?: (enabled: boolean) => void;
@@ -2395,7 +2396,7 @@ export function App() {
       const probeConfig = sanitizeLiveConfig({
         ...currentConfig,
         ...options.config,
-        particleCount: clampInteger(requestedParticleCount, minLiveParticles, 65536),
+        particleCount: clampInteger(requestedParticleCount, minLiveParticles, maxLiveParticles),
         simulationSpeed: 1,
         hazardRate: options.config?.hazardRate ?? 0,
         recycleEnabled: options.config?.recycleEnabled ?? false
@@ -2760,6 +2761,9 @@ export function App() {
     window.__lifesimSetFieldTextureSensing = (enabled: boolean) => {
       liveRendererRef.current.fieldTextureSensingEnabled = enabled;
     };
+    window.__lifesimSetNativeBrushClear = (enabled: boolean) => {
+      liveRendererRef.current.nativeBrushClearEnabled = enabled;
+    };
     window.__lifesimSetParticleSort = (enabled: boolean) => {
       liveRendererRef.current.particleSortEnabled = enabled;
     };
@@ -2774,6 +2778,7 @@ export function App() {
       delete window.__lifesimSetComputeSplat;
       delete window.__lifesimSetFieldTextureSensing;
       delete window.__lifesimSetParticleSort;
+      delete window.__lifesimSetNativeBrushClear;
       delete window.__lifesimSetParallelPipelineCompile;
     };
   }, []);
