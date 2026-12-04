@@ -1,5 +1,5 @@
 import type { ParticleBlendMode, ParticleColorMode, RenderControls, TrailColorMode } from "./renderControls";
-import { maxRayResolution, resizeCanvasToDisplayResolution } from "./renderTarget";
+import { referenceRayResolution, resizeCanvasToDisplayResolution } from "./renderTarget";
 import { requestHighPerformanceWebGpuAdapter } from "./webgpu";
 import { configureHdrWebGpuCanvas, type WebGpuCanvasColor } from "./webgpuCanvas";
 
@@ -943,7 +943,7 @@ export class RealtimeGpuSim3d {
     const start = performance.now();
     const resizeStart = performance.now();
     const renderResolution = resizeCanvasToDisplayResolution(canvas, controls.rayResolution, this.aspectOverride);
-    const particleResolutionScale = renderResolution[1] / maxRayResolution;
+    const particleResolutionScale = renderResolution[1] / referenceRayResolution;
     const timings: LiveRenderTimings = {
       resizeMs: performance.now() - resizeStart,
       ensureMs: 0,
@@ -3766,10 +3766,12 @@ export class RealtimeGpuSim3d {
     });
     // Fixed-point RGB accumulation target for the compute splatter (3 x u32 per pixel).
     this.splatAccumBuffer?.destroy();
-    this.splatAccumBuffer = this.device!.createBuffer({
-      size: width * height * 3 * 4,
-      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
-    });
+    const device = this.device!;
+    const bytes = width * height * 3 * Uint32Array.BYTES_PER_ELEMENT;
+    // Large canvases can exceed a single storage binding. The regular splat draw uses textures.
+    this.splatAccumBuffer = bytes <= Math.min(device.limits.maxBufferSize, device.limits.maxStorageBufferBindingSize)
+      ? device.createBuffer({ size: bytes, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
+      : undefined;
     this.splatAccumBindGroups = [];
     this.splatResolveBindGroup = undefined;
     // Bloom mip chain: half res, halving to a small base. 8 octaves so the widest level

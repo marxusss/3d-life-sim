@@ -1,5 +1,7 @@
 export const minRayResolution = 360;
 export const maxRayResolution = 4320;
+// Pixel sizes and the original factory defaults were authored at this height.
+export const referenceRayResolution = 2160;
 export const defaultRayResolution = 1080;
 export const rayResolutionStep = 120;
 

@@ -1,7 +1,9 @@
 import type { RenderControls } from "./renderControls";
 import { getLivePreset, livePresets } from "./livePresets";
 import { defaultLiveGpu3dConfig, type LiveGpu3dConfig, type LiveGpu3dDiagnostics } from "./realtimeGpuSim3d";
-import { maxRayResolution } from "./renderTarget";
+import { referenceRayResolution } from "./renderTarget";
+import { clampParticleCount } from "./particleLimits";
+import { maxVolumeSize, minVolumeSize, volumeStep } from "./volumeLimits";
 
 export type DiscoveryTemperature = "cold" | "workable" | "hot";
 export type DiscoveryStage = "survey" | "mutate" | "harvest";
@@ -115,7 +117,7 @@ export const defaultDiscoveryControls: RenderControls = {
   dofDebug: false,
   sceneBrightness: 1,
   raySteps: 64,
-  rayResolution: maxRayResolution,
+  rayResolution: referenceRayResolution,
   fogTemporal: true,
   fogRenderScale: 0.5,
   fogStepScale: 0.42,
@@ -547,10 +549,10 @@ function normalizeDiscoveryConfig(config: LiveGpu3dConfig): LiveGpu3dConfig {
   const depositRadius = clamp(config.depositRadius, 0.0015, maxRadius);
   return {
     ...config,
-    width: Math.round(clamp(config.width, 32, 96) / 8) * 8,
-    height: Math.round(clamp(config.height, 32, 96) / 8) * 8,
-    depth: Math.round(clamp(config.depth, 32, 96) / 8) * 8,
-    particleCount: Math.round(clamp(config.particleCount, 128, 1_048_576) / 1024) * 1024,
+    width: Math.round(clamp(config.width, minVolumeSize, maxVolumeSize) / volumeStep) * volumeStep,
+    height: Math.round(clamp(config.height, minVolumeSize, maxVolumeSize) / volumeStep) * volumeStep,
+    depth: Math.round(clamp(config.depth, minVolumeSize, maxVolumeSize) / volumeStep) * volumeStep,
+    particleCount: clampParticleCount(config.particleCount),
     depositRadius,
     sigma: Math.max(0.00075, depositRadius * 0.34),
     depositTapRadius: tapRadius,

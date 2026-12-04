@@ -395,7 +395,7 @@ describe("3D WebGPU compute reference", () => {
   });
 
   it("adds a render-only particle support mask from a high-resolution occupancy grid", () => {
-    const source = readFileSync(new URL("../realtimeGpuSim3d.ts", import.meta.url), "utf8");
+    const source = readFileSync(new URL("../realtimeGpuSim3d.ts", import.meta.url), "utf8").replaceAll("\r\n", "\n");
     const appSource = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
     const particleShader = source.slice(source.indexOf("const liveParticleVsCommon"), source.indexOf("const liveDensitySplatShader"));
     const supportShader = source.slice(source.indexOf("const liveParticleSupportComputeShader"), source.indexOf("const liveSplatFragmentShader"));
@@ -540,7 +540,7 @@ describe("3D WebGPU compute reference", () => {
 
     // The ceiling sanitizes untrusted input (URL params, imported presets); it is not a
     // device-limit workaround — chunking still splits storage buffers below it.
-    expect(limits).toContain("export const maxLiveParticles = 8388608;");
+    expect(limits).toContain("export const maxLiveParticles = 33554432;");
     expect(limits).not.toContain("Number.MAX_SAFE_INTEGER");
     expect(source).toContain("type ParticleBufferChunk");
     expect(source).toContain("private particleChunks: ParticleBufferChunk[] = []");
@@ -599,7 +599,7 @@ describe("3D WebGPU compute reference", () => {
   });
 
   it("renders a screen-space multi-scale density layer before bloom", () => {
-    const source = readFileSync(new URL("../realtimeGpuSim3d.ts", import.meta.url), "utf8");
+    const source = readFileSync(new URL("../realtimeGpuSim3d.ts", import.meta.url), "utf8").replaceAll("\r\n", "\n");
     const appSource = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
 
     expect(source).toContain("private densitySmallTexture?: GPUTexture;");

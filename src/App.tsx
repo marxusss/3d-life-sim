@@ -19,12 +19,15 @@ import { analyzeParticleOscillation, type ParticleOscillationReport } from "./pa
 import { createAutomationRecorder, type AutomationRecording } from "./automationRecorder";
 import { createPerformanceAudioRecorder, audioExtensionFor, type PerformanceAudioRecording } from "./performanceAudioRecorder";
 import { getLivePreset, liveParticleStep, livePresets, maxLiveParticles, minLiveParticles } from "./livePresets";
+import { clampParticleCount } from "./particleLimits";
 import {
   clampRayResolution,
   maxRayResolution,
   minRayResolution,
+  referenceRayResolution,
   rayResolutionStep
 } from "./renderTarget";
+import { maxVolumeSize, minVolumeSize, volumeStep } from "./volumeLimits";
 import { probeWebGpu, WebGpuDiagnostics } from "./webgpu";
 import {
   SwimmerTracker,
@@ -434,9 +437,6 @@ const maxCameraPitch = 1.32;
 const minCameraPan = -4;
 const maxCameraPan = 4;
 const cameraPanFocal = 1.85 * 0.92;
-const minVolumeSize = 32;
-const maxVolumeSize = 96;
-const volumeStep = 8;
 const minTrailRadius = 0.0015;
 const maxTrailRadiusCap = 0.28;
 const filePresetModules = import.meta.glob<string>("../Presets/*", {
@@ -839,7 +839,7 @@ const defaultControls: RenderControls = {
   dofDebug: false,
   sceneBrightness: 1,
   raySteps: 64,
-  rayResolution: maxRayResolution,
+  rayResolution: referenceRayResolution,
   fogTemporal: true,
   fogRenderScale: 0.5,
   fogStepScale: 0.4,
@@ -3271,6 +3271,7 @@ export function App() {
             label="Particles"
             value={liveConfig.particleCount}
             min={minLiveParticles}
+            max={maxLiveParticles}
             step={liveParticleStep}
             testId="particle-input"
             onChange={updateParticleBudget}
@@ -5518,11 +5519,6 @@ function clamp(value: number, min: number, max: number): number {
 
 function clampCameraDistance(value: number): number {
   return clamp(Number.isFinite(value) ? value : cameraDefaults.distance, minCameraDistance, maxCameraDistance);
-}
-
-function clampParticleCount(value: number): number {
-  const clamped = clamp(Number.isFinite(value) ? value : minLiveParticles, minLiveParticles, maxLiveParticles);
-  return clamp(Math.round(clamped / liveParticleStep) * liveParticleStep, minLiveParticles, maxLiveParticles);
 }
 
 function clampVolumeSize(value: number): number {
