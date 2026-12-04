@@ -341,6 +341,19 @@ try {
   console.log("COHORT_BARRIER " + JSON.stringify(report.cohortBarrier));
   await save();
   if (!blocked || !admitted || !barrierMotion || blocked.activeAfter !== 0 || admitted.activeAfter <= 0 || admitted.paintedCohortCount !== admitted.activeAfter || [blocked, admitted, barrierMotion].some(x => x.insideSolidsBefore || x.insideSolidsAfterBrush || x.insideSolidsAfter)) throw new Error("Cohort barrier regression");
+  const portals = [
+    { id: "entry", kind: "portal", enabled: true, center: [-0.55, 0, 0], halfExtents: [0.15, 0.15, 0.02], portalTargetId: "exit", portalCohort: 0, radius: 0.15, strength: 0 },
+    { id: "exit", kind: "portal", enabled: true, center: [0.55, 0, 0], halfExtents: [0.15, 0.15, 0.02], portalTargetId: "entry", radius: 0.15, strength: 0 }
+  ];
+  const portalProbe = await probeMaterial(portals, { steps: 1, settleSteps: 1, config: { dt: 1, drag: 0, globalForceMult: 0, strafePower: 0, energy: 0, initialConditions: 0, domainShape: 0 }, seedParticles: [
+    { position: [-0.55, 0, 0.021], velocity: [0, 0, -0.04], cohort: 0 },
+    { position: [-0.55, 0, 0.021], velocity: [0, 0, -0.04], cohort: 1 },
+    { position: [-0.55, 0, -0.021], velocity: [0, 0, 0.04], cohort: 2 }
+  ] });
+  report.portals = portalProbe;
+  console.log("WORLD_PORTALS " + JSON.stringify(portalProbe));
+  await save();
+  if (!portalProbe || portalProbe.activeAfter !== 3 || !portalProbe.activePositions?.some(p => p[3] === 0 && p[0] > 0.4 && p[6] > 0) || !portalProbe.activePositions?.some(p => p[3] === 1 && p[0] < -0.4) || !portalProbe.activePositions?.some(p => p[3] === 2 && p[0] < -0.4)) throw new Error("Directional portal regression");
   report.pageErrors = errors;
   if (errors.length) report.failures.push("Page errors occurred");
   if (report.failures.length) throw new Error(report.failures.join("; "));

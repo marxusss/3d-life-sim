@@ -75,3 +75,7 @@ Sphere/box regions support permeable markers (no physical effect), nutrient inje
 ### Cohort-selective barriers
 
 Sphere or oriented box barriers block a single zero-based cohort (0–127) and allow every other cohort through. The existing solid solver checks the cohort during GPU initialization, reset, morph, swept movement, endpoint projection and paint/reseed placement. The existing uniform padding word stores the cohort index; no per-particle storage increase. These are cohort filters, not independent genotype filters; shared field transport is unaffected. GPU verification is pending.
+
+### Paired directional portals
+
+Oriented box endpoints link by persistent ID; disabled, missing and self targets cannot transport. Each entrance can allow all cohorts or one cohort. A front-face segment crossing maps aperture coordinates and velocity through the linked endpoint, exits facing outward, and permits at most one traversal per step. Destinations outside the domain, inside blocking solids or overlapping other endpoints are rejected. The geometric exit offset and front-face direction prevent a same-step loop; a multi-step timed cooldown is not yet implemented. The shared field does not teleport. Added packing and seeded GPU regression tests; hardware verification pending.

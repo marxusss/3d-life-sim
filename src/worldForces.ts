@@ -6,7 +6,7 @@ export const WORLD_SOLID_COUNT_WORD = 67;
 export const WORLD_MATERIAL_START_WORD = WORLD_FORCE_START_WORD + MAX_WORLD_FORCES * WORLD_FORCE_WORDS;
 export const WORLD_FORCE_UNIFORM_BYTES = (WORLD_MATERIAL_START_WORD + 4) * 4;
 
-export const worldForceKinds = ["attract", "repel", "vortex", "solid-sphere", "solid-box", "permeable", "nutrient", "absorber", "viscosity", "sticky", "cohort-barrier"] as const;
+export const worldForceKinds = ["attract", "repel", "vortex", "solid-sphere", "solid-box", "permeable", "nutrient", "absorber", "viscosity", "sticky", "cohort-barrier", "portal"] as const;
 export type WorldForceKind = typeof worldForceKinds[number];
 export type WorldForce = {
   id: string;
@@ -19,6 +19,8 @@ export type WorldForce = {
   rotation?: [number, number, number];
   shape?: "sphere" | "box";
   blockedCohort?: number;
+  portalTargetId?: string;
+  portalCohort?: number;
 };
 
 function bounded(value: unknown, min: number, max: number, fallback: number): number {
@@ -45,6 +47,8 @@ export function sanitizeWorldForces(input: unknown): WorldForce[] {
       enabled: value.enabled !== false,
       shape: value.shape === "box" ? "box" : "sphere",
       blockedCohort: Math.floor(bounded(value.blockedCohort, 0, 127, 0)),
+      portalTargetId: typeof value.portalTargetId === "string" && value.portalTargetId !== value.id ? value.portalTargetId : undefined,
+      portalCohort: Math.floor(bounded(value.portalCohort, -1, 127, -1)),
       halfExtents: [bounded(extents[0], 0.02, 2, 0.28), bounded(extents[1], 0.02, 2, 0.28), bounded(extents[2], 0.02, 2, 0.28)],
       rotation: [bounded(rotation[0], -Math.PI, Math.PI, 0), bounded(rotation[1], -Math.PI, Math.PI, 0), bounded(rotation[2], -Math.PI, Math.PI, 0)]
     });
@@ -57,17 +61,25 @@ export function writeWorldForceUniforms(f32: Float32Array, u32: Uint32Array, for
   let solidCount = 0;
   let fieldCount = 0;
   let motionCount = 0;
-  for (const force of forces ?? []) {
-    if (!force.enabled || force.kind === "permeable" || (force.strength <= 0 && !isSolidWorldObject(force)) || count >= MAX_WORLD_FORCES) continue;
+  let portalCount = 0;
+  const packed = (forces ?? []).filter(force => force.enabled && force.kind !== "permeable" && (force.strength > 0 || isSolidWorldObject(force) || force.kind === "portal")).slice(0, MAX_WORLD_FORCES);
+  for (const force of packed) {
     const base = WORLD_FORCE_START_WORD + count * WORLD_FORCE_WORDS;
     f32.set(force.center, base);
     f32[base + 3] = force.radius;
     f32[base + 4] = force.strength;
     u32[base + 5] = worldForceKinds.indexOf(force.kind) + 1;
     u32[base + 6] = isBoxWorldObject(force) ? 1 : 0;
-    u32[base + 7] = Math.floor(bounded(force.blockedCohort, 0, 127, 0));
+    u32[base + 7] = force.kind === "portal" ? Math.floor(bounded(force.portalCohort, -1, 127, -1)) + 1 : Math.floor(bounded(force.blockedCohort, 0, 127, 0));
     f32.set(worldObjectQuaternion(force), base + 8);
     f32.set(force.halfExtents ?? [force.radius, force.radius, force.radius], base + 12);
+    if (force.kind === "portal") {
+      const target = packed.findIndex(other => other.kind === "portal" && other.id !== force.id && other.id === force.portalTargetId);
+      f32[base + 15] = target + 1;
+      if (target >= 0) portalCount++;
+    } else {
+      f32[base + 15] = 0;
+    }
     count++;
     if (isSolidWorldObject(force)) solidCount++;
     if (force.kind === "nutrient" || force.kind === "absorber") fieldCount++;
@@ -77,6 +89,7 @@ export function writeWorldForceUniforms(f32: Float32Array, u32: Uint32Array, for
   u32[WORLD_SOLID_COUNT_WORD] = solidCount;
   u32[WORLD_MATERIAL_START_WORD] = fieldCount;
   u32[WORLD_MATERIAL_START_WORD + 1] = motionCount;
+  u32[WORLD_MATERIAL_START_WORD + 2] = portalCount;
 }
 
 export function isSolidWorldObject(object: WorldForce): boolean {
@@ -88,7 +101,7 @@ export function blocksWorldCohort(object: WorldForce, cohort: number): boolean {
 }
 
 export function isBoxWorldObject(object: WorldForce): boolean {
-  return object.kind === "solid-box" || (worldForceKinds.indexOf(object.kind) >= 5 && object.shape === "box");
+  return object.kind === "solid-box" || object.kind === "portal" || (worldForceKinds.indexOf(object.kind) >= 5 && object.shape === "box");
 }
 
 export function worldObjectQuaternion(object: WorldForce): [number, number, number, number] {

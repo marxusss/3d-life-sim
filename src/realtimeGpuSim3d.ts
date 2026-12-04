@@ -6326,6 +6326,7 @@ struct SimConfig {
   world_forces: array<WorldForce, ${MAX_WORLD_FORCES}>,
   world_field_count: u32,
   world_motion_count: u32,
+  world_portal_count: u32,
 };
 
 struct FourierCenter {
@@ -6917,6 +6918,47 @@ fn collide_world_objects(start: vec3f, finish: vec3f, input_velocity: vec3f, coh
     v = object_bounce(v, n, object.strength);
   }
   return ObjectCollision(p, v, true);
+}
+
+fn traverse_world_portal(start: vec3f, finish: vec3f, velocity: vec3f, cohort: f32, config: SimConfig) -> ObjectCollision {
+  var earliest = 2.0;
+  var result = ObjectCollision(finish, velocity, false);
+  for (var i = 0u; i < config.world_force_count; i += 1u) {
+    let source = config.world_forces[i];
+    if (source.mode != 12u || source.half_extents.w < 1.0) { continue; }
+    if (source.blocked_cohort != 0u && source.blocked_cohort != u32(floor(cohort)) + 1u) { continue; }
+    let target_index = u32(source.half_extents.w) - 1u;
+    if (target_index >= config.world_force_count || target_index == i) { continue; }
+    let target = config.world_forces[target_index];
+    if (target.mode != 12u) { continue; }
+    let a = object_local(start, source);
+    let b = object_local(finish, source);
+    let face = source.half_extents.z;
+    if (a.z <= face || b.z > face || a.z <= b.z) { continue; }
+    let t = (a.z - face) / (a.z - b.z);
+    if (t >= earliest) { continue; }
+    let hit = mix(a, b, t);
+    if (any(abs(hit.xy) > source.half_extents.xy)) { continue; }
+    let uv = hit.xy / source.half_extents.xy;
+    let exit_local = vec3f(-uv.x * target.half_extents.x, uv.y * target.half_extents.y, target.half_extents.z + 0.0001);
+    let exit_position = target.center_radius.xyz + object_rotate(exit_local, target.rotation);
+    if (domain_sdf(exit_position, config.domain_shape) > 0.0 || !point_is_free(exit_position, cohort, config)) { continue; }
+    var overlaps = false;
+    for (var j = 0u; j < config.world_force_count; j += 1u) {
+      let other = config.world_forces[j];
+      if (other.mode == 12u && j != target_index && object_sdf(object_local(exit_position, other), other) <= 0.0) {
+        overlaps = true;
+        break;
+      }
+    }
+    if (overlaps) { continue; }
+    let q = source.rotation;
+    let local_velocity = object_rotate(velocity, vec4f(-q.xyz, q.w));
+    let exit_velocity = object_rotate(vec3f(-local_velocity.x, local_velocity.y, abs(local_velocity.z)), target.rotation);
+    earliest = t;
+    result = ObjectCollision(exit_position, exit_velocity, true);
+  }
+  return result;
 }
 
 fn resolve_world_spawn(particle: Particle, config: SimConfig) -> Particle {
@@ -7684,6 +7726,13 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
     let collision = collide_world_objects(particle.pos_cohort.xyz, position, velocity, cohort, config);
     position = collision.position;
     velocity = collision.velocity;
+  }
+  if (config.world_portal_count > 0u) {
+    let portal = traverse_world_portal(particle.pos_cohort.xyz, position, velocity, cohort, config);
+    if (portal.valid) {
+      position = portal.position;
+      velocity = portal.velocity;
+    }
   }
   if (config.domain_shape == 0u) {
   if (config.boundary_mode == 0u) {

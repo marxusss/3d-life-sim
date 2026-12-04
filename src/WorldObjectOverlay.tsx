@@ -16,7 +16,7 @@ type Props = {
   update: (forces: WorldForce[]) => void;
 };
 type Drag = { id: string; initial: WorldForce; mode: Mode; axis: Axis | null; start: [number, number]; camera: CameraMath3d; width: number; height: number; pointerId?: number };
-const colors: Record<WorldForce["kind"], string> = { attract: "#63d8b4", repel: "#f29a88", vortex: "#91b7ff", "solid-sphere": "#e8cf93", "solid-box": "#e8cf93", permeable: "#9b9da5", nutrient: "#92dc75", absorber: "#bd83d9", viscosity: "#66c8d1", sticky: "#e2a463", "cohort-barrier": "#e4a7e8" };
+const colors: Record<WorldForce["kind"], string> = { attract: "#63d8b4", repel: "#f29a88", vortex: "#91b7ff", "solid-sphere": "#e8cf93", "solid-box": "#e8cf93", permeable: "#9b9da5", nutrient: "#92dc75", absorber: "#bd83d9", viscosity: "#66c8d1", sticky: "#e2a463", "cohort-barrier": "#e4a7e8", portal: "#b4a6ff" };
 const axisColors = ["#f27d81", "#86d39c", "#82aef8"];
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
 

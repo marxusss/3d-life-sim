@@ -231,6 +231,8 @@ declare global {
       settleSteps?: number;
       worldForces?: WorldForce[];
       measureField?: boolean;
+      seedParticles?: { position: [number, number, number]; velocity: [number, number, number]; cohort: number }[];
+      config?: Partial<LiveGpu3dConfig>;
     }) => Promise<{
       tool: PointerForceTool;
       center: [number, number, number];
@@ -251,6 +253,7 @@ declare global {
       insideSolidsAfter: number;
       meanActiveSpeed: number;
       fieldDensitySum: number | null;
+      activePositions?: number[][];
     } | null>;
   }
 }
@@ -2621,6 +2624,7 @@ export function App() {
       const steps = clampInteger(options.steps ?? 24, 1, 240);
       const probeConfig = sanitizeLiveConfig({
         ...currentConfig,
+        ...options.config,
         particleCount: clampInteger(options.particleCount ?? Math.min(currentConfig.particleCount, 8192), minLiveParticles, 65536),
         simulationSpeed: 1,
         hazardRate: 0,
@@ -2644,6 +2648,17 @@ export function App() {
       try {
         await sim.reset();
         await sim.render(canvas, controlsRef.current, overlayRef.current, false, probeConfig, profileGpu);
+        if (options.seedParticles) {
+          const state = await sim.captureWorld();
+          state.particles.fill(0);
+          for (let k = 3; k < state.particles.length; k += PARTICLE_STRIDE) state.particles[k] = -1;
+          for (let i = 0; i < Math.min(options.seedParticles.length, state.ids.length); i++) {
+            const item = options.seedParticles[i];
+            state.particles.set([...item.position, item.cohort, ...item.velocity, 0], i * PARTICLE_STRIDE);
+          }
+          state.previousParticles.set(state.particles);
+          await sim.restoreWorld(canvas, state);
+        }
         const beforeParticles = await sim.captureParticles(TRACKING_PARTICLE_READBACK_LIMIT);
         if (!beforeParticles) throw new Error("Pointer probe could not capture the baseline particles");
         const sampleCount = Math.floor(beforeParticles.length / PARTICLE_STRIDE);
@@ -2716,7 +2731,8 @@ export function App() {
           insideSolidsAfterBrush: insideSolids(brushResult),
           insideSolidsAfter: insideSolids(afterParticles),
           meanActiveSpeed: speedSum / Math.max(1, activeCount(afterParticles)),
-          fieldDensitySum
+          fieldDensitySum,
+          activePositions: options.seedParticles ? allIndices.filter(index => afterParticles[index * PARTICLE_STRIDE + 3] >= 0).map(index => Array.from(afterParticles.slice(index * PARTICLE_STRIDE, index * PARTICLE_STRIDE + 7))) : undefined
         };
       } finally {
         try {

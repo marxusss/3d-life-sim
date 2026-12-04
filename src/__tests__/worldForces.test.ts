@@ -98,3 +98,20 @@ describe("cohort barriers", () => {
     expect([low.blockedCohort, high.blockedCohort, invalid.blockedCohort]).toEqual([0, 127, 0]);
   });
 });
+
+describe("portals", () => {
+  it("resolves links against packed enabled objects and supports a zero-strength endpoint", () => {
+    const objects = sanitizeWorldForces([{ id: "a", kind: "portal", portalTargetId: "b", portalCohort: 7, strength: 0 }, { id: "skip", kind: "attract", enabled: false }, { id: "b", kind: "portal", portalTargetId: "a" }]);
+    const buffer = new ArrayBuffer(WORLD_FORCE_UNIFORM_BYTES);
+    const f = new Float32Array(buffer), u = new Uint32Array(buffer);
+    writeWorldForceUniforms(f, u, objects);
+    expect(u[WORLD_MATERIAL_START_WORD + 2]).toBe(2);
+    expect(u[WORLD_FORCE_START_WORD + 5]).toBe(12);
+    expect(u[WORLD_FORCE_START_WORD + 7]).toBe(8);
+    expect(f[WORLD_FORCE_START_WORD + 15]).toBe(2);
+    expect(f[WORLD_FORCE_START_WORD + WORLD_FORCE_WORDS + 15]).toBe(1);
+    writeWorldForceUniforms(f, u, [objects[0], { ...objects[2], enabled: false }]);
+    expect(u[WORLD_MATERIAL_START_WORD + 2]).toBe(0);
+    expect(f[WORLD_FORCE_START_WORD + 15]).toBe(0);
+  });
+});
