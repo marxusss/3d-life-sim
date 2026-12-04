@@ -47,7 +47,7 @@ export function ResourceMetabolismPanel({ settings, update, inspect }: Props) {
           </div>
           <div style={{ display: "flex", justifyContent: "space-between" }}><span>0.5×</span><span>1.0×</span><span>1.5×</span></div>
         </div>
-        {history.length > 1 && <><p>Mean activity across {history.length} manual samples</p><svg viewBox="0 0 240 56" role="img" aria-label="Mean metabolic activity history" style={{ width: "100%", height: 56 }}><path d="M0 28 H240" stroke="currentColor" opacity="0.25" /><polyline points={history.map((sample, i) => `${240*i/(history.length-1)},${56*(1.5-(sample.energized ? sample.meanActivity : 0.5))}`).join(" ")} fill="none" stroke="currentColor" strokeWidth="1.5" /></svg><button type="button" onClick={() => setHistory(stats ? [stats] : [])}>Clear measurement history</button></>}
+        {history.length > 1 && <><p>Mean activity across {history.length} manual samples</p><svg viewBox="0 0 240 56" role="img" aria-label="Mean metabolic activity history" style={{ width: "100%", height: 56 }}><path d="M0 28 H240" stroke="currentColor" opacity="0.25" /><path d={history.map((sample, i) => sample.energized ? `${i > 0 && history[i-1].energized ? "L" : "M"}${240*i/(history.length-1)} ${56*(1.5-sample.meanActivity)}` : "").join(" ")} fill="none" stroke="currentColor" strokeWidth="1.5" /></svg><button type="button" onClick={() => setHistory(stats ? [stats] : [])}>Clear measurement history</button></>}
       </div>}
       {error && <p role="alert">{error}</p>}
     </>}

@@ -493,6 +493,8 @@ try {
   });
   const summarizeSelection = probe => {
     const lifetimes = probe?.metabolismStats?.lifetimes ?? [];
+    const bins = probe?.metabolismStats?.activityHistogram;
+    if (!bins || bins.length !== 10 || bins.reduce((sum, count) => sum + count, 0) !== lifetimes.length || bins[0] + bins[9] !== lifetimes.length) throw new Error("Selection histogram count mismatch");
     return { population: lifetimes.length, low: lifetimes.filter(l => l.metabolicActivity === 0.5).length, high: lifetimes.filter(l => l.metabolicActivity === 1.5).length, maxGeneration: probe?.metabolismStats?.maxGeneration, meanActivity: probe?.metabolismStats?.meanActivity, energy: probe?.metabolismStats?.energyUnits };
   };
   const trials = [];
