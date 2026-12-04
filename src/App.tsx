@@ -45,7 +45,7 @@ import { createCameraRecorder, type CameraPose } from "./cameraRecorder";
 import { audioMicFromLaunch, chooseBootSettingsId, demoLaunchFromSearch, embedFromLaunch, parallelPipelinesFromLaunch, shouldStartPlaying } from "./launchOptions";
 import { isCoarsePointerClient, mobileParticleCount } from "./mobileLaunch";
 import { curatedPresetIds, defaultCuratedPresetId } from "./curatedPresets";
-import { readPresetJsonFile, sanitizePresetName } from "./presetFiles";
+import { maxPresetNameLength, readPresetJsonFile, sanitizePresetName } from "./presetFiles";
 import {
   createBrowserAudio,
   type BrowserAudioController,
@@ -438,6 +438,12 @@ const minCameraPan = -4;
 const maxCameraPan = 4;
 const cameraPanFocal = 1.85 * 0.92;
 const minTrailRadius = 0.0015;
+const boundaryShapes: [string, string][] = [["0", "Cube"], ["1", "Sphere"], ["2", "Cylinder"], ["3", "Pyramid"]];
+// Keep saved modulation steps in their original order. Value 2 has always been a swirling cloud.
+const spawnLayouts: [string, string][] = [
+  ["0", "Grid"], ["2", "Swirling cloud"], ["4", "Helix"], ["5", "Disc"],
+  ["6", "Dual"], ["7", "Shell"], ["8", "Vortex"], ["9", "Ring"], ["1", "Random"], ["3", "Streams"]
+];
 const maxTrailRadiusCap = 0.28;
 const filePresetModules = import.meta.glob<string>("../Presets/*", {
   eager: true,
@@ -792,6 +798,7 @@ const emergentSliderRanges = {
   leniaCenter: { min: 0, max: 1, step: 0.01 },
   leniaWidth: { min: 0.001, max: 0.2, step: 0.001 },
   speciesForce: { min: 0, max: 1, step: 0.01 },
+  cyclicPursuit: { min: 0, max: 1, step: 0.01 },
   predator: { min: 0, max: 1, step: 0.01 },
   alarm: { min: 0, max: 1, step: 0.01 },
   grayScott: { min: 0, max: 1, step: 0.01 },
@@ -1119,7 +1126,17 @@ export function App() {
   const audioLevelsRef = useRef({ low: 0, mid: 0, high: 0 });
   const [frame, setFrame] = useState(0);
   const [fps, setFps] = useState(0);
-  const [savedSettings] = useState<SavedSettingsPreset[]>(loadSavedSettings);
+  const [savedSettings] = useState<SavedSettingsPreset[]>(loadFileBackedSettings);
+  const [customPresets, setCustomPresets] = useState(loadCustomPresets);
+  const [newPresetName, setNewPresetName] = useState("");
+  const [presetMessage, setPresetMessage] = useState("");
+  useEffect(() => {
+    const sync = (event: StorageEvent) => {
+      if (event.key === null || event.key.startsWith(customPresetPrefix)) setCustomPresets(loadCustomPresets());
+    };
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, []);
   const [selectedSettingsId, setSelectedSettingsId] = useState(pendingHmrRecovery?.selectedSettingsId ?? "");
   const [selectedBuiltInPresetId, setSelectedBuiltInPresetId] = useState<string>(pendingHmrRecovery?.selectedBuiltInPresetId ?? defaultCuratedPresetId);
   const curatedSettings = useMemo(() => curatedPresetIds
@@ -2744,14 +2761,14 @@ export function App() {
     }, true);
   }, [updateLiveConfig]);
 
-  const applySettingsPreset = useCallback((settings: SavedSettingsPreset) => {
+  const applySettingsPreset = useCallback((settings: SavedSettingsPreset, tuneForMobile = mobileClient) => {
     const sanitizedConfig = sanitizeLiveConfig(settings.liveConfig);
-    const nextConfig = mobileClient
+    const nextConfig = tuneForMobile
       ? { ...sanitizedConfig, particleCount: mobileParticleCount(sanitizedConfig.particleCount) }
       : sanitizedConfig;
     const sanitizedControls = normalizeRenderControlsForDisplayMode("live", sanitizeRenderControls(settings.controls));
     // Mobile render tuning: no glow, lighter support mask.
-    const nextControls = mobileClient
+    const nextControls = tuneForMobile
       ? { ...sanitizedControls, particleGlowCore: 0, particleSupportMask: 0.2 }
       : sanitizedControls;
     const uiSource = isRecord(settings.ui) ? settings.ui : settings;
@@ -2820,10 +2837,30 @@ export function App() {
     return () => { delete window.__lifesimApplyPreset; };
   }, [applySettingsPreset]);
 
-  const chooseCuratedPreset = useCallback((id: string) => {
-    const preset = curatedSettings.find((settings) => settings.id === id);
-    if (preset) applySettingsPreset(preset);
-  }, [applySettingsPreset, curatedSettings]);
+  const choosePreset = (id: string) => {
+    const preset = customPresets.find((item) => item.id === id) ?? curatedSettings.find((item) => item.id === id);
+    if (preset) applySettingsPreset(preset, mobileClient && Boolean(preset.fileBacked));
+    setPresetMessage("");
+  };
+
+  const addPreset = () => {
+    if (!newPresetName.trim()) return;
+    const name = sanitizePresetName(newPresetName, "Preset");
+    if ([...curatedSettings, ...customPresets].some((item) => item.name.toLowerCase() === name.toLowerCase())) {
+      setPresetMessage("A preset already has that name.");
+      return;
+    }
+    const preset = buildSavedSettingsPreset(name, selectedPresetId, displayMode, controls, liveConfig, currentSavedUi, currentSavedAudio);
+    try {
+      window.localStorage.setItem(customPresetPrefix + preset.id, JSON.stringify(preset));
+      setCustomPresets(loadCustomPresets());
+      setSelectedSettingsId(preset.id);
+      setNewPresetName("");
+      setPresetMessage(`Saved ${name} in this browser.`);
+    } catch {
+      setPresetMessage("Browser storage is unavailable. Use Save JSON to keep this preset.");
+    }
+  };
 
   // On first load, apply the boot saved-settings preset (full apply, so MIDI/audio mappings load
   // too): `?settings=<name|id>` selects explicitly (legacy names such as AR11 still work),
@@ -2834,7 +2871,7 @@ export function App() {
     if (appliedDefaultPresetRef.current) return;
     if (pendingHmrRecovery) {
       appliedDefaultPresetRef.current = true;
-      applySettingsPreset(pendingHmrRecovery.settings);
+      applySettingsPreset(pendingHmrRecovery.settings, false);
       setInstantDemo(pendingHmrRecovery.instantDemo);
       instantDemoRef.current = pendingHmrRecovery.instantDemo;
       setViewLocked(pendingHmrRecovery.viewLocked);
@@ -2875,7 +2912,7 @@ export function App() {
   }, [pendingHmrRecovery, savedSettings, applySettingsPreset]);
 
   const saveCurrentSettings = useCallback(async () => {
-    const existing = savedSettings.find((item) => item.id === selectedSettingsId);
+    const existing = customPresets.find((item) => item.id === selectedSettingsId) ?? savedSettings.find((item) => item.id === selectedSettingsId);
     const presetName = existing?.name ?? defaultSettingsName(selectedPresetId);
     try {
       const saved = await saveSettingsPresetWithFilePicker(presetName, (name) => (
@@ -2886,7 +2923,7 @@ export function App() {
     } catch (error) {
       window.alert(error instanceof Error ? error.message : String(error));
     }
-  }, [controls, currentSavedAudio, currentSavedUi, displayMode, liveConfig, savedSettings, selectedPresetId, selectedSettingsId]);
+  }, [controls, currentSavedAudio, currentSavedUi, customPresets, displayMode, liveConfig, savedSettings, selectedPresetId, selectedSettingsId]);
 
   const importSettingsFile = useCallback(async (file: File) => {
     const imported = settingsPresetFromJson(await readPresetJsonFile(file), settingsNameFromFileName(file.name));
@@ -3248,14 +3285,26 @@ export function App() {
         {loadError ? <div className="load-error">{loadError}</div> : null}
       </section>
 
-      <aside id="control-panel" className="control-panel" data-testid="control-panel" aria-label="3D Life cockpit controls">
-        <PresetSelect value={selectedBuiltInPresetId} settings={curatedSettings} onChange={chooseCuratedPreset} />
+      <aside id="control-panel" className="control-panel" data-testid="control-panel" aria-label="3D Life cockpit controls" inert={!panelOpen}>
+        <PresetSelect value={customPresets.some((item) => item.id === selectedSettingsId) ? selectedSettingsId : selectedBuiltInPresetId}
+          settings={curatedSettings} customPresets={customPresets} onChange={choosePreset} />
         <ControlGroup title="Settings">
           <div className="settings-actions">
-            <button className="settings-primary-action" data-testid="play-toggle" onClick={() => setPlaying((value) => !value)}>{playing ? "Pause" : "Play"}</button>
+            <button data-testid="play-toggle" onClick={() => setPlaying((value) => !value)}>{playing ? "Pause" : "Play"}</button>
+            <button data-testid="restart-simulation" title="Start again with the current settings and seed" onClick={() => {
+              timelineRef.current = { ...timelineRef.current, currentFrame: 0 };
+              timelineDispatch({ type: "scrub", frame: 0 });
+              requestLiveReset();
+            }}>Restart</button>
             <button data-testid="save-settings" onClick={saveCurrentSettings}>Save JSON</button>
             <button data-testid="import-settings" onClick={openSettingsJson}>Load JSON</button>
           </div>
+          <form className="preset-create" onSubmit={(event) => { event.preventDefault(); addPreset(); }}>
+            <input aria-label="Preset name" placeholder="Preset name" value={newPresetName} maxLength={maxPresetNameLength}
+              onChange={(event) => { setNewPresetName(event.target.value); setPresetMessage(""); }} />
+            <button type="submit" disabled={!newPresetName.trim()}>Add preset</button>
+          </form>
+          {presetMessage && <div className="preset-message" role="status">{presetMessage}</div>}
           <input
             ref={jsonInputRef}
             className="hidden-file-input"
@@ -3413,6 +3462,7 @@ export function App() {
           <Slider label="Lenia Mu" value={liveConfig.leniaCenter} {...emergentSliderRanges.leniaCenter} testId="lenia-center-slider" onChange={(leniaCenter) => updateLiveConfig({ leniaCenter })} />
           <Slider label="Lenia Sigma" value={liveConfig.leniaWidth} {...emergentSliderRanges.leniaWidth} testId="lenia-width-slider" onChange={(leniaWidth) => updateLiveConfig({ leniaWidth })} />
           <Slider label="Species" value={liveConfig.speciesForce} {...emergentSliderRanges.speciesForce} testId="species-force-slider" onChange={(speciesForce) => updateLiveConfig({ speciesForce })} />
+          <Slider label="Cyclic Chase" value={liveConfig.cyclicPursuit} {...emergentSliderRanges.cyclicPursuit} testId="cyclic-pursuit-slider" onChange={(cyclicPursuit) => updateLiveConfig({ cyclicPursuit })} />
           <Slider label="Predator" value={liveConfig.predator} {...emergentSliderRanges.predator} testId="predator-slider" onChange={(predator) => updateLiveConfig({ predator })} />
           <Slider label="Alarm" value={liveConfig.alarm} {...emergentSliderRanges.alarm} testId="alarm-slider" onChange={(alarm) => updateLiveConfig({ alarm })} />
           <Slider label="Gray-Scott" value={liveConfig.grayScott} {...emergentSliderRanges.grayScott} testId="gray-scott-slider" onChange={(grayScott) => updateLiveConfig({ grayScott })} />
@@ -3424,55 +3474,29 @@ export function App() {
 
         <ControlGroup title="State">
           <ModeSelect
-            label="Shape"
+            label="Boundary Shape"
             value={String(liveConfig.domainShape)}
-            options={[
-              ["0", "Cube"],
-              ["1", "Sphere"],
-              ["2", "Cylinder"],
-              ["3", "Pyramid"]
-            ]}
+            options={boundaryShapes}
             onChange={(value) => updateLiveConfig({ domainShape: Number(value) as LiveGpu3dConfig["domainShape"] })}
           />
           <ModeSlider
-            label="Shape"
+            label="Boundary Shape"
             testId="domain-shape-slider"
             value={String(liveConfig.domainShape)}
-            options={[
-              ["0", "Cube"],
-              ["1", "Sphere"],
-              ["2", "Cylinder"],
-              ["3", "Pyramid"]
-            ]}
+            options={boundaryShapes}
             onChange={(value) => updateLiveConfig({ domainShape: Number(value) as LiveGpu3dConfig["domainShape"] })}
           />
           <ModeSelect
-            label="Initial"
+            label="Spawn Layout"
             value={String(liveConfig.initialConditions)}
-            options={[
-              ["0", "Grid"],
-              ["2", "Ring"],
-              ["4", "Helix"],
-              ["5", "Disc"],
-              ["6", "Dual"],
-              ["7", "Shell"],
-              ["8", "Vortex"]
-            ]}
+            options={spawnLayouts}
             onChange={(value) => updateLiveConfig({ initialConditions: Number(value) as LiveGpu3dConfig["initialConditions"] })}
           />
           <ModeSlider
-            label="Initial"
+            label="Spawn Layout"
             testId="initial-conditions-slider"
             value={String(liveConfig.initialConditions)}
-            options={[
-              ["0", "Grid"],
-              ["2", "Ring"],
-              ["4", "Helix"],
-              ["5", "Disc"],
-              ["6", "Dual"],
-              ["7", "Shell"],
-              ["8", "Vortex"]
-            ]}
+            options={spawnLayouts}
             onChange={(value) => updateLiveConfig({ initialConditions: Number(value) as LiveGpu3dConfig["initialConditions"] })}
           />
           <ModeSelect
@@ -3594,13 +3618,14 @@ export function App() {
         />
 
       </aside>
-      {mobileClient && !embedLaunch ? (
+      {!embedLaunch ? (
         <button
           type="button"
           className="panel-toggle"
           data-testid="panel-toggle"
           aria-label={panelOpen ? "Close menu" : "Open menu"}
           aria-expanded={panelOpen}
+          title={panelOpen ? "Collapse controls (M)" : "Expand controls (M)"}
           aria-controls="control-panel"
           onClick={() => setPanelOpen((value) => !value)}
         >
@@ -3900,10 +3925,14 @@ function SliderImpl(props: { label: string; value: number; min: number; max: num
     return () => modulation.register(modulationKey, null);
   }, [effectiveMax, effectiveMin, modulation, modulationKey, props.onChange, props.step, props.value]);
 
+  const hint = controlHint(props.label);
+  const hintId = hint ? `hint-${modulationKey}` : undefined;
+  const help = hint && <span id={hintId} role="tooltip" className="slider-hint">{hint}</span>;
   const label = (
     <span
       data-testid={`${modulationKey}-modulation-toggle`}
-      title={controlHint(props.label)}
+      className="slider-caption"
+      aria-describedby={hintId}
       tabIndex={0}
       onClick={(event) => {
         event.preventDefault();
@@ -3946,6 +3975,7 @@ function SliderImpl(props: { label: string; value: number; min: number; max: num
           {label}
           <input
             data-testid={props.testId}
+            aria-describedby={hintId}
             name={inputName(props.label)}
             type="range"
             value={pos}
@@ -3957,6 +3987,7 @@ function SliderImpl(props: { label: string; value: number; min: number; max: num
           />
           <output>{props.formatValue ? props.formatValue(props.value) : props.value.toFixed(precision)}</output>
         </label>
+        {help}
         {body}
       </div>
     );
@@ -3967,6 +3998,7 @@ function SliderImpl(props: { label: string; value: number; min: number; max: num
         {label}
         <input
           data-testid={props.testId}
+          aria-describedby={hintId}
           name={inputName(props.label)}
           type="range"
           value={props.value}
@@ -3978,6 +4010,7 @@ function SliderImpl(props: { label: string; value: number; min: number; max: num
         />
         <output>{props.formatValue ? props.formatValue(props.value) : props.value.toFixed(precision)}</output>
       </label>
+      {help}
       {body}
     </div>
   );
@@ -4255,6 +4288,7 @@ function Checkbox(props: { label: string; checked: boolean; testId?: string; onC
 function PresetSelect(props: {
   value: string;
   settings: SavedSettingsPreset[];
+  customPresets: SavedSettingsPreset[];
   onChange: (value: string) => void;
 }) {
   return (
@@ -4264,6 +4298,11 @@ function PresetSelect(props: {
         {props.settings.map((preset) => (
           <option key={preset.id} value={preset.id}>{preset.name}</option>
         ))}
+        {props.customPresets.length > 0 && (
+          <optgroup label="My presets">
+            {props.customPresets.map((preset) => <option key={preset.id} value={preset.id}>{preset.name}</option>)}
+          </optgroup>
+        )}
       </select>
       <output />
     </label>
@@ -4731,8 +4770,20 @@ function publishSavedSettingsForAutomation(settings: SavedSettingsPreset): void 
   }
 }
 
-function loadSavedSettings(): SavedSettingsPreset[] {
-  return loadFileBackedSettings();
+const customPresetPrefix = "3d-life-sim.preset.";
+
+function loadCustomPresets(): SavedSettingsPreset[] {
+  const presets: SavedSettingsPreset[] = [];
+  try {
+    for (const key of Object.keys(window.localStorage)) {
+      if (!key.startsWith(customPresetPrefix)) continue;
+      try {
+        const preset = settingsPresetFromJson(window.localStorage.getItem(key) ?? "", "Preset");
+        if (customPresetPrefix + preset.id === key) presets.push(preset);
+      } catch { /* Ignore a damaged entry without hiding other presets. */ }
+    }
+  } catch { /* Storage can be disabled. File presets still work. */ }
+  return presets.sort((a, b) => a.name.localeCompare(b.name));
 }
 
 function loadHmrRecoverySnapshot(): HmrRecoverySnapshot | null {
@@ -5056,7 +5107,7 @@ function sanitizeLiveConfig(value: unknown): LiveGpu3dConfig {
   const width = clampVolumeSize(finiteNumber(source.width, defaultLiveGpu3dConfig.width));
   const height = clampVolumeSize(finiteNumber(source.height, width));
   const depth = clampVolumeSize(finiteNumber(source.depth, width));
-  const initialConditions = clampInteger(source.initialConditions, 0, 8) as LiveGpu3dConfig["initialConditions"];
+  const initialConditions = clampInteger(source.initialConditions, 0, 9) as LiveGpu3dConfig["initialConditions"];
   const boundaryMode = clampInteger(source.boundaryMode, 0, 6) as LiveGpu3dConfig["boundaryMode"];
   const domainShape = clampInteger(source.domainShape, 0, 3) as LiveGpu3dConfig["domainShape"];
   const absoluteOrientation = clampInteger(source.absoluteOrientation, 0, 5) as LiveGpu3dConfig["absoluteOrientation"];
@@ -5075,6 +5126,7 @@ function sanitizeLiveConfig(value: unknown): LiveGpu3dConfig {
     leniaCenter: clamp(finiteNumber(source.leniaCenter, defaultLiveGpu3dConfig.leniaCenter), 0, 1),
     leniaWidth: clamp(finiteNumber(source.leniaWidth, defaultLiveGpu3dConfig.leniaWidth), 0.001, 0.2),
     speciesForce: clamp(finiteNumber(source.speciesForce, defaultLiveGpu3dConfig.speciesForce), 0, 1),
+    cyclicPursuit: clamp(finiteNumber(source.cyclicPursuit, 0), 0, 1),
     predator: clamp(finiteNumber(source.predator, defaultLiveGpu3dConfig.predator), 0, 1),
     alarm: clamp(finiteNumber(source.alarm, defaultLiveGpu3dConfig.alarm), 0, 1),
     grayScott: clamp(finiteNumber(source.grayScott, defaultLiveGpu3dConfig.grayScott), 0, 1),

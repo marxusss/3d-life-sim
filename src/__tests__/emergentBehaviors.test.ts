@@ -17,6 +17,7 @@ describe("emergent behaviors", () => {
       "quorumStrength",
       "leniaStrength",
       "speciesForce",
+      "cyclicPursuit",
       "predator",
       "alarm",
       "grayScott",
@@ -54,6 +55,7 @@ describe("emergent behaviors", () => {
     const eco = liveShaderSources.particleUpdateEcology;
     expect(eco).toContain("config.species_force > 0.0 || config.predator > 0.0 || config.alarm > 0.0");
     expect(eco).toContain("fn sample_ecology");
+    expect(eco).toContain("config.cyclic_pursuit > 0.0");
     expect(eco).toContain("@group(0) @binding(6) var<storage, read> eco_field");
     expect(eco).not.toContain("__ECOLOGY_FORCES__");
   });

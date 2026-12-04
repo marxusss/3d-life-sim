@@ -166,13 +166,13 @@ select {
   pointer-events: none;
 }
 
-/* Floating menu toggle for touch clients (no M key on phones). */
+/* The toggle stays reachable when the drawer is closed. */
 .panel-toggle {
   position: absolute;
   z-index: 4;
   top: calc(10px + env(safe-area-inset-top));
   right: calc(10px + env(safe-area-inset-right));
-  display: none;
+  display: grid;
   place-items: center;
   width: 40px;
   height: 40px;
@@ -186,8 +186,8 @@ select {
   backdrop-filter: blur(10px);
 }
 
-.app-shell.is-mobile .panel-toggle {
-  display: grid;
+.app-shell:not(.panel-collapsed) .control-panel > .control-row:first-child {
+  margin-right: 44px;
 }
 
 .app-shell:fullscreen .panel-toggle,
@@ -259,8 +259,25 @@ button.active {
   font-size: 12px;
 }
 
-.settings-actions .settings-primary-action {
-  grid-column: 1 / -1;
+.preset-create {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.preset-create input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  color: #f8f1e7;
+  background: #0d1517;
+  border: 1px solid #354b50;
+  border-radius: 5px;
+}
+
+.preset-message {
+  margin-top: 6px;
+  font-size: 12px;
 }
 
 .hidden-file-input {
@@ -279,7 +296,30 @@ button.active {
 }
 
 .slider-shell {
+  position: relative;
   margin-bottom: 8px;
+}
+.slider-caption {
+  justify-self: start;
+}
+.slider-hint {
+  display: none;
+  position: absolute;
+  z-index: 5;
+  top: 100%;
+  left: 0;
+  width: min(245px, 100%);
+  padding: 7px 9px;
+  color: #f8f1e7;
+  background: #152326;
+  border: 1px solid #54767a;
+  border-radius: 5px;
+  font-size: 12px;
+  line-height: 1.4;
+  pointer-events: none;
+}
+.slider-shell:has(> .control-row > .slider-caption:is(:hover, :focus-visible)) > .slider-hint {
+  display: block;
 }
 
 .slider-shell .control-row {

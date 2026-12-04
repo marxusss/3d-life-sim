@@ -38,7 +38,7 @@ export type LiveGpu3dConfig = {
   symmetryAxes: number;
   absoluteOrientation: 0 | 1 | 2 | 3 | 4 | 5;
   orientationMix: number;
-  initialConditions: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+  initialConditions: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
   boundaryMode: 0 | 1 | 2 | 3 | 4 | 5 | 6;
   domainShape: 0 | 1 | 2 | 3;
   rule: number[];
@@ -56,6 +56,7 @@ export type LiveGpu3dConfig = {
   leniaCenter: number;     // Lenia growth kernel center (mu)
   leniaWidth: number;      // Lenia growth kernel width (sigma)
   speciesForce: number;    // inter-species (cohort) attract/repel via the ecology field -> particle-life clusters
+  cyclicPursuit: number;   // each of three groups follows the next and flees the previous
   predator: number;        // predator cohorts climb prey-species gradient -> hunting fronts
   alarm: number;           // prey flee the alarm channel -> escape waves
   grayScott: number;       // Gray-Scott reaction-diffusion coupled into the density field -> Turing skins
@@ -425,6 +426,7 @@ export const defaultLiveGpu3dConfig: LiveGpu3dConfig = {
   leniaCenter: 0.15,
   leniaWidth: 0.015,
   speciesForce: 0,
+  cyclicPursuit: 0,
   predator: 0,
   alarm: 0,
   grayScott: 0,
@@ -4833,7 +4835,7 @@ export class RealtimeGpuSim3d {
   }
 
   private ecologyActive(): boolean {
-    return this.config.speciesForce > 0 || this.config.predator > 0 || this.config.alarm > 0;
+    return this.config.speciesForce > 0 || this.config.predator > 0 || this.config.alarm > 0 || this.config.cyclicPursuit > 0;
   }
 
   // Lazily create the ecology field buffers + pipelines on first activation. Async (pipeline compile)
@@ -5194,8 +5196,7 @@ function encodeSimUniforms(
   u32[36] = Math.max(0, Math.floor(particleOffset));
   u32[37] = Math.max(0, Math.floor(activeParticleCount));
   u32[38] = config.domainShape;
-  f32[38] = clampNumber(morphAlpha, 0, 1);
-  // idx 39 = morph_alpha (left as the existing packing does). Pulse fields follow at 40/41.
+  f32[39] = clampNumber(morphAlpha, 0, 1);
   f32[40] = config.pulseDepth;
   f32[41] = config.pulseRate;
   f32[42] = config.restlessness;
@@ -5222,6 +5223,7 @@ function encodeSimUniforms(
   f32[60] = config.energyDrain;
   const strafeMomentum = Number.isFinite(config.strafeMomentum) ? config.strafeMomentum : 0;
   f32[61] = clampNumber(strafeMomentum, 0, 1);
+  f32[62] = config.cyclicPursuit ?? 0;
   return buffer;
 }
 
@@ -5754,6 +5756,14 @@ function initialParticle(id: number, config: LiveGpu3dConfig): { position: [numb
 
   const u = id / Math.max(1, config.particleCount);
 
+  if (config.initialConditions === 9) {
+    const radius = 0.68 + randomRange(config.seed, id, 0, 12, -0.035, 0.035);
+    return {
+      position: [Math.cos(theta) * radius, Math.sin(theta) * radius, randomRange(config.seed, id, 0, 13, -0.035, 0.035)],
+      velocity: [-Math.sin(theta) * 0.018 + vx, Math.cos(theta) * 0.018 + vy, vz]
+    };
+  }
+
   if (config.initialConditions === 4) {
     // Double helix along Z (two strands offset by PI), flowing along the axis.
     const angle = u * 4 * Math.PI * 2 + (id % 2) * Math.PI;
@@ -6058,6 +6068,7 @@ struct SimConfig {
   energy_drain: f32,
   // Strafe momentum blend (slot 61). 0 = classic strafe-to-position; 1 = strafe folded into velocity.
   strafe_momentum: f32,
+  cyclic_pursuit: f32,
 };
 
 struct FourierCenter {
@@ -6430,6 +6441,14 @@ fn reset_particle_raw(id: u32, config: SimConfig) -> Particle {
     return Particle(vec4f(pos, cohort), vec4f(vel, initial_particle_color(cohort, config).x));
   }
   let u_frac = f32(id) / max(1.0, f32(config.particle_count));
+  if (config.initial_conditions == 9u) {
+    let theta = hash(vec2f(f32(config.seed), f32(id))) * PI * 2.0;
+    let radius = 0.645 + hash(vec2f(f32(config.seed), f32(id) + 12.0)) * 0.07;
+    let z = hash(vec2f(f32(config.seed), f32(id) + 13.0)) * 0.07 - 0.035;
+    let pos = vec3f(cos(theta) * radius, sin(theta) * radius, z);
+    let vel = vec3f(-sin(theta), cos(theta), 0.0) * 0.018 + random_velocity;
+    return Particle(vec4f(pos, cohort), vec4f(vel, initial_particle_color(cohort, config).x));
+  }
   if (config.initial_conditions == 4u) {
     let angle = u_frac * 4.0 * PI * 2.0 + f32(id % 2u) * PI;
     let pos = vec3f(
@@ -7225,7 +7244,7 @@ fn species_affinity(i: u32, j: u32, seed: f32) -> f32 {
     )
     .replace(
       "  // __ECOLOGY_FORCES__ (replaced with species/predator/alarm steering in the ecology shader variant)",
-      `  if (config.species_force > 0.0 || config.predator > 0.0 || config.alarm > 0.0) {
+      `  if (config.species_force > 0.0 || config.predator > 0.0 || config.alarm > 0.0 || config.cyclic_pursuit > 0.0) {
     let epos2 = particle.pos_cohort.xyz;
     let myspec = u32(floor(particle.pos_cohort.w)) % 3u;
     let h2 = 2.0 / max(1.0, f32(config.width));
@@ -7240,6 +7259,14 @@ fn species_affinity(i: u32, j: u32, seed: f32) -> f32 {
     let grad2 = vec3f(exp_p.z - exp_m.z, eyp.z - eym.z, ezp.z - ezm.z);
     let grad_scent = vec3f(exp_p.w - exp_m.w, eyp.w - eym.w, ezp.w - ezm.w);
     let eco_speed = length(velocity);
+    if (config.cyclic_pursuit > 0.0 && config.cohorts >= 3u) {
+      let gradients = array<vec3f, 3>(grad0, grad1, grad2);
+      let chase = gradients[(myspec + 1u) % 3u] - gradients[(myspec + 2u) % 3u];
+      let magnitude = length(chase);
+      if (magnitude > 0.00000001) {
+        velocity += chase / magnitude * max(eco_speed, 0.002) * config.cyclic_pursuit * 0.35;
+      }
+    }
     if (config.species_force > 0.0) {
       let f = grad0 * species_affinity(myspec, 0u, config.rule_seed)
         + grad1 * species_affinity(myspec, 1u, config.rule_seed)

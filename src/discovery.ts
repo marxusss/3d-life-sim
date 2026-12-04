@@ -405,7 +405,7 @@ function surveyLiveConfig(base: LiveGpu3dConfig, rng: () => number, cohortBudget
     symmetryAxes: Math.floor(rng() * 8),
     absoluteOrientation: randomChoice(rng, [0, 1, 2, 3, 4, 5]) as LiveGpu3dConfig["absoluteOrientation"],
     orientationMix: randomRange(rng, 0, 1),
-    initialConditions: randomChoice(rng, [0, 1, 2, 4, 5, 6, 7, 8]) as LiveGpu3dConfig["initialConditions"],
+    initialConditions: randomChoice(rng, [0, 1, 2, 4, 5, 6, 7, 8, 9]) as LiveGpu3dConfig["initialConditions"],
     boundaryMode: randomChoice(rng, [0, 2, 3, 5, 6]) as LiveGpu3dConfig["boundaryMode"]
   };
   return normalizeDiscoveryConfig(config);

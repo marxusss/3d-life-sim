@@ -43,7 +43,7 @@ function createParticles(candidate: DiscoveryCandidate, particleCount: number, s
     const cohort = Math.floor((id / particleCount) * cohorts);
     const cohortPhase = (cohort / cohorts) * Math.PI * 2;
     const angle = rng() * Math.PI * 2;
-    const radius = candidate.liveConfig.initialConditions === 2
+    const radius = candidate.liveConfig.initialConditions === 9
       ? size * (0.24 + 0.08 * Math.sin(cohortPhase * 3))
       : Math.sqrt(rng()) * size * 0.42;
     const gridSide = Math.ceil(Math.sqrt(cohorts));
