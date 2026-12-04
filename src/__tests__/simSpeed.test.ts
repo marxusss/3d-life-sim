@@ -110,7 +110,7 @@ describe("trail deposition is time-integrated once", () => {
     const deposit = functionBody(liveShaderSources.deposit, "fn deposit_particles");
     // Pulse adds a stateless brightness multiplier (* pulse); the guard below is the real intent:
     // emission must not be time-scaled here (field persistence applies time once, downstream).
-    expect(deposit).toContain("let emission = config.deposit_mass * deposit_scale(config) * pulse;");
+    expect(deposit).toContain("let emission = cohort_trait(cohort_rule_offset(particle.pos_cohort.w, config), 4u, config.deposit_mass) * deposit_scale(config) * pulse;");
     expect(deposit).not.toContain("* sim_time_scale(config)");
 
     const field = functionBody(liveShaderSources.field, "fn update_field");
@@ -125,8 +125,8 @@ describe("fractional velocity steps compose like full-speed physics", () => {
     expect(liveShaderSources.particleUpdate).toContain("fn velocity_drag_factor(drag: f32, time_scale: f32) -> f32");
     expect(liveShaderSources.particleUpdate).toContain("return pow(clamp(drag, 0.0, 1.0), time_scale);");
     expect(liveShaderSources.particleUpdate).toContain("return (1.0 - drag_factor) / max(0.000001, 1.0 - drag);");
-    expect(update).toContain("let drag_factor = velocity_drag_factor(config.drag, select(time_scale, min(time_scale, 1.0), config.drag < 0.0));");
-    expect(update).toContain("let force_factor = velocity_force_factor(config.drag, drag_factor, time_scale);");
+    expect(update).toContain("let drag_factor = velocity_drag_factor(particle_drag, select(time_scale, min(time_scale, 1.0), particle_drag < 0.0));");
+    expect(update).toContain("let force_factor = velocity_force_factor(particle_drag, drag_factor, time_scale);");
     expect(update).toContain("var velocity = particle.vel_id.xyz * drag_factor + force * force_factor;");
     // The drag integration must not lerp velocity. (The initial-conditions morph legitimately uses
     // mix(particle.vel_id.xyz, target...) on a separate early-return path, so guard the assignment.)

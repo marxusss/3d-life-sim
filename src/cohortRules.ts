@@ -1,8 +1,29 @@
 export const MAX_COHORT_RULES = 128;
 export const RULE_COEFFICIENTS = 80;
-export const COHORT_RULE_STRIDE = 84;
+export const COHORT_RULE_STRIDE = 88;
 export const RULE_TABLE_FLOATS = RULE_COEFFICIENTS + MAX_COHORT_RULES * COHORT_RULE_STRIDE;
-export type CohortRule = { cohort: number; coefficients: number[] };
+export const COHORT_TRAITS = [
+  { key: "sensorGain", label: "Sensor gain", min: 0, max: 10, step: 0.05 },
+  { key: "sensorAngle", label: "Sensor angle", min: -1, max: 1, step: 0.01 },
+  { key: "sensorDistance", label: "Sensor distance", min: 0, max: 3, step: 0.01 },
+  { key: "globalForceMult", label: "Behavior force", min: 0, max: 2, step: 0.01 },
+  { key: "depositMass", label: "Trail emission", min: 0, max: 2, step: 0.05 },
+  { key: "drag", label: "Drag", min: -0.5, max: 1, step: 0.01 }
+] as const;
+export type CohortTraitKey = typeof COHORT_TRAITS[number]["key"];
+export type CohortTraits = Partial<Record<CohortTraitKey, number>>;
+export type CohortRule = { cohort: number; coefficients: number[]; traits?: CohortTraits };
+
+export function sanitizeCohortTraits(value: unknown): CohortTraits {
+  const result: CohortTraits = {};
+  if (!value || typeof value !== "object") return result;
+  const source = value as Record<string, unknown>;
+  for (const trait of COHORT_TRAITS) {
+    const n = source[trait.key];
+    if (typeof n === "number" && Number.isFinite(n)) result[trait.key] = Math.fround(Math.max(trait.min, Math.min(trait.max, n)));
+  }
+  return result;
+}
 
 export function parseRuleCoefficients(value: unknown): number[] | null {
   if (!Array.isArray(value) || value.length !== RULE_COEFFICIENTS || !value.every(n => typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= 16)) return null;
@@ -15,7 +36,8 @@ export function sanitizeCohortRules(value: unknown): CohortRule[] {
   for (const item of value) {
     if (!item || typeof item !== "object" || !Number.isInteger(item.cohort) || item.cohort < 0 || item.cohort >= MAX_COHORT_RULES) continue;
     const coefficients = parseRuleCoefficients(item.coefficients);
-    if (coefficients) rules.set(item.cohort, { cohort: item.cohort, coefficients });
+    const traits = sanitizeCohortTraits(item.traits);
+    if (coefficients) rules.set(item.cohort, { cohort: item.cohort, coefficients, ...(Object.keys(traits).length ? { traits } : {}) });
   }
   return [...rules.values()].sort((a, b) => a.cohort - b.cohort);
 }
@@ -27,6 +49,12 @@ export function packCohortRuleTable(globalRule: readonly number[] = [], rules: r
     const start = RULE_COEFFICIENTS + rule.cohort * COHORT_RULE_STRIDE;
     data.set(rule.coefficients, start);
     data[start + RULE_COEFFICIENTS] = 1;
+    let flags = 0;
+    for (const [index, trait] of COHORT_TRAITS.entries()) {
+      const value = rule.traits?.[trait.key];
+      if (value !== undefined) { flags |= 1 << index; data[start + RULE_COEFFICIENTS + 2 + index] = value; }
+    }
+    data[start + RULE_COEFFICIENTS + 1] = flags;
   }
   return data;
 }

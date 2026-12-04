@@ -879,7 +879,7 @@ describe("3D WebGPU compute reference", () => {
     expect(realtimeSource).toContain("f32[32] = scale;");
     expect(realtimeSource).toContain("fn sim_time_scale(config: SimConfig) -> f32");
     expect(realtimeSource).toContain("fn velocity_drag_factor(drag: f32, time_scale: f32) -> f32");
-    expect(realtimeSource).toContain("let drag_factor = velocity_drag_factor(config.drag, select(time_scale, min(time_scale, 1.0), config.drag < 0.0));");
+    expect(realtimeSource).toContain("let drag_factor = velocity_drag_factor(particle_drag, select(time_scale, min(time_scale, 1.0), particle_drag < 0.0));");
     expect(realtimeSource).toContain("var velocity = particle.vel_id.xyz * drag_factor + force * force_factor;");
     expect(realtimeSource).toContain("let persistence = pow(clamp(config.trail_persistence, 0.0, 0.999), time_scale);");
     expect(styles).not.toContain(".viewport-hud");

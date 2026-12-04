@@ -9,7 +9,7 @@ import { MAX_WORLD_FORCES, WORLD_FORCE_UNIFORM_BYTES, WORLD_MATERIAL_START_WORD,
 import { requestHighPerformanceWebGpuAdapter } from "./webgpu";
 import { configureHdrWebGpuCanvas, type WebGpuCanvasColor } from "./webgpuCanvas";
 import { maxDepositTapRadius } from "./trailRadius";
-import { COHORT_RULE_STRIDE, MAX_COHORT_RULES, RULE_COEFFICIENTS, RULE_TABLE_FLOATS, packCohortRuleTable, type CohortRule } from "./cohortRules";
+import { COHORT_RULE_STRIDE, COHORT_TRAITS, MAX_COHORT_RULES, RULE_COEFFICIENTS, RULE_TABLE_FLOATS, packCohortRuleTable, type CohortRule } from "./cohortRules";
 
 export type LiveGpu3dConfig = {
   seed: number;
@@ -4939,7 +4939,8 @@ export class RealtimeGpuSim3d {
         { binding: 0, resource: { buffer: chunk.buffers[readIndex] } },
         { binding: 1, resource: { buffer: this.brushBuffer! } },
         { binding: 2, resource: { buffer: this.chunkSimUniformBuffers[chunkIndex] } },
-        { binding: 4, resource: { buffer: chunk.sortIdBuffer } }
+        { binding: 4, resource: { buffer: chunk.sortIdBuffer } },
+        { binding: 5, resource: { buffer: this.ruleBuffer! } }
       ]
     });
     updateByReadIndex[readIndex] ??= device.createBindGroup({
@@ -5009,7 +5010,8 @@ export class RealtimeGpuSim3d {
         { binding: 1, resource: { buffer: this.brushBuffer! } },
         { binding: 2, resource: { buffer: this.chunkSimUniformBuffers[chunkIndex] } },
         { binding: 3, resource: { buffer: chunk.buffers[this.readIndex === 0 ? 1 : 0] } },
-        { binding: 4, resource: { buffer: chunk.sortIdBuffer } }
+        { binding: 4, resource: { buffer: chunk.sortIdBuffer } },
+        { binding: 5, resource: { buffer: this.ruleBuffer! } }
       ]
     });
     return byReadIndex[this.readIndex];
@@ -7080,6 +7082,22 @@ fn init_particles(@builtin(global_invocation_id) gid: vec3u) {
 }
 `;
 
+const cohortTraitShader = /* wgsl */ `
+fn cohort_rule_offset(cohort: f32, config: SimConfig) -> u32 {
+  if (config.cohort_rules_enabled == 0u || cohort < 0.0 || cohort >= ${MAX_COHORT_RULES}.0) { return 0u; }
+  let index = ${RULE_COEFFICIENTS / 4}u + u32(floor(cohort)) * ${COHORT_RULE_STRIDE / 4}u;
+  return select(0u, index, config_rule[index + ${RULE_COEFFICIENTS / 4}u].x > 0.0);
+}
+fn cohort_trait(rule_offset: u32, trait_index: u32, fallback: f32) -> f32 {
+  if (rule_offset == 0u) { return fallback; }
+  let meta = rule_offset + ${RULE_COEFFICIENTS / 4}u;
+  let flags = u32(config_rule[meta].y);
+  if ((flags & (1u << trait_index)) == 0u) { return fallback; }
+  let word = trait_index + 2u;
+  return config_rule[meta + word / 4u][word % 4u];
+}
+`;
+
 const liveComputeDepositShader = /* wgsl */ `
 ${commonComputeShader}
 
@@ -7090,6 +7108,8 @@ const FLOW_DEPOSIT_GAIN = 48.0;
 @group(0) @binding(1) var<storage, read_write> brush_out: array<atomic<i32>>;
 @group(0) @binding(2) var<uniform> config: SimConfig;
 @group(0) @binding(4) var<storage, read> particle_ids: array<u32>;
+@group(0) @binding(5) var<storage, read> config_rule: array<vec4f>;
+${cohortTraitShader}
 
 fn add_brush(voxel: u32, component: u32, value: f32) {
   let scaled = i32(round(clamp(value, -4096.0, 4096.0) * BRUSH_SCALE));
@@ -7204,7 +7224,7 @@ fn deposit_particles(@builtin(global_invocation_id) gid: vec3u, @builtin(local_i
   // memory latency -- effectively free on this I/O-bound pass.
   let pulse_phase = length(particle.pos_cohort.xyz) * 9.0 - f32(config.timestep) * config.pulse_rate * 0.08;
   let pulse = max(0.0, 1.0 + config.pulse_depth * sin(pulse_phase));
-  let emission = config.deposit_mass * deposit_scale(config) * pulse;
+  let emission = cohort_trait(cohort_rule_offset(particle.pos_cohort.w, config), ${COHORT_TRAITS.findIndex(t => t.key === "depositMass")}u, config.deposit_mass) * deposit_scale(config) * pulse;
   let voxel_size = 2.0 / max(1.0, f32(config.width));
   let anti_alias = 1.0 - smoothstep_range(0.45, 1.2, config.deposit_radius / voxel_size);
   var flow_velocity = particle.vel_id.xyz;
@@ -7340,6 +7360,7 @@ ${useFieldTexture
 @group(0) @binding(3) var<uniform> config: SimConfig;
 @group(0) @binding(4) var<storage, read> config_rule: array<vec4f>;
 @group(0) @binding(5) var<storage, read> particle_ids: array<u32>;
+${cohortTraitShader}
 
 ${useFieldTexture
     ? `fn sample_field(position_in: vec3f) -> vec4f {
@@ -7497,11 +7518,7 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
     }
   }
   let cohort = floor(particle.pos_cohort.w);
-  var rule_offset = 0u;
-  if (config.cohort_rules_enabled > 0u && cohort >= 0.0 && cohort < ${MAX_COHORT_RULES}.0) {
-    let offset = ${RULE_COEFFICIENTS / 4}u + u32(cohort) * ${COHORT_RULE_STRIDE / 4}u;
-    if (config_rule[offset + ${RULE_COEFFICIENTS / 4}u].x > 0.0) { rule_offset = offset; }
-  }
+  let rule_offset = cohort_rule_offset(cohort, config);
   var rule = load_config_rule(rule_offset);
   if (rule_offset == 0u) {
     if (all(rule.centers[0].frequency == vec4f(0.0)) && all(rule.centers[5].amplitude == vec4f(0.0))) {
@@ -7513,21 +7530,22 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
   let forward = frame[0];
   let left = frame[1];
   let up = frame[2];
-  let angle = config.sensor_angle * PI;
-  let sample_dist = config.sensor_distance * 0.01;
+  let angle = cohort_trait(rule_offset, ${COHORT_TRAITS.findIndex(t => t.key === "sensorAngle")}u, config.sensor_angle) * PI;
+  let sample_dist = cohort_trait(rule_offset, ${COHORT_TRAITS.findIndex(t => t.key === "sensorDistance")}u, config.sensor_distance) * 0.01;
   let horizontal_left_offset = rotate_sensor(forward, left, angle, sample_dist);
   let horizontal_right_offset = rotate_sensor(forward, left, -angle, sample_dist);
   let vertical_up_offset = rotate_sensor(forward, up, angle, sample_dist);
   let vertical_down_offset = rotate_sensor(forward, up, -angle, sample_dist);
-  let sensor_scaling = 19.4275 * config.sensor_gain;
+  let sensor_scaling = 19.4275 * cohort_trait(rule_offset, ${COHORT_TRAITS.findIndex(t => t.key === "sensorGain")}u, config.sensor_gain);
   let ltap = sample_field(particle.pos_cohort.xyz + horizontal_left_offset).xyz * sensor_scaling;
   let rtap = sample_field(particle.pos_cohort.xyz + horizontal_right_offset).xyz * sensor_scaling;
   let utap = sample_field(particle.pos_cohort.xyz + vertical_up_offset).xyz * sensor_scaling;
   let dtap = sample_field(particle.pos_cohort.xyz + vertical_down_offset).xyz * sensor_scaling;
   let horizontal = calculate_plane_behavior(ltap, rtap, forward, left, rule, config);
   let vertical = calculate_plane_behavior(utap, dtap, forward, up, rule, config);
-  let force = (horizontal.force + vertical.force) * 0.5 * config.global_force_mult / 200.0;
-  let strafe = (horizontal.strafe + vertical.strafe) * 0.5 * config.global_force_mult / 10.0;
+  let behavior_force = cohort_trait(rule_offset, ${COHORT_TRAITS.findIndex(t => t.key === "globalForceMult")}u, config.global_force_mult);
+  let force = (horizontal.force + vertical.force) * 0.5 * behavior_force / 200.0;
+  let strafe = (horizontal.strafe + vertical.strafe) * 0.5 * behavior_force / 10.0;
   let color_params = (horizontal.color + vertical.color) * 0.5;
   var hue = config.hue_sensitivity * color_params.x;
   if (config.color_by_cohort == 1u) {
@@ -7535,8 +7553,9 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
   }
   let hue_blend = clamp(time_scale * 0.08, 0.0, 1.0);
   var new_hue = mix(particle.vel_id.w, hue, hue_blend);
-  let drag_factor = velocity_drag_factor(config.drag, select(time_scale, min(time_scale, 1.0), config.drag < 0.0));
-  let force_factor = velocity_force_factor(config.drag, drag_factor, time_scale);
+  let particle_drag = cohort_trait(rule_offset, ${COHORT_TRAITS.findIndex(t => t.key === "drag")}u, config.drag);
+  let drag_factor = velocity_drag_factor(particle_drag, select(time_scale, min(time_scale, 1.0), particle_drag < 0.0));
+  let force_factor = velocity_force_factor(particle_drag, drag_factor, time_scale);
   var velocity = particle.vel_id.xyz * drag_factor + force * force_factor;
   // Strafe momentum blend (config.strafe_momentum, 0..1). The sensing strafe steers sideways. Applied raw
   // to position (the classic path, momentum=0) it has no inertia; folded into velocity (momentum=1) it gains

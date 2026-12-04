@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { COHORT_RULE_STRIDE, RULE_COEFFICIENTS, RULE_TABLE_FLOATS, createSeededCohortRule, crossCohortRules, mutateCohortRule, packCohortRuleTable, parseRuleCoefficients, sanitizeCohortRules } from "../cohortRules";
+import { COHORT_RULE_STRIDE, COHORT_TRAITS, RULE_COEFFICIENTS, RULE_TABLE_FLOATS, createSeededCohortRule, crossCohortRules, mutateCohortRule, packCohortRuleTable, parseRuleCoefficients, sanitizeCohortRules } from "../cohortRules";
 
 describe("authored cohort rules", () => {
   it("stores explicit zero rules independently from missing rules and legacy global coefficients", () => {
@@ -20,6 +20,16 @@ describe("authored cohort rules", () => {
     expect(parseRuleCoefficients([...valid.slice(1), Infinity])).toBeNull();
     expect(parseRuleCoefficients([...valid.slice(1), 17])).toBeNull();
     expect(sanitizeCohortRules([{ cohort: -1, coefficients: valid }, { cohort: 128, coefficients: valid }, { cohort: 4, coefficients: valid }])).toEqual([{ cohort: 4, coefficients: valid }]);
+  });
+  it("packs explicit zero and inherited traits with independent presence bits", () => {
+    const coefficients = createSeededCohortRule(2);
+    const rules = sanitizeCohortRules([{ cohort: 3, coefficients, traits: { sensorGain: 0, sensorAngle: -2, drag: Infinity, depositMass: 4 } }]);
+    expect(rules[0].traits).toEqual({ sensorGain: 0, sensorAngle: -1, depositMass: 2 });
+    const table = packCohortRuleTable([], rules);
+    const meta = RULE_COEFFICIENTS + 3 * COHORT_RULE_STRIDE + RULE_COEFFICIENTS;
+    expect(table[meta]).toBe(1);
+    expect(table[meta + 1]).toBe((1 << COHORT_TRAITS.findIndex(t => t.key === "sensorGain")) | (1 << COHORT_TRAITS.findIndex(t => t.key === "sensorAngle")) | (1 << COHORT_TRAITS.findIndex(t => t.key === "depositMass")));
+    expect(Array.from(table.slice(meta + 2, meta + 8))).toEqual([0, -1, 0, 0, 2, 0]);
   });
   it("clones by value and produces deterministic independent variants", () => {
     const a = createSeededCohortRule(5), b = createSeededCohortRule(6);
