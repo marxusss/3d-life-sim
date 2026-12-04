@@ -18,6 +18,8 @@ import { decodeWorldSnapshot, encodeWorldSnapshot } from "./worldSnapshot";
 import { WorldSnapshotPanel } from "./WorldSnapshotPanel";
 import { WorldForcePanel } from "./WorldForcePanel";
 import { ResourceMetabolismPanel } from "./ResourceMetabolismPanel";
+import { EvolutionLabPanel } from "./EvolutionLabPanel";
+import { runEvolutionComparison, type EvolutionExperiment } from "./evolutionLab";
 import { ACTIVITY_UNIT, LINEAGE_WORDS, MIN_ACTIVITY, MAX_ACTIVITY, RESOURCE_UNIT, sanitizeMetabolism, type LifetimeRecord } from "./resourceMetabolism";
 import { CohortRulePanel } from "./CohortRulePanel";
 import { sanitizeCohortRules } from "./cohortRules";
@@ -3184,6 +3186,15 @@ export function App() {
     } catch (error) { setLifetimeMessage(error instanceof Error ? error.message : String(error)); }
   }, [acquireWorldRenderer]);
 
+  const runLabComparison = useCallback(async (settings: EvolutionExperiment) => {
+    await acquireWorldRenderer();
+    const wasPlaying = playingRef.current;
+    playingRef.current = false;
+    setPlaying(false);
+    try { return await runEvolutionComparison(settings, smoothedRenderControls(controlsRef.current, cameraRef.current)); }
+    finally { playingRef.current = wasPlaying; setPlaying(wasPlaying); renderBusyRef.current = false; }
+  }, [acquireWorldRenderer]);
+
   const inspectMetabolism = useCallback(async () => {
     await acquireWorldRenderer();
     try { return await liveRendererRef.current.captureMetabolismStats(); }
@@ -4236,6 +4247,9 @@ export function App() {
 
         <ControlGroup title="Resource metabolism">
           <ResourceMetabolismPanel settings={sanitizeMetabolism(liveConfig.metabolism)} update={metabolism => updateLiveConfig({ metabolism })} inspect={inspectMetabolism} />
+        </ControlGroup>
+        <ControlGroup title="Evolution laboratory">
+          <EvolutionLabPanel run={runLabComparison} />
         </ControlGroup>
         <ControlGroup title="State">
           <ModeSlider
