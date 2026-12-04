@@ -212,6 +212,17 @@ select {
   font-size: 12px;
 }
 
+.app-shell.is-mobile .control-row.has-randomize {
+  grid-template-columns: 92px minmax(0, 1fr) 38px 18px;
+  gap: 6px;
+}
+
+.app-shell.is-mobile .control-panel .control-row .randomize-value {
+  min-height: 18px;
+  padding: 0;
+  font-size: 12px;
+}
+
 .app-shell.is-mobile .slider-modulation-body {
   padding-left: 87px;
 }
@@ -293,6 +304,76 @@ button.active {
   margin-bottom: 8px;
   color: #cfc8bc;
   font-size: 12px;
+}
+
+/* Two extra compact slots: an include toggle in the label cell and one dice button at the end. */
+.control-row.has-randomize {
+  grid-template-columns: 100px minmax(0, 1fr) 46px 18px;
+  gap: 7px;
+}
+
+.row-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.row-head .row-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.control-row .row-head .randomize-include {
+  flex: 0 0 auto;
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  accent-color: #aadfd3;
+  opacity: 0.45;
+  cursor: pointer;
+}
+
+.control-row:hover .row-head .randomize-include,
+.control-row .row-head .randomize-include:checked,
+.control-row .row-head .randomize-include:focus-visible {
+  opacity: 1;
+}
+
+.control-row .randomize-value {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  min-width: 18px;
+  height: 18px;
+  min-height: 18px;
+  padding: 0;
+  font-size: 12px;
+  line-height: 1;
+  color: #8fa5aa;
+  background: transparent;
+  border: 1px solid rgba(170, 223, 211, 0.2);
+  border-radius: 4px;
+}
+
+.control-row .randomize-value:hover,
+.control-row .randomize-value:focus-visible {
+  color: #f8f1e7;
+  background: rgba(170, 223, 211, 0.12);
+  border-color: #aadfd3;
+}
+
+.randomize-icon {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.2;
+}
+
+.randomize-icon circle {
+  fill: currentColor;
+  stroke: none;
 }
 
 .slider-shell {
@@ -820,6 +901,37 @@ button.active {
   cursor: pointer;
   list-style: none;
   user-select: none;
+}
+
+.control-group-collapsible > summary.control-group-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.section-randomize {
+  margin-left: auto;
+  min-height: 20px;
+  padding: 1px 7px;
+  color: #8fa5aa;
+  background: transparent;
+  border: 1px solid rgba(170, 223, 211, 0.22);
+  border-radius: 4px;
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.section-randomize:hover {
+  color: #f8f1e7;
+  background: rgba(170, 223, 211, 0.12);
+  border-color: #aadfd3;
+}
+
+.app-shell.is-mobile .control-panel .section-randomize {
+  min-height: 20px;
+  padding: 1px 6px;
+  font-size: 9px;
 }
 
 .control-group-collapsible > summary::-webkit-details-marker {

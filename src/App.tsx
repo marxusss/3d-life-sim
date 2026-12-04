@@ -1,6 +1,15 @@
-import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, memo, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, PointerEvent, ReactNode } from "react";
 import { sliderPosToValue, sliderValueToPos } from "./sliderCurve";
+import {
+  loadRandomizeInclusion,
+  pickRandomOption,
+  randomCurvedValue,
+  randomHexColor,
+  randomNumericValue,
+  saveRandomizeInclusion,
+  type RandomizeInclusion
+} from "./randomize";
 import type { RenderControls } from "./renderControls";
 import {
   defaultGpuSim3dConfig,
@@ -360,6 +369,20 @@ type SliderModulationContextValue = {
 
 const SliderModulationContext = createContext<SliderModulationContextValue | null>(null);
 
+type RandomizePrefsContextValue = {
+  isIncluded: (key: string) => boolean;
+  setIncluded: (key: string, included: boolean) => void;
+};
+
+const RandomizePrefsContext = createContext<RandomizePrefsContextValue | null>(null);
+
+type RandomizeSectionContextValue = {
+  id: string;
+  register: (key: string, randomize: () => void) => () => void;
+};
+
+const RandomizeSectionContext = createContext<RandomizeSectionContextValue | null>(null);
+
 const renderControlSliderTargets = {
   "p-bright": "particleBrightness",
   "particle-size-slider": "particleSizePx",
@@ -452,6 +475,8 @@ const filePresetModules = import.meta.glob<string>("../Presets/*", {
 });
 // Curated sweep order (first = velocity signature, last = audio signature) then the standalone
 // gradient ramps, which stay valid for preset compatibility but aren't in the slider sweep.
+const blendModeOptions = ["additive", "alpha", "opaque"] as const;
+
 const particleColorModes = [
   "velocity",
   "velocity-inferno",
@@ -1113,6 +1138,24 @@ export function App() {
   const [embedLaunch] = useState(() => embedFromLaunch(window.location.search));
   const [mobileClient] = useState(() => isCoarsePointerClient());
   const [panelOpen, setPanelOpen] = useState(pendingHmrRecovery?.panelOpen ?? (!embedLaunch && !mobileClient));
+  // Which rows participate in a section-level Randomize click. Rows default to included, so the
+  // feature works before the user touches anything; only exclusions are persisted.
+  const [randomizeInclusion, setRandomizeInclusion] = useState<RandomizeInclusion>(() => loadRandomizeInclusion(window.localStorage));
+  useEffect(() => {
+    saveRandomizeInclusion(window.localStorage, randomizeInclusion);
+  }, [randomizeInclusion]);
+  const randomizePrefs = useMemo<RandomizePrefsContextValue>(() => ({
+    isIncluded: (key) => randomizeInclusion[key] !== false,
+    setIncluded: (key, included) => {
+      setRandomizeInclusion((current) => {
+        if ((current[key] !== false) === included) return current;
+        const next = { ...current };
+        if (included) delete next[key];
+        else next[key] = false;
+        return next;
+      });
+    }
+  }), [randomizeInclusion]);
   // Auto-hide the mouse cursor after a short idle while fullscreen (revealed on any move), so the
   // projected image is clean. Gated to :fullscreen in CSS, so it never hides in windowed mode.
   const [cursorIdle, setCursorIdle] = useState(false);
@@ -3229,6 +3272,7 @@ export function App() {
   const vertexCount = liveVertexCount(liveDiagnostics, liveConfig);
   return (
     <SliderModulationContext.Provider value={sliderModulationContext}>
+      <RandomizePrefsContext.Provider value={randomizePrefs}>
       <main ref={appShellRef} className={`app-shell${panelOpen ? "" : " panel-collapsed"}${mobileClient ? " is-mobile" : ""}${cursorIdle ? " cursor-idle" : ""}`}>
       <section className="viewport-band" data-testid="viewport-band">
         <canvas
@@ -3322,6 +3366,10 @@ export function App() {
             min={minLiveParticles}
             max={maxLiveParticles}
             step={liveParticleStep}
+            // The stored 33M ceiling is a device limit, not a useful random sample: the sim
+            // budget the presets work in tops out far lower. Randomize inside the playable band.
+            randomizeMin={1024}
+            randomizeMax={65536}
             testId="particle-input"
             onChange={updateParticleBudget}
           />
@@ -3633,6 +3681,7 @@ export function App() {
         </button>
       ) : null}
       </main>
+      </RandomizePrefsContext.Provider>
     </SliderModulationContext.Provider>
   );
 }
@@ -3899,6 +3948,7 @@ function midiInputList(access: MidiAccessLike): MidiInputInfo[] {
 
 function SliderImpl(props: { label: string; value: number; min: number; max: number; step: number; curve?: number; testId?: string; formatValue?: (value: number) => string; onChange: (value: number) => void }) {
   const precision = stepPrecision(props.step);
+  const inputId = useId();
   const curve = props.curve ?? 1;
   const modulation = useContext(SliderModulationContext);
   const modulationKey = props.testId ?? inputName(props.label);
@@ -3924,6 +3974,12 @@ function SliderImpl(props: { label: string; value: number; min: number; max: num
     });
     return () => modulation.register(modulationKey, null);
   }, [effectiveMax, effectiveMin, modulation, modulationKey, props.onChange, props.step, props.value]);
+  const row = useRandomizeRow(
+    props.label,
+    "number",
+    props.testId ?? inputName(props.label),
+    () => props.onChange(randomCurvedValue(props.min, props.max, curve, props.step))
+  );
 
   const hint = controlHint(props.label);
   const hintId = hint ? `hint-${modulationKey}` : undefined;
@@ -3931,7 +3987,7 @@ function SliderImpl(props: { label: string; value: number; min: number; max: num
   const label = (
     <span
       data-testid={`${modulationKey}-modulation-toggle`}
-      className="slider-caption"
+      className="slider-caption row-label"
       aria-describedby={hintId}
       tabIndex={0}
       onClick={(event) => {
@@ -3971,10 +4027,15 @@ function SliderImpl(props: { label: string; value: number; min: number; max: num
     const apply = (raw: number) => props.onChange(sliderPosToValue(raw, effectiveMin, effectiveMax, curve));
     return (
       <div className={shellClassName}>
-        <label className="control-row">
-          {label}
+        <div className={`control-row${row ? " has-randomize" : ""}`}>
+          <div className="row-head">
+            <RandomizeInclude row={row} />
+            {label}
+          </div>
           <input
+            id={inputId}
             data-testid={props.testId}
+            aria-label={props.label}
             aria-describedby={hintId}
             name={inputName(props.label)}
             type="range"
@@ -3986,7 +4047,8 @@ function SliderImpl(props: { label: string; value: number; min: number; max: num
             onChange={(event) => apply(Number(event.currentTarget.value))}
           />
           <output>{props.formatValue ? props.formatValue(props.value) : props.value.toFixed(precision)}</output>
-        </label>
+          <RandomizeButton row={row} />
+        </div>
         {help}
         {body}
       </div>
@@ -3994,10 +4056,15 @@ function SliderImpl(props: { label: string; value: number; min: number; max: num
   }
   return (
     <div className={shellClassName}>
-      <label className="control-row">
-        {label}
+      <div className={`control-row${row ? " has-randomize" : ""}`}>
+        <div className="row-head">
+          <RandomizeInclude row={row} />
+          {label}
+        </div>
         <input
+          id={inputId}
           data-testid={props.testId}
+          aria-label={props.label}
           aria-describedby={hintId}
           name={inputName(props.label)}
           type="range"
@@ -4009,7 +4076,8 @@ function SliderImpl(props: { label: string; value: number; min: number; max: num
           onChange={(event) => props.onChange(Number(event.currentTarget.value))}
         />
         <output>{props.formatValue ? props.formatValue(props.value) : props.value.toFixed(precision)}</output>
-      </label>
+        <RandomizeButton row={row} />
+      </div>
       {help}
       {body}
     </div>
@@ -4178,33 +4246,151 @@ function SliderModulationBody(props: {
 }
 
 function ControlGroup(props: { title: string; children: ReactNode }) {
+  const prefs = useContext(RandomizePrefsContext);
+  const entriesRef = useRef(new Map<string, () => void>());
+  const register = useCallback((key: string, randomize: () => void) => {
+    entriesRef.current.set(key, randomize);
+    return () => {
+      if (entriesRef.current.get(key) === randomize) entriesRef.current.delete(key);
+    };
+  }, []);
+  const section = useMemo<RandomizeSectionContextValue>(() => ({
+    id: props.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""),
+    register
+  }), [props.title, register]);
+  const randomizeSection = () => {
+    for (const [key, randomize] of entriesRef.current) {
+      if (!prefs || prefs.isIncluded(key)) randomize();
+    }
+  };
   return (
-    <details className="control-group control-group-collapsible">
-      <summary className="control-group-title">{props.title}</summary>
-      {props.children}
-    </details>
+    <RandomizeSectionContext.Provider value={section}>
+      <details className="control-group control-group-collapsible">
+        <summary className="control-group-title">
+          {props.title}
+          <button
+            type="button"
+            className="section-randomize"
+            data-testid={`randomize-section-${section.id}`}
+            title="Randomize the included values in this section"
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              randomizeSection();
+            }}
+          >
+            Randomize
+          </button>
+        </summary>
+        {props.children}
+      </details>
+    </RandomizeSectionContext.Provider>
+  );
+}
+
+type RandomizeRow = {
+  key: string;
+  label: string;
+  included: boolean;
+  setIncluded: (included: boolean) => void;
+  randomize: () => void;
+};
+
+function useRandomizeRow(
+  label: string,
+  kind: "number" | "select" | "boolean" | "color",
+  controlKey: string,
+  randomize: () => void,
+  enabled = true
+): RandomizeRow | null {
+  const section = useContext(RandomizeSectionContext);
+  const prefs = useContext(RandomizePrefsContext);
+  const randomizeRef = useRef(randomize);
+  randomizeRef.current = randomize;
+  const stableRandomize = useCallback(() => randomizeRef.current(), []);
+  const key = section && enabled ? `${section.id}/${kind}/${controlKey}` : null;
+  useEffect(() => {
+    if (!section || !key) return;
+    return section.register(key, stableRandomize);
+  }, [key, section, stableRandomize]);
+  if (!section || !key || !prefs) return null;
+  return {
+    key,
+    label,
+    included: prefs.isIncluded(key),
+    setIncluded: (included) => prefs.setIncluded(key, included),
+    randomize: stableRandomize
+  };
+}
+
+function RandomizeInclude(props: { row: RandomizeRow | null }) {
+  if (!props.row) return null;
+  return (
+    <input
+      className="randomize-include"
+      data-testid={`${props.row.key}-include`}
+      type="checkbox"
+      checked={props.row.included}
+      aria-label={`Include ${props.row.label} when randomizing this section`}
+      title="Include in section randomize"
+      onChange={(event) => props.row?.setIncluded(event.currentTarget.checked)}
+    />
+  );
+}
+
+function RandomizeButton(props: { row: RandomizeRow | null }) {
+  if (!props.row) return null;
+  return (
+    <button
+      type="button"
+      className="randomize-value"
+      data-testid={`${props.row.key}-randomize`}
+      aria-label={`Randomize ${props.row.label}`}
+      title={`Randomize ${props.row.label}`}
+      onClick={() => props.row?.randomize()}
+    >
+      <svg className="randomize-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+        <rect x="1.6" y="1.6" width="12.8" height="12.8" rx="3" />
+        <circle cx="5.2" cy="5.2" r="1.1" />
+        <circle cx="10.8" cy="5.2" r="1.1" />
+        <circle cx="8" cy="8" r="1.1" />
+        <circle cx="5.2" cy="10.8" r="1.1" />
+        <circle cx="10.8" cy="10.8" r="1.1" />
+      </svg>
+    </button>
   );
 }
 
 function ParticleBlendSelect(props: { value: RenderControls["particleBlendMode"]; onChange: (value: RenderControls["particleBlendMode"]) => void }) {
+  const inputId = useId();
+  const row = useRandomizeRow("Blend", "select", "particle-blend", () => props.onChange(pickRandomOption(blendModeOptions, props.value)));
   return (
-    <label className="control-row">
-      <span title={controlHint("Blend")}>Blend</span>
-      <select data-testid="particle-blend-select" name="particle-blend" value={props.value} onChange={(event) => props.onChange(event.target.value as RenderControls["particleBlendMode"])}>
+    <div className={`control-row${row ? " has-randomize" : ""}`}>
+      <div className="row-head">
+        <RandomizeInclude row={row} />
+        <label className="row-label" htmlFor={inputId} title={controlHint("Blend")}>Blend</label>
+      </div>
+      <select id={inputId} data-testid="particle-blend-select" name="particle-blend" value={props.value} onChange={(event) => props.onChange(event.target.value as RenderControls["particleBlendMode"])}>
         <option value="additive">Additive</option>
         <option value="alpha">Alpha</option>
         <option value="opaque">Opaque</option>
       </select>
       <output />
-    </label>
+      <RandomizeButton row={row} />
+    </div>
   );
 }
 
 function ParticleColorModeSelect(props: { value: RenderControls["particleColorMode"]; onChange: (value: RenderControls["particleColorMode"]) => void }) {
+  const inputId = useId();
+  const row = useRandomizeRow("Particle Color Mode", "select", "particle-color-mode", () => props.onChange(pickRandomOption(particleColorModes, props.value)));
   return (
-    <label className="control-row">
-      <span title={controlHint("Particle Color Mode")}>Particle Color Mode</span>
-      <select data-testid="particle-color-mode-select" name="particle-color-mode" value={props.value} onChange={(event) => props.onChange(event.target.value as RenderControls["particleColorMode"])}>
+    <div className={`control-row${row ? " has-randomize" : ""}`}>
+      <div className="row-head">
+        <RandomizeInclude row={row} />
+        <label className="row-label" htmlFor={inputId} title={controlHint("Particle Color Mode")}>Particle Color Mode</label>
+      </div>
+      <select id={inputId} data-testid="particle-color-mode-select" name="particle-color-mode" value={props.value} onChange={(event) => props.onChange(event.target.value as RenderControls["particleColorMode"])}>
         {particleColorSweep.map(([value, label]) => (
           <option key={value} value={value}>{label}</option>
         ))}
@@ -4222,15 +4408,22 @@ function ParticleColorModeSelect(props: { value: RenderControls["particleColorMo
         </optgroup>
       </select>
       <output />
-    </label>
+      <RandomizeButton row={row} />
+    </div>
   );
 }
 
 function ColorFieldImpl(props: { label: string; value: string; onChange: (value: string) => void }) {
+  const inputId = useId();
+  const row = useRandomizeRow(props.label, "color", inputName(props.label), () => props.onChange(randomHexColor()));
   return (
-    <label className="control-row color-row">
-      <span title={controlHint(props.label)}>{props.label}</span>
+    <div className={`control-row color-row${row ? " has-randomize" : ""}`}>
+      <div className="row-head">
+        <RandomizeInclude row={row} />
+        <label className="row-label" htmlFor={inputId} title={controlHint(props.label)}>{props.label}</label>
+      </div>
       <input
+        id={inputId}
         name={inputName(props.label)}
         type="color"
         value={props.value}
@@ -4238,21 +4431,30 @@ function ColorFieldImpl(props: { label: string; value: string; onChange: (value:
         onChange={(event) => props.onChange(event.currentTarget.value)}
       />
       <output>{props.value}</output>
-    </label>
+      <RandomizeButton row={row} />
+    </div>
   );
 }
 
-function ModeSelect(props: { label: string; value: string; options: [string, string][]; onChange: (value: string) => void }) {
+function ModeSelect(props: { label: string; value: string; options: [string, string][]; testId?: string; onChange: (value: string) => void }) {
+  const inputId = useId();
+  const row = useRandomizeRow(props.label, "select", props.testId ?? inputName(props.label), () => {
+    props.onChange(pickRandomOption(props.options.map(([value]) => value), props.value));
+  });
   return (
-    <label className="control-row">
-      <span title={controlHint(props.label)}>{props.label}</span>
-      <select name={inputName(props.label)} value={props.value} onChange={(event) => props.onChange(event.target.value)}>
+    <div className={`control-row${row ? " has-randomize" : ""}`}>
+      <div className="row-head">
+        <RandomizeInclude row={row} />
+        <label className="row-label" htmlFor={inputId} title={controlHint(props.label)}>{props.label}</label>
+      </div>
+      <select id={inputId} data-testid={props.testId} name={inputName(props.label)} value={props.value} onChange={(event) => props.onChange(event.target.value)}>
         {props.options.map(([value, label]) => (
           <option key={value} value={value}>{label}</option>
         ))}
       </select>
       <output />
-    </label>
+      <RandomizeButton row={row} />
+    </div>
   );
 }
 
@@ -4276,12 +4478,18 @@ function ModeSliderImpl(props: { label: string; value: string; options: [string,
 }
 
 function Checkbox(props: { label: string; checked: boolean; testId?: string; onChange: (checked: boolean) => void }) {
+  const inputId = useId();
+  const row = useRandomizeRow(props.label, "boolean", props.testId ?? inputName(props.label), () => props.onChange(!props.checked));
   return (
-    <label className="control-row checkbox-row">
-      <span title={controlHint(props.label)}>{props.label}</span>
-      <input data-testid={props.testId} name={inputName(props.label)} type="checkbox" checked={props.checked} onChange={(event) => props.onChange(event.target.checked)} />
+    <div className={`control-row checkbox-row${row ? " has-randomize" : ""}`}>
+      <div className="row-head">
+        <RandomizeInclude row={row} />
+        <label className="row-label" htmlFor={inputId} title={controlHint(props.label)}>{props.label}</label>
+      </div>
+      <input id={inputId} data-testid={props.testId} name={inputName(props.label)} type="checkbox" checked={props.checked} onChange={(event) => props.onChange(event.target.checked)} />
       <output>{props.checked ? "On" : "Off"}</output>
-    </label>
+      <RandomizeButton row={row} />
+    </div>
   );
 }
 
@@ -4317,8 +4525,11 @@ function NumberField(props: {
   min?: number;
   max?: number;
   step?: number;
+  randomizeMin?: number;
+  randomizeMax?: number;
   onChange?: (value: number) => void;
 }) {
+  const inputId = useId();
   const [draft, setDraft] = useState(String(props.value));
   const [editing, setEditing] = useState(false);
 
@@ -4344,11 +4555,24 @@ function NumberField(props: {
       props.onChange?.(next);
     }
   };
+  const randomizeMin = props.randomizeMin ?? props.min;
+  const randomizeMax = props.randomizeMax ?? props.max;
+  const randomizeEnabled = !props.readOnly && Boolean(props.onChange) && randomizeMin !== undefined && randomizeMax !== undefined;
+  const row = useRandomizeRow(props.label, "number", props.testId, () => {
+    if (randomizeMin === undefined || randomizeMax === undefined) return;
+    const next = randomNumericValue(randomizeMin, randomizeMax, props.step ?? 0);
+    setDraft(String(next));
+    props.onChange?.(next);
+  }, randomizeEnabled);
 
   return (
-    <label className="control-row">
-      <span title={controlHint(props.label)}>{props.label}</span>
+    <div className={`control-row${row ? " has-randomize" : ""}`}>
+      <div className="row-head">
+        <RandomizeInclude row={row} />
+        <label className="row-label" htmlFor={inputId} title={controlHint(props.label)}>{props.label}</label>
+      </div>
       <input
+        id={inputId}
         data-testid={props.testId}
         name={inputName(props.label)}
         type="number"
@@ -4370,7 +4594,8 @@ function NumberField(props: {
           }
         }}
       />
-    </label>
+      <RandomizeButton row={row} />
+    </div>
   );
 }
 
