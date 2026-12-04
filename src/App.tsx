@@ -18,7 +18,7 @@ import { decodeWorldSnapshot, encodeWorldSnapshot } from "./worldSnapshot";
 import { WorldSnapshotPanel } from "./WorldSnapshotPanel";
 import { WorldForcePanel } from "./WorldForcePanel";
 import { WorldObjectOverlay } from "./WorldObjectOverlay";
-import { isSolidWorldObject, sanitizeWorldForces, worldObjectSignedDistance, type WorldForce } from "./worldForces";
+import { blocksWorldCohort, isSolidWorldObject, sanitizeWorldForces, worldObjectSignedDistance, type WorldForce } from "./worldForces";
 import {
   defaultGpuSim3dConfig,
   GpuSim3dSummary,
@@ -2670,7 +2670,7 @@ export function App() {
         const insideSolids = (data: Float32Array) => {
           let count = 0;
           for (let k = 0; k < data.length; k += PARTICLE_STRIDE) {
-            if (data[k + 3] >= 0 && solids.some(object => worldObjectSignedDistance([data[k], data[k + 1], data[k + 2]], object) < -0.00001)) count++;
+            if (data[k + 3] >= 0 && solids.some(object => blocksWorldCohort(object, data[k + 3]) && worldObjectSignedDistance([data[k], data[k + 1], data[k + 2]], object) < -0.00001)) count++;
           }
           return count;
         };

@@ -6,7 +6,7 @@ export const WORLD_SOLID_COUNT_WORD = 67;
 export const WORLD_MATERIAL_START_WORD = WORLD_FORCE_START_WORD + MAX_WORLD_FORCES * WORLD_FORCE_WORDS;
 export const WORLD_FORCE_UNIFORM_BYTES = (WORLD_MATERIAL_START_WORD + 4) * 4;
 
-export const worldForceKinds = ["attract", "repel", "vortex", "solid-sphere", "solid-box", "permeable", "nutrient", "absorber", "viscosity", "sticky"] as const;
+export const worldForceKinds = ["attract", "repel", "vortex", "solid-sphere", "solid-box", "permeable", "nutrient", "absorber", "viscosity", "sticky", "cohort-barrier"] as const;
 export type WorldForceKind = typeof worldForceKinds[number];
 export type WorldForce = {
   id: string;
@@ -18,6 +18,7 @@ export type WorldForce = {
   halfExtents?: [number, number, number];
   rotation?: [number, number, number];
   shape?: "sphere" | "box";
+  blockedCohort?: number;
 };
 
 function bounded(value: unknown, min: number, max: number, fallback: number): number {
@@ -43,6 +44,7 @@ export function sanitizeWorldForces(input: unknown): WorldForce[] {
       strength: bounded(value.strength, 0, 4, 0.6),
       enabled: value.enabled !== false,
       shape: value.shape === "box" ? "box" : "sphere",
+      blockedCohort: Math.floor(bounded(value.blockedCohort, 0, 127, 0)),
       halfExtents: [bounded(extents[0], 0.02, 2, 0.28), bounded(extents[1], 0.02, 2, 0.28), bounded(extents[2], 0.02, 2, 0.28)],
       rotation: [bounded(rotation[0], -Math.PI, Math.PI, 0), bounded(rotation[1], -Math.PI, Math.PI, 0), bounded(rotation[2], -Math.PI, Math.PI, 0)]
     });
@@ -63,6 +65,7 @@ export function writeWorldForceUniforms(f32: Float32Array, u32: Uint32Array, for
     f32[base + 4] = force.strength;
     u32[base + 5] = worldForceKinds.indexOf(force.kind) + 1;
     u32[base + 6] = isBoxWorldObject(force) ? 1 : 0;
+    u32[base + 7] = Math.floor(bounded(force.blockedCohort, 0, 127, 0));
     f32.set(worldObjectQuaternion(force), base + 8);
     f32.set(force.halfExtents ?? [force.radius, force.radius, force.radius], base + 12);
     count++;
@@ -77,11 +80,15 @@ export function writeWorldForceUniforms(f32: Float32Array, u32: Uint32Array, for
 }
 
 export function isSolidWorldObject(object: WorldForce): boolean {
-  return object.kind === "solid-sphere" || object.kind === "solid-box";
+  return object.kind === "solid-sphere" || object.kind === "solid-box" || object.kind === "cohort-barrier";
+}
+
+export function blocksWorldCohort(object: WorldForce, cohort: number): boolean {
+  return isSolidWorldObject(object) && (object.kind !== "cohort-barrier" || Math.floor(cohort) === Math.floor(bounded(object.blockedCohort, 0, 127, 0)));
 }
 
 export function isBoxWorldObject(object: WorldForce): boolean {
-  return object.kind === "solid-box" || (!isSolidWorldObject(object) && worldForceKinds.indexOf(object.kind) >= 5 && object.shape === "box");
+  return object.kind === "solid-box" || (worldForceKinds.indexOf(object.kind) >= 5 && object.shape === "box");
 }
 
 export function worldObjectQuaternion(object: WorldForce): [number, number, number, number] {

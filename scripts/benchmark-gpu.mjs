@@ -332,6 +332,15 @@ try {
       base.activeAfter !== permeable.activeAfter || Math.abs(base.meanActiveSpeed - permeable.meanActiveSpeed) > 0.00001 ||
       viscosity.meanActiveSpeed >= base.meanActiveSpeed || sticky.meanActiveSpeed !== 0 || absorber.activeAfter >= base.activeAfter ||
       nutrient.fieldDensitySum <= empty.fieldDensitySum || nutrient.activeAfter !== 0) throw new Error("Regional material regression");
+  const barrier = [{ id: "gate", kind: "cohort-barrier", blockedCohort: 0, enabled: true, center: [0, 0, 0], radius: 0.3, strength: 0 }];
+  const barrierPaint = (paintCohort) => page.evaluate(o => window.__lifesimPointerProbe(o), { tool: "paint-particles", center: [0, 0, 0], strength: 2, radius: 0.1, steps: 8, settleSteps: 8, particleCount: 8192, initialPopulationFraction: 0, paintCohort, worldForces: barrier });
+  const blocked = await barrierPaint(0);
+  const admitted = await barrierPaint(1);
+  const barrierMotion = await probeMaterial(barrier, { tool: "attract", strength: 2, radius: 1, settleSteps: 8 });
+  report.cohortBarrier = { blocked, admitted, barrierMotion };
+  console.log("COHORT_BARRIER " + JSON.stringify(report.cohortBarrier));
+  await save();
+  if (!blocked || !admitted || !barrierMotion || blocked.activeAfter !== 0 || admitted.activeAfter <= 0 || admitted.paintedCohortCount !== admitted.activeAfter || [blocked, admitted, barrierMotion].some(x => x.insideSolidsBefore || x.insideSolidsAfterBrush || x.insideSolidsAfter)) throw new Error("Cohort barrier regression");
   report.pageErrors = errors;
   if (errors.length) report.failures.push("Page errors occurred");
   if (report.failures.length) throw new Error(report.failures.join("; "));

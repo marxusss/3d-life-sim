@@ -71,3 +71,7 @@ Normal integration now checks the earliest swept contact, then resolves endpoint
 ### Regional materials foundation
 
 Sphere/box regions support permeable markers (no physical effect), nutrient injection into shared trail density, stochastic particle absorption and trail draining, viscosity, and displacement adhesion. Field and motion material counts gate their respective loops; default worlds skip both. Nutrient is not yet a separately conserved resource; sticky is not a persistent contact bond. Region coefficients and particle/voxel costs require GPU tests. All object kinds retain the shared 16-object capacity.
+
+### Cohort-selective barriers
+
+Sphere or oriented box barriers block a single zero-based cohort (0–127) and allow every other cohort through. The existing solid solver checks the cohort during GPU initialization, reset, morph, swept movement, endpoint projection and paint/reseed placement. The existing uniform padding word stores the cohort index; no per-particle storage increase. These are cohort filters, not independent genotype filters; shared field transport is unaffected. GPU verification is pending.

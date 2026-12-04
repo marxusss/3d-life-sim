@@ -6238,7 +6238,7 @@ struct WorldForce {
   strength: f32,
   mode: u32,
   shape: u32,
-  pad1: u32,
+  blocked_cohort: u32,
   rotation: vec4f,
   half_extents: vec4f,
 };
@@ -6847,8 +6847,8 @@ fn object_orientation(object: WorldForce) -> vec4f {
   return select(object.rotation, vec4f(0.0, 0.0, 0.0, 1.0), object.shape == 0u);
 }
 
-fn object_is_solid(object: WorldForce) -> bool {
-  return object.mode == 4u || object.mode == 5u;
+fn object_blocks_cohort(object: WorldForce, cohort: f32) -> bool {
+  return object.mode == 4u || object.mode == 5u || (object.mode == 11u && floor(cohort) == f32(object.blocked_cohort));
 }
 
 fn object_local(p: vec3f, object: WorldForce) -> vec3f {
@@ -6856,10 +6856,10 @@ fn object_local(p: vec3f, object: WorldForce) -> vec3f {
   return object_rotate(p - object.center_radius.xyz, vec4f(-q.xyz, q.w));
 }
 
-fn point_is_free(p: vec3f, config: SimConfig) -> bool {
+fn point_is_free(p: vec3f, cohort: f32, config: SimConfig) -> bool {
   for (var i = 0u; i < config.world_force_count; i += 1u) {
     let object = config.world_forces[i];
-    if (object_is_solid(object) && object_sdf(object_local(p, object), object) < 0.0) { return false; }
+    if (object_blocks_cohort(object, cohort) && object_sdf(object_local(p, object), object) < 0.0) { return false; }
   }
   return true;
 }
@@ -6868,14 +6868,14 @@ fn object_bounce(v: vec3f, n: vec3f, restitution: f32) -> vec3f {
   return v - (1.0 + clamp(restitution, 0.0, 1.0)) * min(0.0, dot(v, n)) * n;
 }
 
-fn resolve_world_penetration(position: vec3f, velocity: vec3f, config: SimConfig) -> ObjectCollision {
+fn resolve_world_penetration(position: vec3f, velocity: vec3f, cohort: f32, config: SimConfig) -> ObjectCollision {
   var p = position;
   var v = velocity;
   for (var iteration = 0u; iteration < 4u; iteration += 1u) {
     var changed = false;
     for (var i = 0u; i < config.world_force_count; i += 1u) {
       let object = config.world_forces[i];
-      if (!object_is_solid(object)) { continue; }
+      if (!object_blocks_cohort(object, cohort)) { continue; }
       let local = object_local(p, object);
       let d = object_sdf(local, object);
       if (d >= 0.0) { continue; }
@@ -6886,15 +6886,15 @@ fn resolve_world_penetration(position: vec3f, velocity: vec3f, config: SimConfig
     }
     if (!changed) { return ObjectCollision(p, v, true); }
   }
-  return ObjectCollision(p, v, point_is_free(p, config));
+  return ObjectCollision(p, v, point_is_free(p, cohort, config));
 }
 
-fn collide_world_objects(start: vec3f, finish: vec3f, input_velocity: vec3f, config: SimConfig) -> ObjectCollision {
+fn collide_world_objects(start: vec3f, finish: vec3f, input_velocity: vec3f, cohort: f32, config: SimConfig) -> ObjectCollision {
   var earliest = 2.0;
   var hit_index = 0u;
   for (var i = 0u; i < config.world_force_count; i += 1u) {
     let object = config.world_forces[i];
-    if (!object_is_solid(object)) { continue; }
+    if (!object_blocks_cohort(object, cohort)) { continue; }
     let a = object_local(start, object);
     if (object_sdf(a, object) < 0.0) { continue; }
     let b = object_local(finish, object);
@@ -6921,7 +6921,7 @@ fn collide_world_objects(start: vec3f, finish: vec3f, input_velocity: vec3f, con
 
 fn resolve_world_spawn(particle: Particle, config: SimConfig) -> Particle {
   if (config.world_solid_count == 0u || particle.pos_cohort.w < 0.0) { return particle; }
-  let resolved = resolve_world_penetration(particle.pos_cohort.xyz, particle.vel_id.xyz, config);
+  let resolved = resolve_world_penetration(particle.pos_cohort.xyz, particle.vel_id.xyz, particle.pos_cohort.w, config);
   var result = particle;
   result.pos_cohort = vec4f(resolved.position, select(-1.0, particle.pos_cohort.w, resolved.valid));
   result.vel_id = vec4f(resolved.velocity, particle.vel_id.w);
@@ -7307,7 +7307,7 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
         let direction = vec3f(cos(theta) * rr, z, sin(theta) * rr);
         let cohort = f32(config.paint_cohort);
         let candidate = clamp_into_shape(config.pointer_center + direction * config.pointer_radius * pow(max(0.0001, r3), 0.3333), config.domain_shape);
-        if (config.world_solid_count == 0u || point_is_free(candidate, config)) {
+        if (config.world_solid_count == 0u || point_is_free(candidate, cohort, config)) {
           particle.pos_cohort = vec4f(candidate, cohort);
           particle.vel_id = vec4f(direction * 0.004, select(0.0, hash(vec2f(cohort)), config.color_by_cohort == 1u));
         }
@@ -7588,7 +7588,7 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
             config.pointer_center + burst_dir * (brush_radius * 0.6 * pow(max(0.0001, r3), 0.3333)),
             config.domain_shape
           );
-          if (config.world_solid_count == 0u || point_is_free(burst_pos, config)) {
+          if (config.world_solid_count == 0u || point_is_free(burst_pos, cohort, config)) {
             particles_out[i].pos_cohort = vec4f(burst_pos, cohort);
             particles_out[i].vel_id = vec4f(burst_dir * (0.004 + brush_gain * 0.012), new_hue);
             return;
@@ -7681,7 +7681,7 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
     position = mix(particle.pos_cohort.xyz, position, motion_scale);
   }
   if (config.world_solid_count > 0u) {
-    let collision = collide_world_objects(particle.pos_cohort.xyz, position, velocity, config);
+    let collision = collide_world_objects(particle.pos_cohort.xyz, position, velocity, cohort, config);
     position = collision.position;
     velocity = collision.velocity;
   }
@@ -7756,9 +7756,9 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
     }
   }
   if (config.world_solid_count > 0u) {
-    let resolved = resolve_world_penetration(position, velocity, config);
+    let resolved = resolve_world_penetration(position, velocity, cohort, config);
     if (!resolved.valid) {
-      if (point_is_free(particle.pos_cohort.xyz, config)) {
+      if (point_is_free(particle.pos_cohort.xyz, cohort, config)) {
         particles_out[i] = Particle(particle.pos_cohort, vec4f(vec3f(0.0), new_hue));
       } else {
         particles_out[i] = Particle(vec4f(resolved.position, -1.0), vec4f(vec3f(0.0), new_hue));

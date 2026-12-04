@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_WORLD_FORCES, WORLD_FORCE_COUNT_WORD, WORLD_SOLID_COUNT_WORD, WORLD_MATERIAL_START_WORD, WORLD_FORCE_START_WORD, WORLD_FORCE_WORDS, WORLD_FORCE_UNIFORM_BYTES, worldObjectSignedDistance, sanitizeWorldForces, writeWorldForceUniforms } from "../worldForces";
+import { MAX_WORLD_FORCES, WORLD_FORCE_COUNT_WORD, WORLD_SOLID_COUNT_WORD, WORLD_MATERIAL_START_WORD, WORLD_FORCE_START_WORD, WORLD_FORCE_WORDS, WORLD_FORCE_UNIFORM_BYTES, blocksWorldCohort, worldObjectSignedDistance, sanitizeWorldForces, writeWorldForceUniforms } from "../worldForces";
 
 describe("world forces", () => {
   it("packs enabled forces in the aligned GPU uniform layout", () => {
@@ -77,5 +77,24 @@ describe("regional materials", () => {
     expect(u[WORLD_FORCE_START_WORD + 6]).toBe(1);
     expect(worldObjectSignedDistance([0.4, 0, 0], objects[1])).toBeLessThan(0);
     expect(worldObjectSignedDistance([0, 0.4, 0], objects[1])).toBeGreaterThan(0);
+  });
+});
+
+describe("cohort barriers", () => {
+  it("packs a box that blocks only its selected cohort even at zero restitution", () => {
+    const [barrier] = sanitizeWorldForces([{ id: "gate", kind: "cohort-barrier", blockedCohort: 42, shape: "box", strength: 0, halfExtents: [0.4, 0.1, 0.2] }]);
+    const buffer = new ArrayBuffer(WORLD_FORCE_UNIFORM_BYTES);
+    const u = new Uint32Array(buffer);
+    writeWorldForceUniforms(new Float32Array(buffer), u, [barrier]);
+    expect(u[WORLD_SOLID_COUNT_WORD]).toBe(1);
+    expect(Array.from(u.slice(WORLD_FORCE_START_WORD + 5, WORLD_FORCE_START_WORD + 8))).toEqual([11, 1, 42]);
+    expect(blocksWorldCohort(barrier, 42)).toBe(true);
+    expect(blocksWorldCohort(barrier, 41)).toBe(false);
+    expect(worldObjectSignedDistance([0.3, 0, 0], barrier)).toBeLessThan(0);
+    expect(worldObjectSignedDistance([0, 0.3, 0], barrier)).toBeGreaterThan(0);
+  });
+  it("bounds invalid cohort settings to supported IDs", () => {
+    const [low, high, invalid] = sanitizeWorldForces([{ id: "low", kind: "cohort-barrier", blockedCohort: -1 }, { id: "high", kind: "cohort-barrier", blockedCohort: 999 }, { id: "invalid", kind: "cohort-barrier", blockedCohort: NaN }]);
+    expect([low.blockedCohort, high.blockedCohort, invalid.blockedCohort]).toEqual([0, 127, 0]);
   });
 });
