@@ -452,7 +452,7 @@ const maxCameraPitch = 1.32;
 const minCameraPan = -4;
 const maxCameraPan = 4;
 const cameraPanFocal = 1.85 * 0.92;
-const boundaryShapes: [string, string][] = [["0", "Cube"], ["1", "Sphere"], ["2", "Cylinder"], ["3", "Pyramid"]];
+const domainShapes: [string, string][] = [["0", "Cube"], ["1", "Sphere"], ["2", "Cylinder"], ["3", "Pyramid"]];
 // Keep saved modulation steps in their original order. Value 2 has always been a swirling cloud.
 const spawnLayouts: [string, string][] = [
   ["0", "Grid"], ["2", "Swirling cloud"], ["4", "Helix"], ["5", "Disc"],
@@ -3612,16 +3612,16 @@ export function App() {
 
         <ControlGroup title="State">
           <ModeSelect
-            label="Boundary Shape"
+            label="Domain Shape"
             value={String(liveConfig.domainShape)}
-            options={boundaryShapes}
+            options={domainShapes}
             onChange={(value) => updateLiveConfig({ domainShape: Number(value) as LiveGpu3dConfig["domainShape"] })}
           />
           <ModeSlider
-            label="Boundary Shape"
+            label="Domain Shape"
             testId="domain-shape-slider"
             value={String(liveConfig.domainShape)}
-            options={boundaryShapes}
+            options={domainShapes}
             onChange={(value) => updateLiveConfig({ domainShape: Number(value) as LiveGpu3dConfig["domainShape"] })}
           />
           <ModeSelect
@@ -3637,6 +3637,7 @@ export function App() {
             options={spawnLayouts}
             onChange={(value) => updateLiveConfig({ initialConditions: Number(value) as LiveGpu3dConfig["initialConditions"] })}
           />
+          <p className="control-note">Domain Shape is the containment volume. Spawn Layout is the initial particle distribution.</p>
           <ModeSelect
             label="Boundary"
             value={String(liveConfig.boundaryMode)}

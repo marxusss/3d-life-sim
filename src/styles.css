@@ -912,6 +912,13 @@ button.active {
   border-top: 1px solid rgba(170, 223, 211, 0.13);
 }
 
+.control-note {
+  margin: -2px 0 8px;
+  color: #8fa5aa;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
 .control-group-title {
   margin-bottom: 8px;
   color: #8fa5aa;

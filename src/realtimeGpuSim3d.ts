@@ -5739,7 +5739,9 @@ function sameRule(a: number[] = [], b: number[] = []): boolean {
   return true;
 }
 
-function createInitialParticles(config: LiveGpu3dConfig, particleOffset = 0, particleCount = config.particleCount): Float32Array {
+// Pure seed/respawn layout in particle-buffer order (8 floats per particle). Exported so the
+// containment tests can check every shape/layout combination against the same code the GPU seeds from.
+export function createInitialParticles(config: LiveGpu3dConfig, particleOffset = 0, particleCount = config.particleCount): Float32Array {
   const particles = new Float32Array(particleCount * particleFloatCount);
   for (let i = 0; i < particleCount; i += 1) {
     const id = particleOffset + i;
@@ -5766,7 +5768,7 @@ function initialParticleColor(cohort: number, config: LiveGpu3dConfig): [number,
   return [Math.fround(hue), 0.8, 1, 0.045];
 }
 
-function domainSdf(p: readonly [number, number, number], shape: number): number {
+export function domainSdf(p: readonly [number, number, number], shape: number): number {
   if (shape === 1) return Math.hypot(p[0], p[1], p[2]) - 1;
   if (shape === 2) {
     const dRadial = Math.hypot(p[0], p[2]) - 1;
@@ -5783,16 +5785,32 @@ function domainSdf(p: readonly [number, number, number], shape: number): number 
   return Math.hypot(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qy, qz), 0);
 }
 
-function clampIntoShape(p: [number, number, number], shape: number): [number, number, number] {
-  if (shape === 0) return p;
-  const d = domainSdf(p, shape);
-  if (d <= 0) return p;
-  const e = 0.0015;
-  const nx = domainSdf([p[0] + e, p[1], p[2]], shape) - domainSdf([p[0] - e, p[1], p[2]], shape);
-  const ny = domainSdf([p[0], p[1] + e, p[2]], shape) - domainSdf([p[0], p[1] - e, p[2]], shape);
-  const nz = domainSdf([p[0], p[1], p[2] + e], shape) - domainSdf([p[0], p[1], p[2] - e], shape);
-  const k = (d + 0.0005) / (Math.hypot(nx, ny, nz) || 1);
-  return [p[0] - nx * k, p[1] - ny * k, p[2] - nz * k];
+// Exact containment clamp. Projecting along the SDF gradient is only a single Newton step:
+// for shapes whose implicit surface is a max of planes (the pyramid) that step can leave the
+// point outside, and respawns then start outside the active domain. Clamping each axis to the
+// shape bounds is exact for every supported shape and is what every spawn/respawn uses.
+// The small inset keeps points just inside the surface instead of exactly on it.
+const domainShapeInset = 0.0005;
+
+export function clampIntoShape(p: [number, number, number], shape: number): [number, number, number] {
+  const limit = 1 - domainShapeInset;
+  if (shape === 1) {
+    const radius = Math.hypot(p[0], p[1], p[2]);
+    if (radius <= limit) return p;
+    const scale = limit / Math.max(radius, 0.000001);
+    return [p[0] * scale, p[1] * scale, p[2] * scale];
+  }
+  if (shape === 2) {
+    const radius = Math.hypot(p[0], p[2]);
+    const scale = radius > limit ? limit / Math.max(radius, 0.000001) : 1;
+    return [p[0] * scale, clampNumber(p[1], -limit, limit), p[2] * scale];
+  }
+  if (shape === 3) {
+    const y = clampNumber(p[1], -limit, limit);
+    const halfWidth = Math.max(0, (1 - y) * 0.5 - domainShapeInset);
+    return [clampNumber(p[0], -halfWidth, halfWidth), y, clampNumber(p[2], -halfWidth, halfWidth)];
+  }
+  return [clampNumber(p[0], -limit, limit), clampNumber(p[1], -limit, limit), clampNumber(p[2], -limit, limit)];
 }
 
 function initialParticle(id: number, config: LiveGpu3dConfig): { position: [number, number, number]; velocity: [number, number, number] } {
@@ -6344,16 +6362,37 @@ fn domain_sdf_normal(p: vec3f, shape: u32) -> vec3f {
   return safe_normalize(vec3f(dx, dy, dz));
 }
 
-// Pull a point onto/just inside the shape surface if it has left the shape; no-op for the cube.
+// Exact containment clamp, matching the CPU spawn clamp. Projecting along the SDF gradient is
+// only one Newton step and leaves pyramid points outside (the implicit surface is a max of
+// planes), so spawns and respawns could start outside the domain. Clamping each axis to the
+// shape bounds is exact for every supported shape.
+const DOMAIN_SHAPE_INSET: f32 = 0.0005;
+
 fn clamp_into_shape(p: vec3f, shape: u32) -> vec3f {
-  if (shape == 0u) {
-    return p;
+  let limit = 1.0 - DOMAIN_SHAPE_INSET;
+  if (shape == 1u) {
+    let radius = length(p);
+    if (radius <= limit) {
+      return p;
+    }
+    return p * (limit / max(radius, 0.000001));
   }
-  let d = domain_sdf(p, shape);
-  if (d <= 0.0) {
-    return p;
+  if (shape == 2u) {
+    var q = vec3f(p.x, clamp(p.y, -limit, limit), p.z);
+    let radius = length(q.xz);
+    if (radius > limit) {
+      let scale = limit / max(radius, 0.000001);
+      q.x = q.x * scale;
+      q.z = q.z * scale;
+    }
+    return q;
   }
-  return p - domain_sdf_normal(p, shape) * (d + 0.0005);
+  if (shape == 3u) {
+    let y = clamp(p.y, -limit, limit);
+    let half_width = max(0.0, (1.0 - y) * 0.5 - DOMAIN_SHAPE_INSET);
+    return vec3f(clamp(p.x, -half_width, half_width), y, clamp(p.z, -half_width, half_width));
+  }
+  return clamp(p, vec3f(-limit), vec3f(limit));
 }
 
 fn wrap_i(value: i32, size: u32) -> u32 {
@@ -6595,7 +6634,7 @@ fn reset_particle_raw(id: u32, config: SimConfig) -> Particle {
   return Particle(vec4f(wrap_domain_vec(pos), cohort), vec4f(vel, initial_particle_color(cohort, config).x));
 }
 
-// Wrapper: confine every spawn/respawn to the active domain shape (no-op for the cube).
+// Wrapper: confine every spawn/respawn to the active domain shape.
 fn reset_particle(id: u32, config: SimConfig) -> Particle {
   var particle = reset_particle_raw(id, config);
   particle.pos_cohort = vec4f(clamp_into_shape(particle.pos_cohort.xyz, config.domain_shape), particle.pos_cohort.w);
@@ -6960,7 +6999,10 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
   // layout transition reads as a smooth migration rather than a flash.
   if (config.morph_alpha > 0.0) {
     let morph_target = reset_particle(particle_id, config);
-    particles_out[i].pos_cohort = vec4f(mix(particle.pos_cohort.xyz, morph_target.pos_cohort.xyz, config.morph_alpha), particle.pos_cohort.w);
+    // Clamp the blended point too: if the particle started outside the (newly selected) domain,
+    // a straight blend toward an inside target can stay outside for the whole morph.
+    let morph_position = clamp_into_shape(mix(particle.pos_cohort.xyz, morph_target.pos_cohort.xyz, config.morph_alpha), config.domain_shape);
+    particles_out[i].pos_cohort = vec4f(morph_position, particle.pos_cohort.w);
     particles_out[i].vel_id = vec4f(mix(particle.vel_id.xyz, morph_target.vel_id.xyz, config.morph_alpha), particle.vel_id.w);
     return;
   }
@@ -7226,19 +7268,17 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
       let n = domain_sdf_normal(position, config.domain_shape);
       if (config.boundary_mode == 0u) {
         velocity = reflect(velocity, n);
-        position = position - n * (d + 0.0005);
       } else if (config.boundary_mode == 4u) {
-        position = position - n * (d + 0.0005);
         velocity = vec3f(0.0);
       } else if (config.boundary_mode == 5u) {
         velocity = velocity - n * d * 0.5;
-        position = position - n * (d + 0.0005);
       } else {
         // Wrap/portal/tube have no clean analogue on a curved domain — fall back to a bounce so
         // the cloud is actually contained by (and takes the form of) the selected shape.
         velocity = reflect(velocity, n);
-        position = position - n * (d + 0.0005);
       }
+      // Exact clamp, not a single gradient step: guarantees the written position is inside.
+      position = clamp_into_shape(position, config.domain_shape);
     }
   }
   particles_out[i].pos_cohort = vec4f(position, cohort);
