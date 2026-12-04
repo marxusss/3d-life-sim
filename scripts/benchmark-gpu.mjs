@@ -1,0 +1,96 @@
+import { chromium } from "@playwright/test";
+import { execFileSync, spawn } from "node:child_process";
+import { mkdir, writeFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
+
+const output = resolve(process.argv[2] ?? "results/gpu-benchmark.json");
+const port = Number(process.env.LIFESIM_BENCH_PORT ?? 4197);
+const url = "http://127.0.0.1:" + port;
+const flags = {
+  nativeClear: "__lifesimSetNativeBrushClear",
+  texture: "__lifesimSetFieldTextureSensing",
+  sort: "__lifesimSetParticleSort",
+  prepass: "__lifesimSetSplatPrepass",
+  computeSplat: "__lifesimSetComputeSplat"
+};
+const defaults = { nativeClear: false, texture: true, sort: true, prepass: true, computeSplat: true };
+const cases = [
+  ["baseline", defaults],
+  ["native-clear", { ...defaults, nativeClear: true }],
+  ["buffer-sensing", { ...defaults, texture: false }],
+  ["no-sort", { ...defaults, sort: false }],
+  ["no-splat-prepass", { ...defaults, prepass: false }],
+  ["no-compute-splat", { ...defaults, computeSplat: false }],
+  ["all-alternatives", { nativeClear: true, texture: false, sort: false, prepass: false, computeSplat: false }]
+];
+const workloads = [
+  { particleCount: 65536, config: { width: 64, height: 64, depth: 64, seed: 42 }, steps: 12, reps: 3, warmup: 8 },
+  { particleCount: 524288, config: { width: 128, height: 128, depth: 128, seed: 42 }, steps: 12, reps: 3, warmup: 8 }
+];
+const gpu = execFileSync("nvidia-smi", ["--query-gpu=name,driver_version,memory.total", "--format=csv,noheader"], { encoding: "utf8" }).trim();
+if (!/RTX 5090/i.test(gpu)) throw new Error("RTX 5090 required: " + gpu);
+const report = { schema: 1, sha: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(), host: process.env.COMPUTERNAME, gpu, started: new Date().toISOString(), workloads, cases, results: [], parity: [], failures: [] };
+await mkdir(dirname(output), { recursive: true });
+const save = () => writeFile(output, JSON.stringify(report, null, 2));
+const server = spawn(process.execPath, ["node_modules/vite/bin/vite.js", "preview", "--host", "127.0.0.1", "--port", String(port), "--strictPort"], { stdio: "inherit" });
+let browser;
+const pause = ms => new Promise(r => setTimeout(r, ms));
+try {
+  for (let i = 0; ; i++) {
+    if (server.exitCode !== null) throw new Error("Preview server exited");
+    try { if ((await fetch(url)).ok) break; } catch {}
+    if (i >= 100) throw new Error("Preview server unavailable");
+    await pause(250);
+  }
+  browser = await chromium.launch({ channel: process.env.LIFESIM_BROWSER ?? "msedge", headless: true, args: ["--enable-gpu", "--enable-unsafe-webgpu", "--disable-software-rasterizer"] });
+  report.browser = browser.version();
+  const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
+  const errors = [];
+  page.on("pageerror", e => errors.push(String(e)));
+  await page.goto(url + "/?skipAppCompute=1");
+  await page.waitForFunction(() => window.__lifesimBenchSteps && window.__lifesimSetNativeBrushClear && window.__lifesimDiagnostics?.().renderer?.renderer === "webgpu-live-3d", { timeout: 120000 }, { timeout: 120000 });
+  report.adapter = await page.evaluate(async () => {
+    const a = await navigator.gpu?.requestAdapter({ powerPreference: "high-performance" });
+    if (!a) return null;
+    const i = a.info;
+    return { vendor: i.vendor, architecture: i.architecture, device: i.device, description: i.description, fallback: i.isFallbackAdapter, features: [...a.features], limits: { maxStorageBufferBindingSize: a.limits.maxStorageBufferBindingSize, maxComputeWorkgroupsPerDimension: a.limits.maxComputeWorkgroupsPerDimension } };
+  });
+  if (!report.adapter || report.adapter.fallback || !/nvidia|10de|5090/i.test(JSON.stringify(report.adapter)) || /swiftshader|llvmpipe|software/i.test(JSON.stringify(report.adapter))) throw new Error("Hardware WebGPU adapter not verified: " + JSON.stringify(report.adapter));
+  await page.evaluate(() => window.__lifesimSetPlaying(false));
+  await page.waitForFunction(() => window.__lifesimDiagnostics?.().playing === false);
+  report.initial = await page.evaluate(() => window.__lifesimDiagnostics());
+  await save();
+  const setFlags = values => page.evaluate(({ flags, values }) => { for (const [name, fn] of Object.entries(flags)) { if (typeof window[fn] !== "function") throw new Error("Missing " + fn); window[fn](values[name]); } }, { flags, values });
+  for (const [name, values] of cases) {
+    await setFlags(values);
+    for (const workload of workloads) {
+      const result = await page.evaluate(opts => window.__lifesimBenchSteps(opts), workload);
+      if (!result || result.particleCount !== workload.particleCount || result.samples.length !== workload.reps || result.samples.some(x => !Number.isFinite(x) || x <= 0)) throw new Error("Invalid benchmark result " + name);
+      report.results.push({ name, flags: values, workload, result, medianStepMs: result.medianMs / result.steps, stepsPerSecond: result.steps * 1000 / result.medianMs });
+      await save();
+      console.log(JSON.stringify({ name, particleCount: result.particleCount, medianStepMs: result.medianMs / result.steps }));
+    }
+  }
+  for (const ecology of [false, true]) {
+    const opts = { particleCount: 8192, steps: 12, config: { width: 32, height: 32, depth: 32, seed: 42, speciesForce: ecology ? 0.5 : 0, predator: 0, alarm: 0, cyclicPursuit: 0 } };
+    await setFlags(defaults);
+    const reference = await page.evaluate(o => window.__lifesimHashParticles(o), opts);
+    await setFlags({ ...defaults, nativeClear: true });
+    const candidate = await page.evaluate(o => window.__lifesimHashParticles(o), opts);
+    const identical = !!reference && !!candidate && reference.hash === candidate.hash && reference.fieldHash === candidate.fieldHash;
+    report.parity.push({ ecology, opts, reference, candidate, identical });
+    await save();
+    if (!identical) report.failures.push("Native clear checkpoint differs: ecology=" + ecology);
+  }
+  report.pageErrors = errors;
+  if (errors.length) report.failures.push("Page errors occurred");
+  if (report.failures.length) throw new Error(report.failures.join("; "));
+} catch (error) {
+  report.failures.push(String(error));
+  throw error;
+} finally {
+  report.finished = new Date().toISOString();
+  await save();
+  await browser?.close();
+  server.kill();
+}
