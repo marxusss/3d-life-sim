@@ -808,7 +808,9 @@ const emergentSliderRanges = {
   flockAlign: { min: 0, max: 1, step: 0.01 },
   flockSeparate: { min: 0, max: 1, step: 0.01 },
   chemotaxis: { min: -1, max: 1, step: 0.01 },
+  runTumble: { min: 0, max: 1, step: 0.01 },
   quorumStrength: { min: 0, max: 1, step: 0.01 },
+  quorumArrest: { min: 0, max: 1, step: 0.01 },
   quorumThreshold: { min: 0, max: 1, step: 0.01 },
   leniaStrength: { min: 0, max: 1, step: 0.01 },
   leniaCenter: { min: 0, max: 1, step: 0.01 },
@@ -3596,7 +3598,9 @@ export function App() {
           <Slider label="Flock Align" value={liveConfig.flockAlign} {...emergentSliderRanges.flockAlign} testId="flock-align-slider" onChange={(flockAlign) => updateLiveConfig({ flockAlign })} />
           <Slider label="Flock Sep" value={liveConfig.flockSeparate} {...emergentSliderRanges.flockSeparate} testId="flock-separate-slider" onChange={(flockSeparate) => updateLiveConfig({ flockSeparate })} />
           <Slider label="Chemotaxis" value={liveConfig.chemotaxis} {...emergentSliderRanges.chemotaxis} testId="chemotaxis-slider" onChange={(chemotaxis) => updateLiveConfig({ chemotaxis })} />
+          <Slider label="Run & Tumble" value={liveConfig.runTumble} {...emergentSliderRanges.runTumble} testId="run-tumble-slider" onChange={(runTumble) => updateLiveConfig({ runTumble })} />
           <Slider label="Quorum" value={liveConfig.quorumStrength} {...emergentSliderRanges.quorumStrength} testId="quorum-strength-slider" onChange={(quorumStrength) => updateLiveConfig({ quorumStrength })} />
+          <Slider label="Quorum Arrest" value={liveConfig.quorumArrest} {...emergentSliderRanges.quorumArrest} testId="quorum-arrest-slider" onChange={(quorumArrest) => updateLiveConfig({ quorumArrest })} />
           <Slider label="Quorum Thr" value={liveConfig.quorumThreshold} {...emergentSliderRanges.quorumThreshold} testId="quorum-threshold-slider" onChange={(quorumThreshold) => updateLiveConfig({ quorumThreshold })} />
           <Slider label="Lenia" value={liveConfig.leniaStrength} {...emergentSliderRanges.leniaStrength} testId="lenia-strength-slider" onChange={(leniaStrength) => updateLiveConfig({ leniaStrength })} />
           <Slider label="Lenia Mu" value={liveConfig.leniaCenter} {...emergentSliderRanges.leniaCenter} testId="lenia-center-slider" onChange={(leniaCenter) => updateLiveConfig({ leniaCenter })} />
@@ -5580,7 +5584,9 @@ function sanitizeLiveConfig(value: unknown): LiveGpu3dConfig {
     flockAlign: finiteNumber(source.flockAlign, defaultLiveGpu3dConfig.flockAlign),
     flockSeparate: finiteNumber(source.flockSeparate, defaultLiveGpu3dConfig.flockSeparate),
     chemotaxis: finiteNumber(source.chemotaxis, defaultLiveGpu3dConfig.chemotaxis),
+    runTumble: finiteNumber(source.runTumble, defaultLiveGpu3dConfig.runTumble),
     quorumStrength: finiteNumber(source.quorumStrength, defaultLiveGpu3dConfig.quorumStrength),
+    quorumArrest: finiteNumber(source.quorumArrest, defaultLiveGpu3dConfig.quorumArrest),
     quorumThreshold: finiteNumber(source.quorumThreshold, defaultLiveGpu3dConfig.quorumThreshold),
     leniaStrength: finiteNumber(source.leniaStrength, defaultLiveGpu3dConfig.leniaStrength),
     leniaCenter: finiteNumber(source.leniaCenter, defaultLiveGpu3dConfig.leniaCenter),

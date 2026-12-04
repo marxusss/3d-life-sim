@@ -51,7 +51,9 @@ export type LiveGpu3dConfig = {
   flockAlign: number;      // Couzin/Vicsek velocity alignment to local flow -> murmurations
   flockSeparate: number;   // steer away from density gradient -> spacing / repulsion
   chemotaxis: number;      // climb (+) or descend (-) the density gradient
+  runTumble: number;       // biased random walk: long runs up-gradient, stochastic reorientation otherwise
   quorumStrength: number;  // ignition: above local-density threshold, boost emission + shift hue (contagious)
+  quorumArrest: number;    // above the quorum threshold, damp motion so dense patches lock in place
   quorumThreshold: number; // local density at which a particle "ignites"
   leniaStrength: number;   // Lenia continuous-CA growth term on the density field
   leniaCenter: number;     // Lenia growth kernel center (mu)
@@ -423,7 +425,9 @@ export const defaultLiveGpu3dConfig: LiveGpu3dConfig = {
   flockAlign: 0,
   flockSeparate: 0,
   chemotaxis: 0,
+  runTumble: 0,
   quorumStrength: 0,
+  quorumArrest: 0,
   quorumThreshold: 0.5,
   leniaStrength: 0,
   leniaCenter: 0.15,
@@ -451,10 +455,11 @@ const emptyStats: LiveFieldStats = {
 
 const particleFloatCount = 8;
 // Sim uniform buffer size in bytes. The classic engine used 176 (44 f32/u32 slots, indices 0..43).
-// The emergent-behavior knobs append at slots 43+, so the buffer grows to 256 (64 slots). When every
-// emergent knob is 0 the new slots are written but read by no shader branch, so sim output stays
-// byte-identical to the classic engine. Must equal the WGSL `struct SimConfig` size (rounded to 16).
-const SIM_UNIFORM_BYTES = 256;
+// The emergent-behavior knobs append at slots 43+, so the buffer grows to 272 (65 slots, WGSL size
+// 260 rounded up to 16). When every emergent knob is 0 the new slots are written but read by no
+// shader branch, so sim output stays byte-identical to the classic engine. Must equal the WGSL
+// `struct SimConfig` size (rounded to 16).
+const SIM_UNIFORM_BYTES = 272;
 const timestampQueryCount = 32;
 const timestampQueryBufferSize = 256;
 const fogTextureFormat: GPUTextureFormat = "rgba16float";
@@ -5314,6 +5319,8 @@ function encodeSimUniforms(
   const strafeMomentum = Number.isFinite(config.strafeMomentum) ? config.strafeMomentum : 0;
   f32[61] = clampNumber(strafeMomentum, 0, 1);
   f32[62] = config.cyclicPursuit ?? 0;
+  f32[63] = config.quorumArrest;
+  f32[64] = config.runTumble;
   return buffer;
 }
 
@@ -6177,6 +6184,9 @@ struct SimConfig {
   // Strafe momentum blend (slot 61). 0 = classic strafe-to-position; 1 = strafe folded into velocity.
   strafe_momentum: f32,
   cyclic_pursuit: f32,
+  // Additional emergent knobs (slots 63..64, appended so every earlier slot offset is unchanged).
+  quorum_arrest: f32,
+  run_tumble: f32,
 };
 
 struct FourierCenter {
@@ -7024,10 +7034,11 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
   }
   // Shared center-voxel sample for every field-reading emergent behavior (energy, the steering block,
   // and the gradient base). Computed at most once and only when something needs it, so the off-path
-  // adds no field sample and stays byte-identical. want_field/want_grad are reused below.
-  let want_field = config.mips > 0.0 || config.aniso_follow > 0.0 || config.flock_align > 0.0 || config.quorum_strength > 0.0;
+  // adds no field sample and stays byte-identical. want_field/want_grad/want_tumble are reused below.
+  let want_field = config.mips > 0.0 || config.aniso_follow > 0.0 || config.flock_align > 0.0 || config.quorum_strength > 0.0 || config.quorum_arrest > 0.0;
   let want_grad = config.flock_separate > 0.0 || abs(config.chemotaxis) > 0.0;
-  let need_center = config.energy > 0.0 || want_field || want_grad;
+  let want_tumble = config.run_tumble > 0.0;
+  let need_center = config.energy > 0.0 || want_field || want_grad || want_tumble;
   var center_field = vec4f(0.0);
   if (need_center) {
     center_field = sample_field(particle.pos_cohort.xyz);
@@ -7107,10 +7118,11 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
       velocity = velocity + kick_dir * (config.restlessness * 0.004 * deficit * time_scale);
     }
   }
-  // --- Emergent behaviors: field-driven velocity steering + quorum ignition. Reuses center_field
-  // (sampled once above). want_field/want_grad were computed above; when both are false nothing here
-  // runs, so velocity/hue/displacement are untouched and the step is byte-identical. ---
-  if (want_field || want_grad) {
+  // --- Emergent behaviors: field-driven velocity steering, quorum ignition/arrest, and a biased
+  // random walk. Reuses center_field (sampled once above). want_field/want_grad/want_tumble were
+  // computed above; when all are false nothing here runs, so velocity/hue/displacement are untouched
+  // and the step is byte-identical. ---
+  if (want_field || want_grad || want_tumble) {
     let epos = particle.pos_cohort.xyz;
     let local_density = center_field.w;
     let speed0 = length(velocity);
@@ -7150,6 +7162,14 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
         velocity = velocity + (cur / cmag2) * speed0 * ignite * config.quorum_strength * 0.4;
       }
     }
+    if (config.quorum_arrest > 0.0) {
+      // Quorum-regulated motility arrest: above the same density threshold, self-propulsion is
+      // damped so the quorate patch stops spreading and locks into a persistent aggregate. The
+      // threshold response is what separates this from the smooth crowd slowdown of MIPS.
+      let dens_norm = local_density / (local_density + DENSITY_HALF);
+      let quorate = smoothstep(config.quorum_threshold, config.quorum_threshold + 0.1, dens_norm);
+      velocity = velocity * (1.0 - config.quorum_arrest * quorate * 0.95);
+    }
     if (want_grad) {
       // Forward-difference gradient: reuse center_field as the base, so 3 extra samples instead of 6.
       let h = 2.0 / max(1.0, f32(config.width));
@@ -7171,13 +7191,34 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
         }
       }
     }
+    if (want_tumble) {
+      // Run-and-tumble chemotaxis: no direct steering. Each step a particle may reorient to a random
+      // direction; comparing density ahead and behind along the current run lengthens runs that
+      // climb the gradient and leaves runs that descend it at the base rate. The result is a biased
+      // random walk (E. coli's strategy) rather than the deterministic gradient climb above.
+      let tumble_len = length(velocity);
+      let tumble_dir = select(forward, velocity / max(tumble_len, 0.000001), tumble_len > 0.0001);
+      let probe = 2.0 / max(1.0, f32(config.width));
+      let ahead = sample_field(epos + tumble_dir * probe).w;
+      let behind = sample_field(epos - tumble_dir * probe).w;
+      let climb = clamp((ahead - behind) / (ahead + behind + DENSITY_HALF), -1.0, 1.0);
+      let run_bias = 1.0 - 0.85 * max(0.0, climb);
+      let run_seed = f32(particle_id % 1048576u) * 0.7548776662 + f32(config.timestep % 16384u) * 3.9375 + f32(config.seed % 65536u) * 0.0007;
+      if (hash(vec2f(run_seed, 11.0)) < config.run_tumble * 0.12 * run_bias) {
+        let theta = hash(vec2f(run_seed, 17.0)) * 2.0 * PI;
+        let z = hash(vec2f(run_seed, 19.0)) * 2.0 - 1.0;
+        let r = sqrt(max(0.0, 1.0 - z * z));
+        let turn_dir = vec3f(cos(theta) * r, sin(theta) * r, z);
+        velocity = turn_dir * max(tumble_len, 0.0005);
+      }
+    }
   }
   // __ECOLOGY_FORCES__ (replaced with species/predator/alarm steering in the ecology shader variant)
   // Runaway guard: the field-following terms add velocity along the deposited current and can compound
   // when stacked at low drag. Bound the final speed whenever any emergent steering is active (gated so
   // the off-path is untouched / byte-identical). Covers both this base shader and the ecology variant
   // (ecology forces are injected just above at the marker).
-  if (want_field || want_grad || config.species_force > 0.0 || config.predator > 0.0 || config.alarm > 0.0) {
+  if (want_field || want_grad || want_tumble || config.species_force > 0.0 || config.predator > 0.0 || config.alarm > 0.0) {
     let vmag = length(velocity);
     if (vmag > EMERGENT_VMAX) {
       velocity = velocity * (EMERGENT_VMAX / vmag);

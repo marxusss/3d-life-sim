@@ -14,7 +14,9 @@ describe("emergent behaviors", () => {
       "flockAlign",
       "flockSeparate",
       "chemotaxis",
+      "runTumble",
       "quorumStrength",
+      "quorumArrest",
       "leniaStrength",
       "speciesForce",
       "cyclicPursuit",
@@ -35,6 +37,8 @@ describe("emergent behaviors", () => {
     expect(update).toContain("config.flock_separate > 0.0");
     expect(update).toContain("abs(config.chemotaxis) > 0.0");
     expect(update).toContain("config.quorum_strength > 0.0");
+    expect(update).toContain("config.quorum_arrest > 0.0");
+    expect(update).toContain("config.run_tumble > 0.0");
     expect(update).toContain("config.energy > 0.0");
   });
 
@@ -58,5 +62,19 @@ describe("emergent behaviors", () => {
     expect(eco).toContain("config.cyclic_pursuit > 0.0");
     expect(eco).toContain("@group(0) @binding(6) var<storage, read> eco_field");
     expect(eco).not.toContain("__ECOLOGY_FORCES__");
+  });
+
+  it("run-and-tumble reorients randomly and biases runs by the density ahead", () => {
+    const update = liveShaderSources.particleUpdate;
+    expect(update).toContain("let ahead = sample_field(epos + tumble_dir * probe).w;");
+    expect(update).toContain("let behind = sample_field(epos - tumble_dir * probe).w;");
+    expect(update).toContain("hash(vec2f(run_seed, 17.0))");
+    expect(update).toContain("velocity = turn_dir * max(tumble_len, 0.0005);");
+  });
+
+  it("quorum arrest reuses the quorum threshold and damps velocity above it", () => {
+    const update = liveShaderSources.particleUpdate;
+    expect(update).toContain("let quorate = smoothstep(config.quorum_threshold, config.quorum_threshold + 0.1, dens_norm);");
+    expect(update).toContain("velocity = velocity * (1.0 - config.quorum_arrest * quorate * 0.95);");
   });
 });
