@@ -47,7 +47,7 @@ function rayOrigin(camera: CameraMath3d): [number, number, number] {
 
 export function projectWorldToNdc(position: Vec3, camera: CameraMath3d): [number, number, number] {
   const cameraPosition = worldToCamera(position, camera);
-  const depth = Math.max(0.62, camera.distance + cameraPosition[2]);
+  const depth = Math.max(0.05, camera.distance + cameraPosition[2]);
   const perspective = 1.85 / depth;
   const focal = cameraFocal(camera) / depth;
   return [

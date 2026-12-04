@@ -17,6 +17,7 @@ import type { ParticlePick } from "./gpuParticlePicking";
 import { decodeWorldSnapshot, encodeWorldSnapshot } from "./worldSnapshot";
 import { WorldSnapshotPanel } from "./WorldSnapshotPanel";
 import { WorldForcePanel } from "./WorldForcePanel";
+import { WorldObjectOverlay } from "./WorldObjectOverlay";
 import { sanitizeWorldForces } from "./worldForces";
 import {
   defaultGpuSim3dConfig,
@@ -1212,6 +1213,9 @@ export function App() {
   const [controlsState, setControls] = useState<RenderControls>(initialLiveState.controls);
   const [selectedPresetId, setSelectedPresetId] = useState(initialLiveState.presetId);
   const [liveConfig, setLiveConfig] = useState<LiveGpu3dConfig>(initialLiveState.config);
+  const [worldEditor, setWorldEditor] = useState(false);
+  const [selectedWorldForce, setSelectedWorldForce] = useState("");
+  const lastBrushPoint = useRef<[number, number, number] | null>(null);
   const [playing, setPlaying] = useState(initialPlaying);
   const [timelineEnabled, setTimelineEnabled] = useState(pendingRestore?.settings.ui.timeline.enabled ?? false);
   const [overlay, setOverlay] = useState(pendingRestore?.settings.ui.overlay ?? false);
@@ -3519,6 +3523,7 @@ export function App() {
     }
     if (!pointerBrushRef.current.active || pointerBrushRef.current.pointerId !== pointerId) return;
     pointerBrushRef.current.center = center;
+    lastBrushPoint.current = center;
     liveRendererRef.current.setPointerInteraction({
       tool,
       center,
@@ -3829,6 +3834,7 @@ export function App() {
           onLostPointerCapture={endTumble}
           onAuxClick={(event) => event.preventDefault()}
         />
+        {worldEditor && <WorldObjectOverlay canvas={canvasRef} camera={cameraRef} forces={liveConfig.worldForces ?? []} selected={selectedWorldForce} select={setSelectedWorldForce} update={worldForces => updateLiveConfig({ worldForces: sanitizeWorldForces(worldForces) })} />}
         {pointerTool !== "orbit" ? (
           <div className="pointer-tool-hint" data-testid="pointer-tool-hint" role="status">
             <strong>{pointerToolLabel(pointerTool)}</strong>
@@ -3972,7 +3978,8 @@ export function App() {
         </ControlGroup>
 
         <ControlGroup title="World forces">
-          <WorldForcePanel forces={liveConfig.worldForces ?? []} update={worldForces => updateLiveConfig({ worldForces: sanitizeWorldForces(worldForces) })} brushCenter={() => pointerBrushRef.current.center} />
+          <Checkbox label="World editor overlay" checked={worldEditor} onChange={setWorldEditor} testId="world-editor-checkbox" />
+          <WorldForcePanel forces={liveConfig.worldForces ?? []} selected={selectedWorldForce} select={setSelectedWorldForce} update={worldForces => updateLiveConfig({ worldForces: sanitizeWorldForces(worldForces) })} brushCenter={() => lastBrushPoint.current} />
         </ControlGroup>
         <ControlGroup title="World snapshots">
           <WorldSnapshotPanel save={saveWorld} load={loadWorld} />

@@ -1237,3 +1237,6 @@ button.active {
   }
 
 }
+
+.world-object-overlay { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; user-select: none; touch-action: none; }
+.world-object-handle { pointer-events: auto; cursor: move; touch-action: none; }

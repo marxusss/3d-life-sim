@@ -1,8 +1,6 @@
-import { useState } from "react";
 import { MAX_WORLD_FORCES, worldForceKinds, type WorldForce, type WorldForceKind } from "./worldForces";
 
-export function WorldForcePanel({ forces, update, brushCenter }: { forces: WorldForce[]; update: (next: WorldForce[]) => void; brushCenter: () => [number, number, number] | null }) {
-  const [selected, setSelected] = useState("");
+export function WorldForcePanel({ forces, selected, select, update, brushCenter }: { forces: WorldForce[]; selected: string; select: (id: string) => void; update: (next: WorldForce[]) => void; brushCenter: () => [number, number, number] | null }) {
   const force = forces.find(item => item.id === selected) ?? forces[0];
   const patch = (change: Partial<WorldForce>) => {
     if (force) update(forces.map(item => item.id === force.id ? { ...item, ...change } : item));
@@ -11,7 +9,7 @@ export function WorldForcePanel({ forces, update, brushCenter }: { forces: World
     if (forces.length >= MAX_WORLD_FORCES) return;
     const id = crypto.randomUUID();
     update([...forces, { id, kind, center: [0, 0, 0], radius: 0.28, strength: 0.6, enabled: true }]);
-    setSelected(id);
+    select(id);
   };
   return <div data-testid="world-force-panel">
     <div className="settings-actions">
@@ -19,7 +17,7 @@ export function WorldForcePanel({ forces, update, brushCenter }: { forces: World
     </div>
     <p>{forces.length} / {MAX_WORLD_FORCES} force objects</p>
     {force && <>
-      <label>Object <select data-testid="world-force-select" value={force.id} onChange={event => setSelected(event.target.value)}>
+      <label>Object <select data-testid="world-force-select" value={force.id} onChange={event => select(event.target.value)}>
         {forces.map((item, index) => <option value={item.id} key={item.id}>{index + 1}: {item.kind}{item.enabled ? "" : " (off)"}</option>)}
       </select></label>
       <label><input type="checkbox" checked={force.enabled} onChange={event => patch({ enabled: event.target.checked })} /> Enabled</label>
@@ -38,7 +36,7 @@ export function WorldForcePanel({ forces, update, brushCenter }: { forces: World
         <button type="button" disabled={forces.length >= MAX_WORLD_FORCES} onClick={() => {
           const id = crypto.randomUUID();
           update([...forces, { ...force, id, center: [...force.center] }]);
-          setSelected(id);
+          select(id);
         }}>Duplicate</button>
         <button type="button" data-testid="delete-world-force" onClick={() => update(forces.filter(item => item.id !== force.id))}>Delete</button>
       </div>

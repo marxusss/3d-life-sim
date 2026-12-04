@@ -55,3 +55,7 @@ Persistent attract, repel and vortex objects now use a bounded uniform list (16 
 ### Particle-pool editing foundation
 
 Negative cohort marks an inactive slot; erase deactivates rather than reseeding, paint activates vacant slots in a chosen cohort, and the next-reset population fraction reserves capacity. All simulation deposit and particle-update paths, render splats, density, support, ribbons and picking exclude inactive slots. The original 32-byte particle layout is retained. Capacity remains fixed, active-count compaction and unique per-lifetime identities are future work. Brush actions require stepping; trail history decays naturally. Verification pending.
+
+### World editor viewport foundation
+
+Optional world-space sphere wireframes, selectable markers, axis translation handles, G/S with X/Y/Z constraints for translation, Shift+D duplication, Delete, and confirm/cancel. The overlay is separate from beauty rendering and has no per-particle shader cost. Spherical forces have no meaningful rotation; rotation and nonuniform scale are deferred until non-spherical geometry. No claim of hardware verification yet.
