@@ -481,6 +481,32 @@ try {
   report.inheritedActivity = { mutated: mutated.metabolismStats, inherited: inherited.metabolismStats, expectedActivity };
   console.log("INHERITED_ACTIVITY " + JSON.stringify(report.inheritedActivity));
   await save();
+  const selectionSettings = { ...reproductiveSettings, initialEnergy: 0.5, initialFood: 1, basalCost: 0.125, intake: 0.25, replenishment: 1, reproductionThreshold: 0.75, offspringEnergy: 0.25, mutationProbability: 0 };
+  const selectionSeeds = flip => Array.from({ length: 8 }, (_, i) => ({
+    position: [-0.7 + 0.2*i, 0, 0], velocity: [0,0,0], cohort: 0,
+    metabolicActivity: (i % 2 === 0) !== flip ? 0.5 : 1.5, storedEnergy: 0.5
+  }));
+  const selectionProbe = (rich, flip, steps, snapshotRoundTrip = false) => probeMaterial([], {
+    ...foodOptions, steps: 1, settleSteps: steps - 1, snapshotRoundTrip,
+    config: { ...metabolicConfig, metabolism: { ...selectionSettings, initialFood: rich ? 1 : 0, replenishment: rich ? 1 : 0 } },
+    seedParticles: selectionSeeds(flip)
+  });
+  const summarizeSelection = probe => {
+    const lifetimes = probe?.metabolismStats?.lifetimes ?? [];
+    return { population: lifetimes.length, low: lifetimes.filter(l => l.metabolicActivity === 0.5).length, high: lifetimes.filter(l => l.metabolicActivity === 1.5).length, maxGeneration: probe?.metabolismStats?.maxGeneration, meanActivity: probe?.metabolismStats?.meanActivity, energy: probe?.metabolismStats?.energyUnits };
+  };
+  const trials = [];
+  for (const flip of [false, true]) {
+    const rich = await selectionProbe(true, flip, 8);
+    const scarce = await selectionProbe(false, flip, 5);
+    const replay = await selectionProbe(true, flip, 8, true);
+    trials.push({ flip, rich: summarizeSelection(rich), scarce: summarizeSelection(scarce), replay: summarizeSelection(replay) });
+    if (!rich || !scarce || !replay || JSON.stringify(rich.metabolismStats) !== JSON.stringify(replay.metabolismStats)) throw new Error("Selection trial snapshot replay mismatch");
+  }
+  report.naturalSelection = { initial: { low: 4, high: 4, meanActivity: 1 }, trials };
+  console.log("NATURAL_SELECTION " + JSON.stringify(report.naturalSelection));
+  await save();
+  if (trials.some(t => t.rich.high <= t.rich.low || t.rich.high <= 4 || t.rich.maxGeneration < 2 || t.scarce.high !== 0 || t.scarce.low !== 4 || t.scarce.meanActivity !== 0.5)) throw new Error("Controlled selection or multigeneration inheritance regression");
   report.pageErrors = errors;
   if (errors.length) report.failures.push("Page errors occurred");
   if (report.failures.length) throw new Error(report.failures.join("; "));

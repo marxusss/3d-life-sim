@@ -18,7 +18,7 @@ import { decodeWorldSnapshot, encodeWorldSnapshot } from "./worldSnapshot";
 import { WorldSnapshotPanel } from "./WorldSnapshotPanel";
 import { WorldForcePanel } from "./WorldForcePanel";
 import { ResourceMetabolismPanel } from "./ResourceMetabolismPanel";
-import { RESOURCE_UNIT, sanitizeMetabolism, type LifetimeRecord } from "./resourceMetabolism";
+import { ACTIVITY_UNIT, LINEAGE_WORDS, MIN_ACTIVITY, MAX_ACTIVITY, RESOURCE_UNIT, sanitizeMetabolism, type LifetimeRecord } from "./resourceMetabolism";
 import { CohortRulePanel } from "./CohortRulePanel";
 import { sanitizeCohortRules } from "./cohortRules";
 import { WorldObjectOverlay } from "./WorldObjectOverlay";
@@ -237,7 +237,7 @@ declare global {
       measureField?: boolean;
       measureMetabolism?: boolean;
       snapshotRoundTrip?: boolean;
-      seedParticles?: { position: [number, number, number]; velocity: [number, number, number]; cohort: number }[];
+      seedParticles?: { position: [number, number, number]; velocity: [number, number, number]; cohort: number; metabolicActivity?: number; storedEnergy?: number }[];
       config?: Partial<LiveGpu3dConfig>;
       stepConfig?: Partial<LiveGpu3dConfig>;
     }) => Promise<{
@@ -2666,10 +2666,21 @@ export function App() {
         if (options.seedParticles) {
           const state = await sim.captureWorld();
           state.particles.fill(0);
+          if (state.metabolism) { state.metabolism.energy.fill(0); state.metabolism.lineage?.fill(0); state.metabolism.activity?.fill(0); }
           for (let k = 3; k < state.particles.length; k += PARTICLE_STRIDE) state.particles[k] = -1;
           for (let i = 0; i < Math.min(options.seedParticles.length, state.ids.length); i++) {
             const item = options.seedParticles[i];
             state.particles.set([...item.position, item.cohort, ...item.velocity, 0], i * PARTICLE_STRIDE);
+            if (item.metabolicActivity !== undefined || item.storedEnergy !== undefined) {
+              if (!state.metabolism?.lineage || !state.metabolism.activity) throw new Error("Seeded activity requires enabled metabolism");
+              const id = state.ids[i];
+              const activity = item.metabolicActivity ?? 1;
+              const energy = item.storedEnergy ?? probeConfig.metabolism?.initialEnergy ?? 0.5;
+              if (!Number.isFinite(activity) || !Number.isFinite(energy) || energy <= 0 || energy > 1) throw new Error("Invalid seeded lifetime");
+              state.metabolism.energy[id] = Math.max(1, Math.round(energy * RESOURCE_UNIT));
+              state.metabolism.lineage[id * LINEAGE_WORDS] = 1;
+              state.metabolism.activity[id] = Math.max(MIN_ACTIVITY, Math.min(MAX_ACTIVITY, Math.round(activity * ACTIVITY_UNIT)));
+            }
           }
           state.previousParticles.set(state.particles);
           await sim.restoreWorld(canvas, state);
