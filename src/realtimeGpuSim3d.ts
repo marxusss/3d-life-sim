@@ -1,5 +1,6 @@
 import type { ParticleBlendMode, ParticleColorMode, RenderControls, TrailColorMode } from "./renderControls";
 import { PARTICLE_STRIDE } from "./particleInspection";
+import type { WorldState } from "./worldSnapshot";
 import { referenceRayResolution, resizeCanvasToDisplayResolution } from "./renderTarget";
 import { writePointerUniforms, type PointerInteraction } from "./pointerInteraction";
 import { requestHighPerformanceWebGpuAdapter } from "./webgpu";
@@ -1815,7 +1816,7 @@ export class RealtimeGpuSim3d {
         }),
         sortIdBuffer: device.createBuffer({
           size: count * 4,
-          usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
+          usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC
         }),
         sortScratchBuffer: device.createBuffer({
           size: particleBufferByteLength({ particleCount: count }),
@@ -3281,6 +3282,58 @@ export class RealtimeGpuSim3d {
       height: this.config.height,
       depth: this.config.depth
     };
+  }
+
+  async captureWorld(): Promise<WorldState> {
+    if (!this.device || !this.particleChunks.length || this.fieldBuffers.length !== 2) {
+      throw new Error("World is not initialized");
+    }
+    const count = this.config.particleCount;
+    const particles = new Float32Array(count * PARTICLE_STRIDE);
+    const previousParticles = new Float32Array(count * PARTICLE_STRIDE);
+    const ids = new Uint32Array(count);
+    for (const chunk of this.particleChunks) {
+      const floats = chunk.count * PARTICLE_STRIDE;
+      particles.set(await this.readBackF32(chunk.buffers[this.readIndex], floats), chunk.offset * PARTICLE_STRIDE);
+      previousParticles.set(await this.readBackF32(chunk.buffers[this.writeIndex], floats), chunk.offset * PARTICLE_STRIDE);
+      const raw = await this.readBackF32(chunk.sortIdBuffer, chunk.count);
+      ids.set(new Uint32Array(raw.buffer, raw.byteOffset, chunk.count), chunk.offset);
+    }
+    const field = await this.readBackF32(this.fieldBuffers[this.readIndex], this.voxelCount() * 4);
+    const previousField = await this.readBackF32(this.fieldBuffers[this.writeIndex], this.voxelCount() * 4);
+    const ecology = this.ecologyFieldBuffer ? await this.readBackF32(this.ecologyFieldBuffer, this.voxelCount() * 4) : null;
+    return { config: structuredClone(this.config), timestep: this.timestep, simulationTime: this.simulationTime,
+      accumulator: this.simStepAccumulator, renderLerpT: this.renderLerpT, morphStepsRemaining: this.morphStepsRemaining,
+      particles, previousParticles, ids, field, previousField, ecology };
+  }
+
+  async restoreWorld(canvas: HTMLCanvasElement, state: WorldState): Promise<void> {
+    await this.reset();
+    await this.ensureInitialized(canvas, state.config);
+    await this.ensureEcologyResources();
+    const device = this.device!;
+    for (const chunk of this.particleChunks) {
+      const start = chunk.offset * PARTICLE_STRIDE;
+      const end = (chunk.offset + chunk.count) * PARTICLE_STRIDE;
+      device.queue.writeBuffer(chunk.buffers[this.readIndex], 0, state.particles.subarray(start, end));
+      device.queue.writeBuffer(chunk.buffers[this.writeIndex], 0, state.previousParticles.subarray(start, end));
+      device.queue.writeBuffer(chunk.sortIdBuffer, 0, state.ids.subarray(chunk.offset, chunk.offset + chunk.count));
+    }
+    device.queue.writeBuffer(this.fieldBuffers[this.readIndex], 0, state.field);
+    device.queue.writeBuffer(this.fieldBuffers[this.writeIndex], 0, state.previousField);
+    if (state.ecology) {
+      this.ecologyFieldBuffer ??= device.createBuffer({ size: state.ecology.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC });
+      device.queue.writeBuffer(this.ecologyFieldBuffer, 0, state.ecology);
+    }
+    this.fieldTextureDirty = true;
+    this.timestep = state.timestep;
+    this.simulationTime = state.simulationTime;
+    this.simStepAccumulator = state.accumulator;
+    this.renderLerpT = state.renderLerpT;
+    this.morphStepsRemaining = state.morphStepsRemaining;
+    this.lastSortTimestep = -1;
+    this.setPointerInteraction(null);
+    await device.queue.onSubmittedWorkDone();
   }
 
   // Particle-only readback for camera tracking (skips the heavy field buffer).

@@ -1,0 +1,123 @@
+import type { LiveGpu3dConfig } from "./realtimeGpuSim3d";
+import type { RenderControls } from "./renderControls";
+import { PARTICLE_STRIDE } from "./particleInspection";
+import { maxLiveParticles, minLiveParticles } from "./particleLimits";
+import { maxVolumeSize, minVolumeSize } from "./volumeLimits";
+
+const magic = "LIFESIM-WORLD";
+const headerLimit = 1024 * 1024;
+
+export type WorldState = {
+  config: LiveGpu3dConfig;
+  timestep: number;
+  simulationTime: number;
+  accumulator: number;
+  renderLerpT: number;
+  morphStepsRemaining: number;
+  particles: Float32Array;
+  previousParticles: Float32Array;
+  ids: Uint32Array;
+  field: Float32Array;
+  previousField: Float32Array;
+  ecology: Float32Array | null;
+};
+
+export type WorldSnapshot = { state: WorldState; controls: RenderControls };
+
+type Metadata = Omit<WorldState, "particles" | "previousParticles" | "ids" | "field" | "previousField" | "ecology"> & {
+  magic: typeof magic;
+  version: 1;
+  controls: RenderControls;
+  ecologyPresent: boolean;
+};
+
+function integer(value: number, min: number, max: number): boolean {
+  return Number.isSafeInteger(value) && value >= min && value <= max;
+}
+
+function dimensions(config: LiveGpu3dConfig): { particles: number; field: number } {
+  if (!config || !integer(config.particleCount, minLiveParticles, maxLiveParticles) ||
+      ![config.width, config.height, config.depth].every(n => integer(n, minVolumeSize, maxVolumeSize))) {
+    throw new Error("Snapshot exceeds supported world dimensions");
+  }
+  return { particles: config.particleCount * PARTICLE_STRIDE, field: config.width * config.height * config.depth * 4 };
+}
+
+function validateMetadata(meta: Metadata): void {
+  if (!meta || meta.magic !== magic || meta.version !== 1 || typeof meta.ecologyPresent !== "boolean" ||
+      !meta.controls || typeof meta.controls !== "object" ||
+      !integer(meta.timestep, 0, 0xffffffff) ||
+      !Number.isFinite(meta.simulationTime) || meta.simulationTime < 0 ||
+      !Number.isFinite(meta.accumulator) || meta.accumulator < 0 || meta.accumulator >= 1 ||
+      !Number.isFinite(meta.renderLerpT) || meta.renderLerpT < 0 || meta.renderLerpT > 1 ||
+      !integer(meta.morphStepsRemaining, 0, 0xffffffff)) {
+    throw new Error("Invalid or unsupported world snapshot");
+  }
+  dimensions(meta.config);
+}
+
+export function validateWorldState(state: WorldState): void {
+  const sizes = dimensions(state.config);
+  if (state.particles.length !== sizes.particles || state.previousParticles.length !== sizes.particles ||
+      state.ids.length !== state.config.particleCount || state.field.length !== sizes.field ||
+      state.previousField.length !== sizes.field || (state.ecology && state.ecology.length !== sizes.field)) {
+    throw new Error("World snapshot buffer sizes do not match configuration");
+  }
+  for (const values of [state.particles, state.previousParticles, state.field, state.previousField, state.ecology]) {
+    if (values) for (const value of values) {
+      if (!Number.isFinite(value)) throw new Error("World snapshot contains non-finite simulation data");
+    }
+  }
+  const seen = new Uint8Array(state.ids.length);
+  for (const id of state.ids) {
+    if (id >= seen.length || seen[id]) throw new Error("World snapshot contains invalid particle IDs");
+    seen[id] = 1;
+  }
+}
+
+function bytes(values: Float32Array | Uint32Array): Uint8Array<ArrayBuffer> {
+  return new Uint8Array(values.buffer as ArrayBuffer, values.byteOffset, values.byteLength);
+}
+
+export function encodeWorldSnapshot(snapshot: WorldSnapshot): Blob {
+  const { state, controls } = snapshot;
+  const { particles, previousParticles, ids, field, previousField, ecology, ...rest } = state;
+  const metadata: Metadata = { ...rest, magic, version: 1, controls, ecologyPresent: ecology !== null };
+  validateMetadata(metadata);
+  validateWorldState(state);
+  const header = new TextEncoder().encode(JSON.stringify(metadata));
+  if (header.length > headerLimit) throw new Error("Snapshot header too large");
+  const prefix = new ArrayBuffer(4);
+  new DataView(prefix).setUint32(0, header.length, true);
+  return new Blob([prefix, header, bytes(particles), bytes(previousParticles), bytes(ids), bytes(field), bytes(previousField), ...(ecology ? [bytes(ecology)] : [])], { type: "application/octet-stream" });
+}
+
+export async function decodeWorldSnapshot(blob: Blob): Promise<WorldSnapshot> {
+  if (blob.size < 4) throw new Error("Truncated world snapshot");
+  const length = new DataView(await blob.slice(0, 4).arrayBuffer()).getUint32(0, true);
+  if (length === 0 || length > headerLimit || 4 + length > blob.size) throw new Error("Invalid snapshot header size");
+  const meta = JSON.parse(await blob.slice(4, 4 + length).text()) as Metadata;
+  validateMetadata(meta);
+  const sizes = dimensions(meta.config);
+  const expected = 4 + length + (sizes.particles * 2 + meta.config.particleCount + sizes.field * (meta.ecologyPresent ? 3 : 2)) * 4;
+  if (blob.size !== expected) throw new Error("World snapshot length mismatch");
+  let offset = 4 + length;
+  const read = async (count: number) => {
+    const end = offset + count * 4;
+    const buffer = await blob.slice(offset, end).arrayBuffer();
+    offset = end;
+    return buffer;
+  };
+  const state: WorldState = {
+    config: meta.config, timestep: meta.timestep, simulationTime: meta.simulationTime, accumulator: meta.accumulator,
+    renderLerpT: meta.renderLerpT, morphStepsRemaining: meta.morphStepsRemaining,
+    particles: new Float32Array(await read(sizes.particles)),
+    previousParticles: new Float32Array(await read(sizes.particles)),
+    ids: new Uint32Array(await read(meta.config.particleCount)),
+    field: new Float32Array(await read(sizes.field)),
+    previousField: new Float32Array(await read(sizes.field)),
+    ecology: meta.ecologyPresent ? new Float32Array(await read(sizes.field)) : null
+  };
+  validateWorldState(state);
+  return { state, controls: meta.controls };
+}

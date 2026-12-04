@@ -13,6 +13,8 @@ import {
 } from "./randomize";
 import type { RenderControls } from "./renderControls";
 import { cohortAt, inspectionRenderControls } from "./particleInspection";
+import { decodeWorldSnapshot, encodeWorldSnapshot } from "./worldSnapshot";
+import { WorldSnapshotPanel } from "./WorldSnapshotPanel";
 import {
   defaultGpuSim3dConfig,
   GpuSim3dSummary,
@@ -3046,6 +3048,72 @@ export function App() {
     };
   }, []);
 
+  const acquireWorldRenderer = useCallback(async () => {
+    if (replayActiveRef.current) throw new Error("Stop replay before editing the world");
+    for (let attempt = 0; renderBusyRef.current && attempt < 120; attempt += 1) {
+      await new Promise<void>(resolve => window.setTimeout(resolve, 16));
+    }
+    if (renderBusyRef.current) throw new Error("World renderer is busy");
+    renderBusyRef.current = true;
+  }, []);
+
+  const saveWorld = useCallback(async () => {
+    await acquireWorldRenderer();
+    try {
+      const state = await liveRendererRef.current.captureWorld();
+      const controls = smoothedRenderControls(controlsRef.current, cameraRef.current);
+      const blob = encodeWorldSnapshot({ state, controls });
+      await savePerformanceFile(`world-${state.timestep}.lifesim-world`, blob);
+    } finally {
+      renderBusyRef.current = false;
+    }
+  }, [acquireWorldRenderer]);
+
+  const loadWorld = useCallback(async (file: File) => {
+    const snapshot = await decodeWorldSnapshot(file);
+    const config = sanitizeLiveConfig(snapshot.state.config);
+    if (config.particleCount !== snapshot.state.config.particleCount || config.width !== snapshot.state.config.width ||
+        config.height !== snapshot.state.config.height || config.depth !== snapshot.state.config.depth) {
+      throw new Error("Snapshot dimensions are not supported by this build");
+    }
+    const controls = sanitizeRenderControls(snapshot.controls);
+    const canvas = canvasRef.current;
+    if (!canvas) throw new Error("World canvas unavailable");
+    await acquireWorldRenderer();
+    try {
+      playingRef.current = false;
+      setPlaying(false);
+      pendingLiveResetRef.current = false;
+      await liveRendererRef.current.restoreWorld(canvas, { ...snapshot.state, config });
+      liveConfigRef.current = config;
+      controlsRef.current = controls;
+      setLiveConfig(config);
+      setControls(controls);
+      cameraRef.current = { yaw: controls.cameraYaw, pitch: controls.cameraPitch, distance: controls.cameraDistance,
+        panX: controls.cameraPanX, panY: controls.cameraPanY, fov: controls.fov,
+        targetYaw: controls.cameraYaw, targetPitch: controls.cameraPitch, targetDistance: controls.cameraDistance,
+        targetPanX: controls.cameraPanX, targetPanY: controls.cameraPanY, targetFov: controls.fov };
+      timelineEnabledRef.current = false;
+      setTimelineEnabled(false);
+      timelineDispatch({ type: "play", playing: false });
+      timelineDispatch({ type: "scrub", frame: snapshot.state.timestep });
+      frameRef.current = snapshot.state.timestep;
+      setFrame(snapshot.state.timestep);
+      setCameraOrbit(false);
+      cameraOrbitRef.current = false;
+      setDemoMode(false);
+      demoModeRef.current = false;
+      trackerRef.current = new SwimmerTracker();
+      setTrackState({ active: false, members: 0 });
+      selectInspectionCohort(null);
+      const diagnostics = await liveRendererRef.current.render(canvas, controls, overlayRef.current, false, config, profileGpu);
+      liveDiagnosticsRef.current = diagnostics;
+      setLiveDiagnostics(diagnostics);
+    } finally {
+      renderBusyRef.current = false;
+    }
+  }, [acquireWorldRenderer, profileGpu, selectInspectionCohort, timelineDispatch]);
+
   const requestLiveReset = useCallback(() => {
     pendingLiveResetRef.current = true;
     liveDiagnosticsRef.current = null;
@@ -3855,6 +3923,9 @@ export function App() {
           <Slider label="P Slow Cut" value={controls.particleSlowCutoff} {...renderSliderRanges.particleSlowCutoff} testId="particle-slow-cutoff-slider" onChange={(particleSlowCutoff) => setControls((c) => ({ ...c, particleSlowCutoff }))} />
         </ControlGroup>
 
+        <ControlGroup title="World snapshots">
+          <WorldSnapshotPanel save={saveWorld} load={loadWorld} />
+        </ControlGroup>
         <ControlGroup title="Interact">
           <Checkbox label="Inspect Cohorts" checked={inspectionMode} testId="inspection-mode-checkbox" onChange={(enabled) => { inspectionModeRef.current = enabled; setInspectionMode(enabled); }} />
           {inspectionMode && <>
