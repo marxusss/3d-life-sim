@@ -118,6 +118,21 @@ try {
     await save();
     if (!identical) report.failures.push("Native clear checkpoint differs: ecology=" + ecology);
   }
+  await setFlags(defaults);
+  const beautyMode = await page.evaluate(() => window.__lifesimDiagnostics().controls.particleColorMode);
+  const inspect = page.getByTestId("inspection-mode-checkbox");
+  await page.locator("#control-panel summary", { hasText: "Interact" }).click();
+  await inspect.check();
+  await page.waitForFunction(() => window.__lifesimDiagnostics()?.renderer?.particleColorModel === "cohort");
+  await page.getByTestId("inspection-cohort-select").selectOption("0");
+  await page.getByTestId("inspection-isolation-select").selectOption("hide");
+  await page.waitForTimeout(400);
+  if ((await page.getByTestId("inspection-cohort-select").inputValue()) !== "0") throw new Error("Inspection selection failed");
+  await inspect.uncheck();
+  await page.waitForFunction(mode => window.__lifesimDiagnostics()?.renderer?.particleColorModel === mode, beautyMode);
+  report.inspectionSmoke = { cohortSelection: true, hideControl: true, restoredBeautyMode: beautyMode };
+  await save();
+  console.log("INSPECTION_SMOKE " + JSON.stringify(report.inspectionSmoke));
   report.pageErrors = errors;
   if (errors.length) report.failures.push("Page errors occurred");
   if (report.failures.length) throw new Error(report.failures.join("; "));
