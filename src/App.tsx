@@ -17,6 +17,8 @@ import type { ParticlePick } from "./gpuParticlePicking";
 import { decodeWorldSnapshot, encodeWorldSnapshot } from "./worldSnapshot";
 import { WorldSnapshotPanel } from "./WorldSnapshotPanel";
 import { WorldForcePanel } from "./WorldForcePanel";
+import { ResourceMetabolismPanel } from "./ResourceMetabolismPanel";
+import { sanitizeMetabolism } from "./resourceMetabolism";
 import { CohortRulePanel } from "./CohortRulePanel";
 import { sanitizeCohortRules } from "./cohortRules";
 import { WorldObjectOverlay } from "./WorldObjectOverlay";
@@ -233,6 +235,8 @@ declare global {
       settleSteps?: number;
       worldForces?: WorldForce[];
       measureField?: boolean;
+      measureMetabolism?: boolean;
+      snapshotRoundTrip?: boolean;
       seedParticles?: { position: [number, number, number]; velocity: [number, number, number]; cohort: number }[];
       config?: Partial<LiveGpu3dConfig>;
       stepConfig?: Partial<LiveGpu3dConfig>;
@@ -256,6 +260,7 @@ declare global {
       insideSolidsAfter: number;
       meanActiveSpeed: number;
       fieldDensitySum: number | null;
+      metabolismStats?: { energyUnits: number; foodUnits: number; energized: number; voxelCount: number; nonzeroEnergy?: number[] };
       activePositions?: number[][];
     } | null>;
   }
@@ -2699,6 +2704,10 @@ export function App() {
         };
         const brushResult = await sim.captureParticles(TRACKING_PARTICLE_READBACK_LIMIT);
         if (!brushResult) throw new Error("Pointer probe could not capture brush result");
+        if (options.snapshotRoundTrip) {
+          const snapshot = await decodeWorldSnapshot(encodeWorldSnapshot({ state: await sim.captureWorld(), controls: controlsRef.current }));
+          await sim.restoreWorld(canvas, snapshot.state);
+        }
         if ((options.settleSteps ?? 0) > 0) await sim.advanceSteps(canvas, stepConfig, clampInteger(options.settleSteps, 0, 240));
         const afterParticles = await sim.captureParticles(TRACKING_PARTICLE_READBACK_LIMIT);
         if (!afterParticles) throw new Error("Pointer probe could not capture the result particles");
@@ -2740,6 +2749,7 @@ export function App() {
           insideSolidsAfter: insideSolids(afterParticles),
           meanActiveSpeed: speedSum / Math.max(1, activeCount(afterParticles)),
           fieldDensitySum,
+          metabolismStats: options.measureMetabolism ? await sim.captureMetabolismStats(true) : undefined,
           activePositions: options.seedParticles ? allIndices.filter(index => afterParticles[index * PARTICLE_STRIDE + 3] >= 0).map(index => Array.from(afterParticles.slice(index * PARTICLE_STRIDE, index * PARTICLE_STRIDE + 7))) : undefined
         };
       } finally {
@@ -3148,6 +3158,12 @@ export function App() {
     if (renderBusyRef.current) throw new Error("World renderer is busy");
     renderBusyRef.current = true;
   }, []);
+
+  const inspectMetabolism = useCallback(async () => {
+    await acquireWorldRenderer();
+    try { return await liveRendererRef.current.captureMetabolismStats(); }
+    finally { renderBusyRef.current = false; }
+  }, [acquireWorldRenderer]);
 
   const saveWorld = useCallback(async () => {
     await acquireWorldRenderer();
@@ -4188,6 +4204,9 @@ export function App() {
           <Slider label="Energy Drain" value={liveConfig.energyDrain} {...emergentSliderRanges.energyDrain} testId="energy-drain-slider" onChange={(energyDrain) => updateLiveConfig({ energyDrain })} />
         </ControlGroup>
 
+        <ControlGroup title="Resource metabolism">
+          <ResourceMetabolismPanel settings={sanitizeMetabolism(liveConfig.metabolism)} update={metabolism => updateLiveConfig({ metabolism })} inspect={inspectMetabolism} />
+        </ControlGroup>
         <ControlGroup title="State">
           <ModeSlider
             label="Domain Shape"
@@ -6125,6 +6144,7 @@ function sanitizeLiveConfig(value: unknown): LiveGpu3dConfig {
     gsKill: finiteNumber(source.gsKill, defaultLiveGpu3dConfig.gsKill),
     energy: finiteNumber(source.energy, defaultLiveGpu3dConfig.energy),
     energyDrain: finiteNumber(source.energyDrain, defaultLiveGpu3dConfig.energyDrain),
+    metabolism: sanitizeMetabolism(source.metabolism),
     seed: clampInteger(source.seed, 0, 0xffffffff),
     simulationSpeed: clampSimulationSpeed(finiteNumber(source.simulationSpeed, defaultLiveGpu3dConfig.simulationSpeed)),
     width,

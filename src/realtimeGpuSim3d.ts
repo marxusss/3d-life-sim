@@ -3321,6 +3321,16 @@ export class RealtimeGpuSim3d {
     })), ray, cone, this.lastRenderedParticleLerp, cohort, particleId, 0.35);
   }
 
+  async captureMetabolismStats(includeEnergy = false): Promise<{ energyUnits: number; foodUnits: number; energized: number; voxelCount: number; nonzeroEnergy?: number[] }> {
+    if (!this.metabolism) throw new Error("Resource metabolism is not enabled");
+    const { energy, food } = await this.metabolism.capture();
+    let energyUnits = 0, foodUnits = 0, energized = 0;
+    const nonzeroEnergy: number[] = [];
+    for (const value of energy) { energyUnits += value; if (value > 0) { energized++; if (includeEnergy) nonzeroEnergy.push(value); } }
+    for (const value of food) foodUnits += value;
+    return { energyUnits, foodUnits, energized, voxelCount: food.length, ...(includeEnergy ? { nonzeroEnergy } : {}) };
+  }
+
   async captureWorld(): Promise<WorldState> {
     if (!this.device || !this.particleChunks.length || this.fieldBuffers.length !== 2) {
       throw new Error("World is not initialized");

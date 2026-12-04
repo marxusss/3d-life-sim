@@ -400,6 +400,26 @@ try {
   const traitSamples = [0,1,2].map(cohort => traitProbe?.activePositions?.find(p => p[3] === cohort));
   const dragSamples = [0,1,2].map(cohort => dragProbe?.activePositions?.find(p => p[3] === cohort));
   if (!traitProbe || traitProbe.activeAfter !== 3 || traitSamples.some(p => !p) || velocityDelta(traitSamples[0], traitSamples[1]) <= 0.0001 || velocityDelta(traitSamples[1], traitSamples[2]) > 0.00001 || !silent || !emitting || silent.fieldDensitySum !== 0 || !(emitting.fieldDensitySum > 0) || !dragProbe || dragProbe.activeAfter !== 3 || dragSamples.some(p => !p) || Math.abs(dragSamples[0][6] - 0.01) > 0.00001 || Math.abs(dragSamples[1][6] - 0.02) > 0.00001 || velocityDelta(dragSamples[1], dragSamples[2]) > 0.00001) throw new Error("Independent cohort trait regression");
+  const metabolicConfig = { ...traitConfig, width: 64, height: 64, depth: 64, globalForceMult: 0, cohortRules: [{ cohort: 0, coefficients: zeroRule }], metabolism: { enabled: true, initialFood: 1, initialEnergy: 0.25, basalCost: 0, movementCost: 0, intake: 1, replenishment: 0 } };
+  const fedSeeds = [0, 1].map(() => ({ position: [0,0,0], velocity: [0,0,0.001], cohort: 0 }));
+  const foodOptions = { config: metabolicConfig, seedParticles: fedSeeds, initialPopulationFraction: 0, steps: 1, measureMetabolism: true };
+  const fed = await probeMaterial([], foodOptions);
+  const fedTwoSteps = await probeMaterial([], { ...foodOptions, settleSteps: 1 });
+  const restoredFed = await probeMaterial([], { ...foodOptions, settleSteps: 1, snapshotRoundTrip: true });
+  const starve = { ...metabolicConfig.metabolism, initialFood: 0, basalCost: 0.125, intake: 0 };
+  const hungry = await probeMaterial([], { ...foodOptions, config: { ...metabolicConfig, metabolism: starve } });
+  const starved = await probeMaterial([], { ...foodOptions, config: { ...metabolicConfig, metabolism: starve }, settleSteps: 1 });
+  const replenished = await probeMaterial([], { ...foodOptions, seedParticles: [], config: { ...metabolicConfig, metabolism: { ...starve, replenishment: 0.125 } } });
+  report.metabolism = { fed, fedTwoSteps, restoredFed, hungry, starved, replenished };
+  console.log("RESOURCE_METABOLISM " + JSON.stringify(report.metabolism));
+  await save();
+  const u = 65536;
+  if (!fed || fed.activeAfter !== 2 || fed.metabolismStats?.energyUnits !== 1.5 * u || fed.metabolismStats.foodUnits !== (64 ** 3 - 1) * u ||
+      !hungry || hungry.metabolismStats?.energyUnits !== 0.25 * u || hungry.activeAfter !== 2 ||
+      !starved || starved.activeAfter !== 0 || starved.metabolismStats?.energyUnits !== 0 ||
+      !replenished || replenished.activeAfter !== 0 || replenished.metabolismStats?.foodUnits !== 64 ** 3 * 0.125 * u ||
+      !fedTwoSteps || !restoredFed || JSON.stringify(fedTwoSteps.metabolismStats) !== JSON.stringify(restoredFed.metabolismStats) ||
+      JSON.stringify(fedTwoSteps.activePositions) !== JSON.stringify(restoredFed.activePositions)) throw new Error("Resource metabolism or snapshot replay regression");
   report.pageErrors = errors;
   if (errors.length) report.failures.push("Page errors occurred");
   if (report.failures.length) throw new Error(report.failures.join("; "));
