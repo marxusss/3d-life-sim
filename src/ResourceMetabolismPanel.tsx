@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { RESOURCE_UNIT, type MetabolismConfig } from "./resourceMetabolism";
 
-type Stats = { energyUnits: number; foodUnits: number; energized: number; voxelCount: number; maxGeneration: number; descendants: number };
+type Stats = { energyUnits: number; foodUnits: number; minFoodUnits: number; depletedVoxels: number; energized: number; voxelCount: number; maxGeneration: number; descendants: number };
 type Props = { settings: MetabolismConfig; update: (settings: MetabolismConfig) => void; inspect: () => Promise<Stats> };
 
 const controls = [
@@ -35,7 +35,7 @@ export function ResourceMetabolismPanel({ settings, update, inspect }: Props) {
         catch (e) { setError(e instanceof Error ? e.message : String(e)); }
         finally { setBusy(false); }
       }}>{busy ? "Reading GPU state" : "Measure resources"}</button>
-      {stats && <div><p>Energized particles: {stats.energized.toLocaleString()}</p><p>Living descendants: {stats.descendants.toLocaleString()}</p><p>Highest living generation: {stats.maxGeneration.toLocaleString()}</p><p>Total stored energy: {(stats.energyUnits / RESOURCE_UNIT).toFixed(3)}</p><p>Mean available food: {(100 * stats.foodUnits / RESOURCE_UNIT / stats.voxelCount).toFixed(3)}% of capacity</p><p>Last manual measurement</p></div>}
+      {stats && <div><p>Energized particles: {stats.energized.toLocaleString()}</p><p>Living descendants: {stats.descendants.toLocaleString()}</p><p>Highest living generation: {stats.maxGeneration.toLocaleString()}</p><p>Total stored energy: {(stats.energyUnits / RESOURCE_UNIT).toFixed(3)}</p><p>Mean available food: {(100 * stats.foodUnits / RESOURCE_UNIT / stats.voxelCount).toFixed(3)}% of capacity</p><p>Lowest food stock: {(stats.minFoodUnits / RESOURCE_UNIT * 100).toFixed(2)}%</p><p>Empty food voxels: {stats.depletedVoxels.toLocaleString()}</p><p>Last manual measurement</p></div>}
       {error && <p role="alert">{error}</p>}
     </>}
   </div>;

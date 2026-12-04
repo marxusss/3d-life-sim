@@ -420,6 +420,14 @@ try {
       !replenished || replenished.activeAfter !== 0 || replenished.metabolismStats?.foodUnits !== 64 ** 3 * 0.125 * u ||
       !fedTwoSteps || !restoredFed || JSON.stringify(fedTwoSteps.metabolismStats) !== JSON.stringify(restoredFed.metabolismStats) ||
       JSON.stringify(fedTwoSteps.activePositions) !== JSON.stringify(restoredFed.activePositions)) throw new Error("Resource metabolism or snapshot replay regression");
+  const diffusionOptions = { ...foodOptions, config: { ...metabolicConfig, metabolism: { ...metabolicConfig.metabolism, diffusion: 1 } } };
+  const spread = await probeMaterial([], diffusionOptions);
+  const spreadNext = await probeMaterial([], { ...diffusionOptions, settleSteps: 1 });
+  const spreadRestored = await probeMaterial([], { ...diffusionOptions, settleSteps: 1, snapshotRoundTrip: true });
+  report.resourceDiffusion = { without: fed.metabolismStats, spread: spread?.metabolismStats, spreadNext: spreadNext?.metabolismStats, spreadRestored: spreadRestored?.metabolismStats };
+  console.log("RESOURCE_DIFFUSION " + JSON.stringify(report.resourceDiffusion));
+  await save();
+  if (!spread || spread.metabolismStats?.foodUnits !== fed.metabolismStats.foodUnits || spread.metabolismStats.minFoodUnits !== 0.875 * u || spread.metabolismStats.depletedVoxels !== 0 || fed.metabolismStats.minFoodUnits !== 0 || fed.metabolismStats.depletedVoxels !== 1 || spread.metabolismStats.energyUnits !== fed.metabolismStats.energyUnits || !spreadNext || !spreadRestored || JSON.stringify(spreadNext.metabolismStats) !== JSON.stringify(spreadRestored.metabolismStats)) throw new Error("Conservative food diffusion or snapshot replay regression");
   const reproductiveSettings = { enabled: true, initialFood: 0, initialEnergy: 0.75, basalCost: 0, movementCost: 0, intake: 0, replenishment: 0, reproduction: true, reproductionThreshold: 0.5, offspringEnergy: 0.25 };
   const birthConfig = { ...metabolicConfig, cohortRules: [{ cohort: 2, coefficients: zeroRule }], metabolism: reproductiveSettings };
   const birthOptions = { ...foodOptions, config: birthConfig, seedParticles: [{ position: [0,0,0], velocity: [0,0,0.001], cohort: 2 }] };

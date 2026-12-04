@@ -260,7 +260,7 @@ declare global {
       insideSolidsAfter: number;
       meanActiveSpeed: number;
       fieldDensitySum: number | null;
-      metabolismStats?: { energyUnits: number; foodUnits: number; energized: number; voxelCount: number; maxGeneration: number; descendants: number; nonzeroEnergy?: number[]; lifetimes?: LifetimeRecord[] };
+      metabolismStats?: { energyUnits: number; foodUnits: number; minFoodUnits: number; depletedVoxels: number; energized: number; voxelCount: number; maxGeneration: number; descendants: number; nonzeroEnergy?: number[]; lifetimes?: LifetimeRecord[] };
       activePositions?: number[][];
     } | null>;
   }

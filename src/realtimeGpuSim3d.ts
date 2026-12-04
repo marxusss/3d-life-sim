@@ -3323,7 +3323,7 @@ export class RealtimeGpuSim3d {
 
   async inspectLifetime(id: number): Promise<LifetimeRecord | null> { return this.metabolism?.inspectLifetime(id) ?? null; }
 
-  async captureMetabolismStats(includeEnergy = false): Promise<{ energyUnits: number; foodUnits: number; energized: number; voxelCount: number; maxGeneration: number; descendants: number; nonzeroEnergy?: number[]; lifetimes?: LifetimeRecord[] }> {
+  async captureMetabolismStats(includeEnergy = false): Promise<{ energyUnits: number; foodUnits: number; minFoodUnits: number; depletedVoxels: number; energized: number; voxelCount: number; maxGeneration: number; descendants: number; nonzeroEnergy?: number[]; lifetimes?: LifetimeRecord[] }> {
     if (!this.metabolism) throw new Error("Resource metabolism is not enabled");
     const state = await this.metabolism.capture();
     const { energy, food } = state;
@@ -3340,8 +3340,9 @@ export class RealtimeGpuSim3d {
         if (includeEnergy) nonzeroEnergy.push(value);
       }
     }
-    for (const value of food) foodUnits += value;
-    return { energyUnits, foodUnits, energized, voxelCount: food.length, maxGeneration, descendants, ...(includeEnergy ? { nonzeroEnergy, lifetimes } : {}) };
+    let minFoodUnits = Infinity, depletedVoxels = 0;
+    for (const value of food) { foodUnits += value; minFoodUnits = Math.min(minFoodUnits, value); if (value === 0) depletedVoxels++; }
+    return { energyUnits, foodUnits, minFoodUnits, depletedVoxels, energized, voxelCount: food.length, maxGeneration, descendants, ...(includeEnergy ? { nonzeroEnergy, lifetimes } : {}) };
   }
 
   async captureWorld(): Promise<WorldState> {
