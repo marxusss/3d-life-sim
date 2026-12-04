@@ -32,9 +32,13 @@ describe("public particle-only surface", () => {
 
     expect(appSource).toContain('data-testid="preset-select"');
     expect(settings).toContain('data-testid="play-toggle"');
-    expect(settings).toContain('data-testid="save-settings"');
-    expect(settings).toContain('data-testid="import-settings"');
-    expect(settings).not.toContain('data-testid="export-settings"');
+    expect(settings).toContain('data-testid="auto-save-status"');
+    expect(settings).not.toContain('data-testid="save-settings"');
+    expect(settings).not.toContain('data-testid="import-settings"');
+    expect(settings).not.toContain('data-testid="json-preset-input"');
+    expect(appSource).not.toContain("showSaveFilePicker");
+    expect(appSource).not.toContain("showOpenFilePicker");
+    expect(appSource).not.toContain('data-testid="export-settings"');
     expect(appSource).not.toContain('data-testid="saved-settings-select"');
     for (const testId of [
       "timeline-toggle",

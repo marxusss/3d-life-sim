@@ -1,5 +1,5 @@
 import { createContext, memo, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
-import type { ChangeEvent, PointerEvent, ReactNode } from "react";
+import type { PointerEvent, ReactNode } from "react";
 import { sliderPosToValue, sliderValueToPos } from "./sliderCurve";
 import {
   loadRandomizeInclusion,
@@ -55,7 +55,8 @@ import { createCameraRecorder, type CameraPose } from "./cameraRecorder";
 import { audioMicFromLaunch, chooseBootSettingsId, demoLaunchFromSearch, embedFromLaunch, parallelPipelinesFromLaunch, shouldStartPlaying } from "./launchOptions";
 import { isCoarsePointerClient, mobileParticleCount } from "./mobileLaunch";
 import { curatedPresetIds, defaultCuratedPresetId } from "./curatedPresets";
-import { maxPresetNameLength, readPresetJsonFile, sanitizePresetName } from "./presetFiles";
+import { maxPresetNameLength, sanitizePresetName } from "./presetFiles";
+import { autoSaveBlockedMessage, autoSaveDebounceMs, autoSaveLaunchPolicy, autoSaveStorageKey } from "./autoSave";
 import {
   createBrowserAudio,
   type BrowserAudioController,
@@ -239,43 +240,22 @@ type HmrRecoverySnapshot = {
   selectedBuiltInPresetId: string;
 };
 
+// The last automatic save. Unlike the short-lived HMR session snapshot it has no expiry: it is the
+// normal restore path after the tab is closed and reopened.
+type AutoSaveSnapshot = {
+  version: 1;
+  savedAt: number;
+  settings: SavedSettingsPreset;
+  instantDemo: boolean;
+  panelOpen: boolean;
+  selectedSettingsId: string;
+  selectedBuiltInPresetId: string;
+};
+
 // A snapshot is written immediately before every HMR update (Fast Refresh included). If the update
 // preserves App's state the snapshot is never read; rejecting stale entries keeps a later manual
 // reload from resurrecting settings captured minutes ago.
 const hmrRecoveryMaxAgeMs = 60_000;
-
-type FilePickerFileType = {
-  description: string;
-  accept: Record<string, string[]>;
-};
-
-type WritableFileHandle = {
-  write: (data: Blob) => Promise<void>;
-  close: () => Promise<void>;
-};
-
-type SaveFileHandle = {
-  name: string;
-  createWritable: () => Promise<WritableFileHandle>;
-};
-
-type OpenFileHandle = {
-  name: string;
-  getFile: () => Promise<File>;
-};
-
-type FilePickerWindow = Window & {
-  showOpenFilePicker?: (options: {
-    multiple?: boolean;
-    types?: FilePickerFileType[];
-    excludeAcceptAllOption?: boolean;
-  }) => Promise<OpenFileHandle[]>;
-  showSaveFilePicker?: (options: {
-    suggestedName?: string;
-    types?: FilePickerFileType[];
-    excludeAcceptAllOption?: boolean;
-  }) => Promise<SaveFileHandle>;
-};
 
 type MidiInputState = "connected" | "disconnected";
 type MidiInputConnection = "open" | "closed" | "pending";
@@ -845,10 +825,6 @@ const emergentSliderRanges = {
 
 const trailRadiusSliderRange = { min: MIN_TRAIL_RADIUS, step: 0.0005 };
 const rayResolutionSliderRange = { min: minRayResolution, max: maxRayResolution, step: rayResolutionStep } satisfies SliderRange;
-const settingsFileTypes = [{
-  description: "3D Life settings",
-  accept: { "application/json": [".json"] }
-}] satisfies FilePickerFileType[];
 
 const defaultControls: RenderControls = {
   bloomStrength: 0.05,
@@ -980,16 +956,19 @@ const defaultControls: RenderControls = {
 
 export function App() {
   const [pendingHmrRecovery] = useState(loadHmrRecoverySnapshot);
+  const [pendingAutoSave] = useState<AutoSaveSnapshot | null>(() => (pendingHmrRecovery ? null : loadAutoSaveSnapshot()));
+  // A Fast Refresh snapshot is fresher than the last debounced save, so it wins when both exist.
+  const pendingRestore = pendingHmrRecovery ?? pendingAutoSave;
   const initialLiveState = useMemo(() => {
-    const settings = pendingHmrRecovery?.settings;
+    const settings = pendingRestore?.settings;
     return settings
       ? { presetId: settings.presetId, config: settings.liveConfig, controls: settings.controls }
       : createInitialLiveState();
-  }, [pendingHmrRecovery]);
+  }, [pendingRestore]);
   const profileGpu = useMemo(() => shouldEnableGpuProfiling(new URLSearchParams(window.location.search)), []);
   const initialPlaying = useMemo(
-    () => pendingHmrRecovery?.settings.ui.playing ?? shouldStartPlaying(window.location.search),
-    [pendingHmrRecovery]
+    () => pendingRestore?.settings.ui.playing ?? shouldStartPlaying(window.location.search),
+    [pendingRestore]
   );
   const parallelPipelines = useMemo(() => parallelPipelinesFromLaunch(window.location.search), []);
   const autoStartBrowserAudio = useMemo(() => audioMicFromLaunch(window.location.search), []);
@@ -1004,20 +983,19 @@ export function App() {
   const controlsRef = useRef<RenderControls>(initialLiveState.controls);
   const liveConfigRef = useRef<LiveGpu3dConfig>(initialLiveState.config);
   const playingRef = useRef(initialPlaying);
-  const overlayRef = useRef(pendingHmrRecovery?.settings.ui.overlay ?? false);
+  const overlayRef = useRef(pendingRestore?.settings.ui.overlay ?? false);
   const frameRef = useRef(0);
   const lastUiPublishRef = useRef(0);
   const fpsRef = useRef({ lastTime: 0, frames: 0, value: 0 });
-  const jsonInputRef = useRef<HTMLInputElement | null>(null);
   const liveDiagnosticsRef = useRef<LiveGpu3dDiagnostics | null>(null);
   const browserAudioControllerRef = useRef<BrowserAudioController | null>(null);
   const audioModulationRuntimeRef = useRef<AudioModulationRuntime>(createAudioModulationRuntime());
-  const audioPanelRef = useRef<AudioPanelState>(pendingHmrRecovery?.settings.audio.panel ?? defaultAudioPanelState);
+  const audioPanelRef = useRef<AudioPanelState>(pendingRestore?.settings.audio.panel ?? defaultAudioPanelState);
   const pendingAudioUiRef = useRef<{ meters: Record<AudioBucket, number>; frame: AudioAnalysisFrame } | null>(null);
   const audioUiRafRef = useRef<number | null>(null);
   const lastAudioMeterMsRef = useRef(0);
   const lastModUiMsRef = useRef(0);
-  const sliderModulationsRef = useRef<SliderModulationSettings>(pendingHmrRecovery?.settings.audio.sliders ?? {});
+  const sliderModulationsRef = useRef<SliderModulationSettings>(pendingRestore?.settings.audio.sliders ?? {});
   const sliderRegistryRef = useRef<Record<string, SliderRegistryEntry>>({});
   const midiAccessRef = useRef<MidiAccessLike | null>(null);
   const midiActiveInputIdRef = useRef<string>(midiAllInputsId);
@@ -1054,10 +1032,10 @@ export function App() {
     startY: 0
   });
   const trackerRef = useRef<SwimmerTracker>(new SwimmerTracker({ ...DEFAULT_TRACKER_PARAMS }));
-  const trackingRef = useRef<TrackingControls>(pendingHmrRecovery?.settings.ui.trackingControls ?? trackingDefaults);
+  const trackingRef = useRef<TrackingControls>(pendingRestore?.settings.ui.trackingControls ?? trackingDefaults);
   // Orbit mode: auto-advance yaw each frame so the camera circles the current tumble point.
-  const cameraOrbitRef = useRef(pendingHmrRecovery?.settings.ui.cameraOrbit.enabled ?? defaultCameraOrbit.enabled);
-  const cameraOrbitSpeedRef = useRef(pendingHmrRecovery?.settings.ui.cameraOrbit.speed ?? defaultCameraOrbit.speed);
+  const cameraOrbitRef = useRef(pendingRestore?.settings.ui.cameraOrbit.enabled ?? defaultCameraOrbit.enabled);
+  const cameraOrbitSpeedRef = useRef(pendingRestore?.settings.ui.cameraOrbit.speed ?? defaultCameraOrbit.speed);
   const followSpringRef = useRef<{ panX: Spring; panY: Spring; distance: Spring }>({
     panX: { value: 0, velocity: 0 },
     panY: { value: 0, velocity: 0 },
@@ -1090,13 +1068,13 @@ export function App() {
   // Timeline transport is opt-in. Off by default = simple free-run play/pause driven by the
   // Sim Speed slider (no deterministic seek/replay on unpause). Deterministic seek still runs
   // whenever an external capture seek is pending, so export stays frame-exact regardless.
-  const timelineEnabledRef = useRef(pendingHmrRecovery?.settings.ui.timeline.enabled ?? false);
+  const timelineEnabledRef = useRef(pendingRestore?.settings.ui.timeline.enabled ?? false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const loadErrorShownRef = useRef(false);
-  const [trackingControls, setTrackingControls] = useState<TrackingControls>(pendingHmrRecovery?.settings.ui.trackingControls ?? trackingDefaults);
+  const [trackingControls, setTrackingControls] = useState<TrackingControls>(pendingRestore?.settings.ui.trackingControls ?? trackingDefaults);
   const [, setTrackState] = useState<{ active: boolean; members: number; miss?: string }>({ active: false, members: 0 });
-  const [cameraOrbit, setCameraOrbit] = useState(pendingHmrRecovery?.settings.ui.cameraOrbit.enabled ?? defaultCameraOrbit.enabled);
-  const [cameraOrbitSpeed, setCameraOrbitSpeed] = useState(pendingHmrRecovery?.settings.ui.cameraOrbit.speed ?? defaultCameraOrbit.speed);
+  const [cameraOrbit, setCameraOrbit] = useState(pendingRestore?.settings.ui.cameraOrbit.enabled ?? defaultCameraOrbit.enabled);
+  const [cameraOrbitSpeed, setCameraOrbitSpeed] = useState(pendingRestore?.settings.ui.cameraOrbit.speed ?? defaultCameraOrbit.speed);
   // When locked, mouse drag-orbit / pan / wheel-zoom are ignored so the viewport can't be nudged
   // mid-set. Off by default (mouse moves the camera as usual). Read via a ref in the input handlers.
   const [viewLocked, setViewLocked] = useState(pendingHmrRecovery?.viewLocked ?? false);
@@ -1106,22 +1084,22 @@ export function App() {
   // 13/17ms) and motion -- especially camera orbit -- judders. Capping to an even target paces
   // frames uniformly. 0 = uncapped. Default 60 (matches a 60Hz projector and smooths high-refresh
   // laptop panels). Read via a ref in the loop so changing it doesn't re-create the loop.
-  const [frameCap, setFrameCap] = useState(pendingHmrRecovery?.settings.ui.frameCap ?? 60);
-  const frameCapRef = useRef(pendingHmrRecovery?.settings.ui.frameCap ?? 60);
+  const [frameCap, setFrameCap] = useState(pendingRestore?.settings.ui.frameCap ?? 60);
+  const frameCapRef = useRef(pendingRestore?.settings.ui.frameCap ?? 60);
   const lastRenderMsRef = useRef(0);
   // Idle "demo mode": arming toggle (off by default). When armed and the user has been idle for
   // DEMO_IDLE_MS, the rAF loop gently orbits and drifts MIDI-mapped sliders. Audio reactivity is
   // NOT treated as interaction; any real pointer/key/wheel/UI input or new MIDI CC exits demo.
-  const [demoMode, setDemoMode] = useState(() => pendingHmrRecovery?.settings.ui.demoMode ?? demoLaunchFromSearch(window.location.search).idle);
-  const demoModeRef = useRef(pendingHmrRecovery?.settings.ui.demoMode ?? false);
+  const [demoMode, setDemoMode] = useState(() => pendingRestore?.settings.ui.demoMode ?? demoLaunchFromSearch(window.location.search).idle);
+  const demoModeRef = useRef(pendingRestore?.settings.ui.demoMode ?? false);
   // Instant demo: a separate toggle (off by default) that runs the SAME demo motion as the idle
   // mode above, but engages immediately (no DEMO_IDLE_MS wait) and never exits on interaction --
   // so an embedded sim auto-runs and a viewer can still grab sliders. Sliders the viewer touches
   // are recorded in touchedSlidersRef and dropped from the drift so manual control always wins.
   // Boots on when launched with ?demo=instant (used by the website embed), which also arms the
   // idle demo so the sim re-enters demo if a viewer toggles Instant Demo off and walks away.
-  const [instantDemo, setInstantDemo] = useState(() => pendingHmrRecovery?.instantDemo ?? demoLaunchFromSearch(window.location.search).instant);
-  const instantDemoRef = useRef(pendingHmrRecovery?.instantDemo ?? false);
+  const [instantDemo, setInstantDemo] = useState(() => pendingRestore?.instantDemo ?? demoLaunchFromSearch(window.location.search).instant);
+  const instantDemoRef = useRef(pendingRestore?.instantDemo ?? false);
   const touchedSlidersRef = useRef<Set<string>>(new Set());
   // True once the viewer manually toggles the Orbit checkbox (or nudges Orbit Speed) during a demo
   // session. Like touchedSlidersRef, it makes manual control win: the demo's auto-orbit yields, so
@@ -1140,15 +1118,15 @@ export function App() {
   const [selectedPresetId, setSelectedPresetId] = useState(initialLiveState.presetId);
   const [liveConfig, setLiveConfig] = useState<LiveGpu3dConfig>(initialLiveState.config);
   const [playing, setPlaying] = useState(initialPlaying);
-  const [timelineEnabled, setTimelineEnabled] = useState(pendingHmrRecovery?.settings.ui.timeline.enabled ?? false);
-  const [overlay, setOverlay] = useState(pendingHmrRecovery?.settings.ui.overlay ?? false);
+  const [timelineEnabled, setTimelineEnabled] = useState(pendingRestore?.settings.ui.timeline.enabled ?? false);
+  const [overlay, setOverlay] = useState(pendingRestore?.settings.ui.overlay ?? false);
   const [dragMode, setDragMode] = useState<ViewportDragMode | null>(null);
   // Embedded mode boots clean (menu + FPS hidden) so site visitors see only the sim;
   // the M key toggles the cockpit back. Touch-primary clients boot collapsed too and
   // use the floating menu toggle instead of the keyboard.
   const [embedLaunch] = useState(() => embedFromLaunch(window.location.search));
   const [mobileClient] = useState(() => isCoarsePointerClient());
-  const [panelOpen, setPanelOpen] = useState(pendingHmrRecovery?.panelOpen ?? (!embedLaunch && !mobileClient));
+  const [panelOpen, setPanelOpen] = useState(pendingRestore?.panelOpen ?? (!embedLaunch && !mobileClient));
   // Which rows participate in a section-level Randomize click. Rows default to included, so the
   // feature works before the user touches anything; only exclusions are persisted.
   const [randomizeInclusion, setRandomizeInclusion] = useState<RandomizeInclusion>(() => loadRandomizeInclusion(window.localStorage));
@@ -1184,6 +1162,14 @@ export function App() {
   const [customPresets, setCustomPresets] = useState(loadCustomPresets);
   const [newPresetName, setNewPresetName] = useState("");
   const [presetMessage, setPresetMessage] = useState("");
+  const autoSavePolicy = useMemo(() => autoSaveLaunchPolicy(window.location.search), []);
+  const [autoSaveStatus, setAutoSaveStatus] = useState<{ state: "saved" | "blocked"; message: string }>({
+    state: "saved",
+    message: "Saved automatically in this browser"
+  });
+  const autoSaveStatusText = autoSavePolicy.write
+    ? autoSaveStatus.message
+    : "Settings are not saved automatically in this embedded or automated view.";
   useEffect(() => {
     const sync = (event: StorageEvent) => {
       if (event.key === null || event.key.startsWith(customPresetPrefix)) setCustomPresets(loadCustomPresets());
@@ -1191,8 +1177,8 @@ export function App() {
     window.addEventListener("storage", sync);
     return () => window.removeEventListener("storage", sync);
   }, []);
-  const [selectedSettingsId, setSelectedSettingsId] = useState(pendingHmrRecovery?.selectedSettingsId ?? "");
-  const [selectedBuiltInPresetId, setSelectedBuiltInPresetId] = useState<string>(pendingHmrRecovery?.selectedBuiltInPresetId ?? defaultCuratedPresetId);
+  const [selectedSettingsId, setSelectedSettingsId] = useState(pendingRestore?.selectedSettingsId ?? "");
+  const [selectedBuiltInPresetId, setSelectedBuiltInPresetId] = useState<string>(pendingRestore?.selectedBuiltInPresetId ?? defaultCuratedPresetId);
   const curatedSettings = useMemo(() => curatedPresetIds
     .map((id) => savedSettings.find((settings) => settings.id === id && settings.fileBacked))
     .filter((settings): settings is SavedSettingsPreset => Boolean(settings)), [savedSettings]);
@@ -1205,10 +1191,10 @@ export function App() {
     frameCount: 0,
     lastSequence: null
   });
-  const [audioPanel, setAudioPanel] = useState<AudioPanelState>(pendingHmrRecovery?.settings.audio.panel ?? defaultAudioPanelState);
+  const [audioPanel, setAudioPanel] = useState<AudioPanelState>(pendingRestore?.settings.audio.panel ?? defaultAudioPanelState);
   const [audioMeters, setAudioMeters] = useState<Record<AudioBucket, number>>({ low: 0, mid: 0, high: 0 });
   const [audioLastFrame, setAudioLastFrame] = useState<AudioAnalysisFrame | null>(null);
-  const [sliderModulations, setSliderModulations] = useState<SliderModulationSettings>(pendingHmrRecovery?.settings.audio.sliders ?? {});
+  const [sliderModulations, setSliderModulations] = useState<SliderModulationSettings>(pendingRestore?.settings.audio.sliders ?? {});
   const [expandedSliderModulationKey, setExpandedSliderModulationKey] = useState<string | null>(null);
   const [midiStatus, setMidiStatus] = useState<MidiPanelStatus>(() => ({
     supported: typeof navigator.requestMIDIAccess === "function",
@@ -1293,15 +1279,7 @@ export function App() {
   const hmrPersistenceRef = useRef<() => void>(() => {});
   const persistHmrSettings = useCallback(() => {
     try {
-      const recoveryControls: RenderControls = {
-        ...controls,
-        cameraYaw: cameraRef.current.targetYaw,
-        cameraPitch: cameraRef.current.targetPitch,
-        cameraDistance: cameraRef.current.targetDistance,
-        cameraPanX: cameraRef.current.targetPanX,
-        cameraPanY: cameraRef.current.targetPanY,
-        fov: cameraRef.current.targetFov
-      };
+      const recoveryControls = snapshotRenderControls(controls, cameraRef.current);
       const snapshot: HmrRecoverySnapshot = {
         version: 1,
         savedAt: Date.now(),
@@ -1327,8 +1305,68 @@ export function App() {
   }, [controls, currentSavedAudio, currentSavedUi, displayMode, instantDemo, liveConfig, panelOpen, selectedBuiltInPresetId, selectedPresetId, selectedSettingsId, viewLocked]);
   hmrPersistenceRef.current = persistHmrSettings;
 
+  // The timeline playhead advances several times a second while the panel is open. It must not
+  // restart the save debounce forever, so the UI snapshot is read through a ref and the timer
+  // watches only the fields that change on user input (or on timeline loop/play edits).
+  const latestSavedUiRef = useRef(currentSavedUi);
+  latestSavedUiRef.current = currentSavedUi;
+  const autoSaveUiRevision = useMemo(() => [
+    playing,
+    overlay,
+    demoMode,
+    frameCap,
+    cameraOrbit,
+    cameraOrbitSpeed,
+    timelineEnabled,
+    timeline.loopIn,
+    timeline.loopOut,
+    timeline.playbackSpeed,
+    timeline.playing,
+    trackingControls
+  ], [playing, overlay, demoMode, frameCap, cameraOrbit, cameraOrbitSpeed, timelineEnabled, timeline.loopIn, timeline.loopOut, timeline.playbackSpeed, timeline.playing, trackingControls]);
+
+  const saveAutoSettings = useCallback(() => {
+    if (!autoSavePolicy.write) return;
+    const snapshot: AutoSaveSnapshot = {
+      version: 1,
+      savedAt: Date.now(),
+      settings: buildSavedSettingsPreset(
+        "Autosaved settings",
+        selectedPresetId,
+        displayMode,
+        snapshotRenderControls(controls, cameraRef.current),
+        liveConfig,
+        latestSavedUiRef.current,
+        currentSavedAudio
+      ),
+      instantDemo,
+      panelOpen,
+      selectedSettingsId,
+      selectedBuiltInPresetId
+    };
+    try {
+      window.localStorage.setItem(autoSaveStorageKey, JSON.stringify(snapshot));
+      setAutoSaveStatus({ state: "saved", message: "Saved automatically in this browser" });
+    } catch (error) {
+      console.warn("[3d-life-sim] Could not save settings automatically.", error);
+      setAutoSaveStatus({ state: "blocked", message: autoSaveBlockedMessage(error) });
+    }
+  }, [autoSavePolicy.write, controls, currentSavedAudio, displayMode, instantDemo, liveConfig, panelOpen, selectedBuiltInPresetId, selectedPresetId, selectedSettingsId]);
+  const autoSaveRef = useRef(saveAutoSettings);
+  autoSaveRef.current = saveAutoSettings;
+
   useEffect(() => {
-    const persistLatestSettings = () => hmrPersistenceRef.current();
+    if (!autoSavePolicy.write) return;
+    const timer = window.setTimeout(saveAutoSettings, autoSaveDebounceMs);
+    return () => window.clearTimeout(timer);
+  }, [autoSavePolicy.write, saveAutoSettings, autoSaveUiRevision]);
+
+  useEffect(() => {
+    const persistLatestSettings = () => {
+      hmrPersistenceRef.current();
+      // Also flush the persistent copy so a camera-only change is captured before the tab closes.
+      autoSaveRef.current();
+    };
     window.__lifesimPersistHmrSettings = persistLatestSettings;
     // A manual reload has no Vite event to hook; pagehide still gives us the same session-level
     // settings restore that HMR gets.
@@ -2942,7 +2980,7 @@ export function App() {
       setNewPresetName("");
       setPresetMessage(`Saved ${name} in this browser.`);
     } catch {
-      setPresetMessage("Browser storage is unavailable. Use Save JSON to keep this preset.");
+      setPresetMessage("Browser storage is unavailable, so this preset could not be saved.");
     }
   };
 
@@ -2965,7 +3003,7 @@ export function App() {
       setCustomPresets(loadCustomPresets());
       setPresetMessage(`Updated ${preset.name} in this browser.`);
     } catch {
-      setPresetMessage("Browser storage is unavailable. Use Save JSON to keep this preset.");
+      setPresetMessage("Browser storage is unavailable, so this preset could not be saved.");
     }
   };
 
@@ -2982,13 +3020,25 @@ export function App() {
     }
   };
 
-  // On first load, apply the boot saved-settings preset (full apply, so MIDI/audio mappings load
-  // too): `?settings=<name|id>` selects explicitly (legacy names such as AR11 still work),
-  // otherwise the curated Default preset. Skipped for automation/profiling
-  // (?profileGpu or ?skipAppCompute) or an unknown ?settings name, and only runs once.
+  // On first load, restore the last automatic save so settings survive a browser restart.
+  // A fresh HMR snapshot wins; explicit `?settings=`/`?preset=` links and automation/embed
+  // launches skip the restore. Without either, the curated Default preset boots the app.
   const appliedDefaultPresetRef = useRef(false);
   useEffect(() => {
     if (appliedDefaultPresetRef.current) return;
+    const applyLaunchOverrides = () => {
+      const params = new URLSearchParams(window.location.search);
+      // An explicit ?particles= wins over restored/applied settings — the website embed
+      // boots AR11 with a lighter particle budget for frame rate.
+      const particlesParam = Number(params.get("particles"));
+      if (Number.isFinite(particlesParam) && particlesParam > 0) {
+        setLiveConfig((value) => ({ ...value, particleCount: clampParticleCount(particlesParam) }));
+      }
+      if (params.get("playing") === "0") {
+        setPlaying(false);
+        playingRef.current = false;
+      }
+    };
     if (pendingHmrRecovery) {
       appliedDefaultPresetRef.current = true;
       applySettingsPreset(pendingHmrRecovery.settings, false);
@@ -3010,7 +3060,19 @@ export function App() {
     try {
       window.sessionStorage.removeItem(hmrRecoveryStorageKey);
     } catch {
-      // Ignore disabled storage and continue with the normal launch preset.
+      // Ignore disabled storage and continue with the last automatic save.
+    }
+    if (pendingAutoSave) {
+      appliedDefaultPresetRef.current = true;
+      applySettingsPreset(pendingAutoSave.settings, false);
+      setInstantDemo(pendingAutoSave.instantDemo);
+      instantDemoRef.current = pendingAutoSave.instantDemo;
+      setPanelOpen(pendingAutoSave.panelOpen);
+      panelOpenRef.current = pendingAutoSave.panelOpen;
+      setSelectedSettingsId(pendingAutoSave.selectedSettingsId);
+      setSelectedBuiltInPresetId(pendingAutoSave.selectedBuiltInPresetId);
+      applyLaunchOverrides();
+      return;
     }
     const targetId = chooseBootSettingsId(window.location.search, savedSettings);
     if (targetId === null) {
@@ -3022,64 +3084,9 @@ export function App() {
     if (def) {
       appliedDefaultPresetRef.current = true;
       applySettingsPreset(def);
-      // An explicit ?particles= wins over the preset's count — the website embed
-      // boots AR11 with a lighter particle budget for frame rate.
-      const particlesParam = Number(new URLSearchParams(window.location.search).get("particles"));
-      if (Number.isFinite(particlesParam) && particlesParam > 0) {
-        setLiveConfig((value) => ({ ...value, particleCount: clampParticleCount(particlesParam) }));
-      }
+      applyLaunchOverrides();
     }
-  }, [pendingHmrRecovery, savedSettings, applySettingsPreset]);
-
-  const saveCurrentSettings = useCallback(async () => {
-    const existing = customPresets.find((item) => item.id === selectedSettingsId) ?? savedSettings.find((item) => item.id === selectedSettingsId);
-    const presetName = existing?.name ?? defaultSettingsName(selectedPresetId);
-    try {
-      const saved = await saveSettingsPresetWithFilePicker(presetName, (name) => (
-        buildSavedSettingsPreset(name, selectedPresetId, displayMode, controls, liveConfig, currentSavedUi, currentSavedAudio)
-      ));
-      if (!saved) return;
-      publishSavedSettingsForAutomation(saved);
-    } catch (error) {
-      window.alert(error instanceof Error ? error.message : String(error));
-    }
-  }, [controls, currentSavedAudio, currentSavedUi, customPresets, displayMode, liveConfig, savedSettings, selectedPresetId, selectedSettingsId]);
-
-  const importSettingsFile = useCallback(async (file: File) => {
-    const imported = settingsPresetFromJson(await readPresetJsonFile(file), settingsNameFromFileName(file.name));
-    applySettingsPreset(imported);
-  }, [applySettingsPreset]);
-
-  const openSettingsJson = useCallback(async () => {
-    const pickerWindow = window as FilePickerWindow;
-    if (pickerWindow.showOpenFilePicker) {
-      try {
-        const [handle] = await pickerWindow.showOpenFilePicker({
-          multiple: false,
-          types: settingsFileTypes
-        });
-        if (!handle) return;
-        await importSettingsFile(await handle.getFile());
-      } catch (error) {
-        if (!isAbortError(error)) {
-          window.alert(error instanceof Error ? error.message : String(error));
-        }
-      }
-      return;
-    }
-    jsonInputRef.current?.click();
-  }, [importSettingsFile]);
-
-  const importSettingsJson = useCallback(async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
-    try {
-      await importSettingsFile(file);
-    } catch (error) {
-      window.alert(error instanceof Error ? error.message : String(error));
-    }
-  }, [importSettingsFile]);
+  }, [pendingHmrRecovery, pendingAutoSave, savedSettings, applySettingsPreset]);
 
   const setCameraTarget = useCallback((patch: Partial<Pick<OrbitCamera, "yaw" | "pitch" | "distance" | "panX" | "panY">>, immediate = false) => {
     const camera = cameraRef.current;
@@ -3419,8 +3426,14 @@ export function App() {
               playingRef.current = true;
               setPlaying(true);
             }}>Restart</button>
-            <button data-testid="save-settings" onClick={saveCurrentSettings}>Save JSON</button>
-            <button data-testid="import-settings" onClick={openSettingsJson}>Load JSON</button>
+          </div>
+          <div
+            className="auto-save-status"
+            data-testid="auto-save-status"
+            data-state={autoSavePolicy.write ? autoSaveStatus.state : "off"}
+            role="status"
+          >
+            {autoSaveStatusText}
           </div>
           {selectedCustomPreset ? (
             <div className="settings-actions preset-actions">
@@ -3434,14 +3447,6 @@ export function App() {
             <button type="submit" disabled={!newPresetName.trim()}>Add preset</button>
           </form>
           {presetMessage && <div className="preset-message" role="status">{presetMessage}</div>}
-          <input
-            ref={jsonInputRef}
-            className="hidden-file-input"
-            data-testid="json-preset-input"
-            type="file"
-            accept="application/json,.json"
-            onChange={importSettingsJson}
-          />
         </ControlGroup>
         <NumberField label="Seed" value={liveConfig.seed} readOnly testId="seed-input" />
         <ControlGroup title="Particles">
@@ -5007,6 +5012,18 @@ function liveWebGpuConformance(live: LiveGpu3dDiagnostics | null): boolean {
     live.ruleEvidence.cohortDependent;
 }
 
+function snapshotRenderControls(controls: RenderControls, camera: OrbitCamera): RenderControls {
+  return {
+    ...controls,
+    cameraYaw: camera.targetYaw,
+    cameraPitch: camera.targetPitch,
+    cameraDistance: camera.targetDistance,
+    cameraPanX: camera.targetPanX,
+    cameraPanY: camera.targetPanY,
+    fov: camera.targetFov
+  };
+}
+
 function buildSavedSettingsPreset(
   name: string,
   presetId: string,
@@ -5089,50 +5106,6 @@ function buildSavedUiState(value: {
   });
 }
 
-function defaultSettingsName(presetId: string): string {
-  return `${getLivePreset(presetId).name} ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
-}
-
-async function saveSettingsPresetWithFilePicker(
-  defaultName: string,
-  buildPreset: (name: string) => SavedSettingsPreset
-): Promise<SavedSettingsPreset | null> {
-  const suggestedName = `${filenameSlug(defaultName)}.lifesim3d.json`;
-  const pickerWindow = window as FilePickerWindow;
-  if (pickerWindow.showSaveFilePicker) {
-    try {
-      const handle = await pickerWindow.showSaveFilePicker({
-        suggestedName,
-        types: settingsFileTypes
-      });
-      const saved = buildPreset(settingsNameFromFileName(handle.name) || defaultName);
-      const writable = await handle.createWritable();
-      await writable.write(settingsPresetBlob(saved));
-      await writable.close();
-      return saved;
-    } catch (error) {
-      if (isAbortError(error)) return null;
-      throw error;
-    }
-  }
-  const saved = buildPreset(defaultName);
-  downloadSettingsPreset(saved);
-  return saved;
-}
-
-function settingsPresetBlob(settings: SavedSettingsPreset): Blob {
-  return new Blob([`${JSON.stringify(settings, null, 2)}\n`], { type: "application/json" });
-}
-
-function downloadSettingsPreset(settings: SavedSettingsPreset): void {
-  const url = URL.createObjectURL(settingsPresetBlob(settings));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `${filenameSlug(settings.name)}.lifesim3d.json`;
-  link.click();
-  URL.revokeObjectURL(url);
-}
-
 // Performance captures are local browser downloads. The public app has no recording backend.
 async function savePerformanceFile(filename: string, blob: Blob): Promise<string | null> {
   const url = URL.createObjectURL(blob);
@@ -5153,20 +5126,6 @@ function savePerformanceRecording(recording: AutomationRecording): Promise<strin
 // set; feed the audio file to tools/hdr-export via --audio to mux it onto the offline HDR render.
 function savePerformanceAudio(audio: PerformanceAudioRecording, frameCount: number): Promise<string | null> {
   return savePerformanceFile(`performance_${frameCount}f.audio.${audioExtensionFor(audio.mimeType)}`, audio.blob);
-}
-
-function publishSavedSettingsForAutomation(settings: SavedSettingsPreset): void {
-  const automationWindow = window as unknown as Record<string, unknown>;
-  for (const key of ["__audioModulationSaveWrites", "__volumeDensitySaveWrites", "__accumulationSaveWrites"]) {
-    const writes = automationWindow[key];
-    if (Array.isArray(writes)) {
-      writes.push({ suggestedName: null, json: settings });
-    }
-  }
-  const midiWrites = automationWindow.__midiMappingSaveWrites;
-  if (Array.isArray(midiWrites)) {
-    midiWrites.push(settings);
-  }
 }
 
 const customPresetPrefix = "3d-life-sim.preset.";
@@ -5201,6 +5160,31 @@ function loadHmrRecoverySnapshot(): HmrRecoverySnapshot | null {
       settings,
       instantDemo: typeof value.instantDemo === "boolean" ? value.instantDemo : false,
       viewLocked: typeof value.viewLocked === "boolean" ? value.viewLocked : false,
+      panelOpen: typeof value.panelOpen === "boolean" ? value.panelOpen : true,
+      selectedSettingsId: typeof value.selectedSettingsId === "string" ? value.selectedSettingsId : "",
+      selectedBuiltInPresetId: typeof value.selectedBuiltInPresetId === "string"
+        ? value.selectedBuiltInPresetId
+        : defaultCuratedPresetId
+    };
+  } catch {
+    return null;
+  }
+}
+
+function loadAutoSaveSnapshot(): AutoSaveSnapshot | null {
+  if (!autoSaveLaunchPolicy(window.location.search).restore) return null;
+  try {
+    const raw = window.localStorage.getItem(autoSaveStorageKey);
+    if (!raw) return null;
+    const value: unknown = JSON.parse(raw);
+    if (!isRecord(value) || value.version !== 1) return null;
+    const settings = settingsPresetFromUnknown(value.settings, "Autosaved settings");
+    if (!settings) return null;
+    return {
+      version: 1,
+      savedAt: typeof value.savedAt === "number" ? value.savedAt : 0,
+      settings,
+      instantDemo: typeof value.instantDemo === "boolean" ? value.instantDemo : false,
       panelOpen: typeof value.panelOpen === "boolean" ? value.panelOpen : true,
       selectedSettingsId: typeof value.selectedSettingsId === "string" ? value.selectedSettingsId : "",
       selectedBuiltInPresetId: typeof value.selectedBuiltInPresetId === "string"
@@ -5601,10 +5585,6 @@ function settingsNameFromFileName(value: string): string {
     .replace(/\.(lifesim3d|fluoddity3d)\.json$/i, "")
     .replace(/\.json$/i, "")
     .trim();
-}
-
-function isAbortError(error: unknown): boolean {
-  return isRecord(error) && error.name === "AbortError";
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

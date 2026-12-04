@@ -15,8 +15,10 @@ test("boots the curated public cockpit with collapsed controls", async ({ page }
 
   await page.locator("#control-panel summary", { hasText: "Settings" }).click();
   await expect(page.getByTestId("play-toggle")).toHaveText("Pause");
-  await expect(page.getByTestId("save-settings")).toHaveText("Save JSON");
-  await expect(page.getByTestId("import-settings")).toHaveText("Load JSON");
+  await expect(page.getByTestId("save-settings")).toHaveCount(0);
+  await expect(page.getByTestId("import-settings")).toHaveCount(0);
+  await expect(page.getByTestId("json-preset-input")).toHaveCount(0);
+  await expect(page.getByTestId("auto-save-status")).toHaveText("Saved automatically in this browser");
 
   await page.getByTestId("play-toggle").click();
   await expect(page.getByTestId("play-toggle")).toHaveText("Play");
@@ -27,7 +29,7 @@ test("boots the curated public cockpit with collapsed controls", async ({ page }
   await expect(page.locator("main.app-shell")).not.toHaveClass(/panel-collapsed/);
 });
 
-test("keeps camera lock disabled across built-in and imported presets", async ({ page }) => {
+test("keeps camera lock disabled and restores settings from this browser", async ({ page }) => {
   const preset = page.getByTestId("preset-select");
   await page.locator("#control-panel summary", { hasText: "Camera" }).click();
   const viewLock = page.getByTestId("view-lock-checkbox");
@@ -38,32 +40,55 @@ test("keeps camera lock disabled across built-in and imported presets", async ({
     await expect(viewLock).not.toBeChecked();
   }
 
-  await page.getByTestId("json-preset-input").setInputFiles({
-    name: "locked-look.json",
-    mimeType: "application/json",
-    buffer: Buffer.from(JSON.stringify({
-      name: "Imported Lock Attempt",
-      liveConfig: { particleCount: 16384 },
-      ui: { viewLocked: true }
-    }))
-  });
+  // Pick a distinctive state, then open a fresh tab. sessionStorage (the HMR snapshot) is
+  // per-tab, so only the persistent autosave can restore these values in the new tab.
+  await preset.selectOption({ label: "Ice Flower" });
+  await page.locator("#control-panel summary", { hasText: "Particles" }).click();
+  await page.getByTestId("particle-input").fill("32768");
+  await page.getByTestId("particle-input").press("Enter");
+  const glow = page.getByTestId("particle-glow-core-slider-value");
+  await glow.fill("0.5");
+  await glow.press("Enter");
+  await expect.poll(() => page.evaluate(() => {
+    const raw = localStorage.getItem("3d-life-sim.autosave.v1");
+    if (!raw) return null;
+    const settings = (JSON.parse(raw) as {
+      settings: { controls: { particleGlowCore: number }; liveConfig: { particleCount: number } };
+    }).settings;
+    return { glow: settings.controls.particleGlowCore, particles: settings.liveConfig.particleCount };
+  })).toEqual({ glow: 0.5, particles: 32768 });
 
-  await expect(viewLock).not.toBeChecked();
-  await expect(page.getByTestId("particle-input")).toHaveValue("16384");
+  const context = page.context();
+  await page.close();
+  const restored = await context.newPage();
+  await restored.goto("/");
+  await expect(restored.getByTestId("preset-select")).toHaveValue("file-ice-flower-json");
+  await restored.locator("#control-panel summary", { hasText: "Particles" }).click();
+  await expect(restored.getByTestId("particle-input")).toHaveValue("32768");
+  await expect(restored.getByTestId("particle-glow-core-slider-value")).toHaveValue("0.5");
+  await restored.locator("#control-panel summary", { hasText: "Camera" }).click();
+  await expect(restored.getByTestId("view-lock-checkbox")).not.toBeChecked();
 });
 
-test("rejects oversized preset files in the browser", async ({ page }) => {
-  const dialogPromise = page.waitForEvent("dialog").then(async (dialog) => {
-    const message = dialog.message();
-    await dialog.accept();
-    return message;
+test("handles blocked or full browser storage without losing the current session", async ({ page }) => {
+  await page.addInitScript(() => {
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key: string, value: string) {
+      if (key === "3d-life-sim.autosave.v1") {
+        throw new DOMException("Quota exceeded", "QuotaExceededError");
+      }
+      return setItem.call(this, key, value);
+    };
   });
-  await page.getByTestId("json-preset-input").setInputFiles({
-    name: "oversized.json",
-    mimeType: "application/json",
-    buffer: Buffer.alloc(1024 * 1024 + 1, 32)
-  });
-  await expect(dialogPromise).resolves.toContain("too large");
+  await page.reload();
+
+  await page.locator("#control-panel summary", { hasText: "Particles" }).click();
+  const glow = page.getByTestId("particle-glow-core-slider-value");
+  await glow.fill("0.75");
+  await glow.press("Enter");
+
+  await expect(page.getByTestId("auto-save-status")).toHaveText(/storage is full/i);
+  await expect(glow).toHaveValue("0.75");
 });
 
 test("runs microphone analysis entirely in the browser", async ({ page }) => {

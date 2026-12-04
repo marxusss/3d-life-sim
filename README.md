@@ -38,7 +38,7 @@ Useful shortcuts:
 - `M` — hide or show the cockpit
 - `R` — start or stop a performance recording
 
-The preset dropdown contains four bundled looks: `Default`, `Electric Current`, `Ice Flower`, and `Viridian Aurora`. `Save JSON` and `Load JSON` make presets portable without an account or server database. Imported preset files must be JSON and are limited to 1 MB; camera lock is always disabled when a preset loads.
+The preset dropdown contains four bundled looks: `Default`, `Electric Current`, `Ice Flower`, and `Viridian Aurora`. Your controls, simulation settings, audio mappings, and selected preset are saved automatically in this browser and restored the next time you open the app — there is nothing to export or import. Named presets you create are also stored in this browser. Camera lock is always disabled when a preset loads.
 
 ## Audio reactivity
 
@@ -56,7 +56,7 @@ Any slider in the cockpit can be driven by live audio.
 
 The `Modulation` checkbox is the master switch for all audio mappings.
 
-**Creating a mapping.** Click a slider's *label* to unfold its modulation editor. The first row has one checkbox per band — tick `low`, `mid`, or `high` (any combination) to let that band drive the slider — followed by the mapping's `min` and `max` output values. Band activity moves the slider between `min` and `max`; the loudest enabled band wins at any moment. The second row has a per-band gain multiplier (0–16) so the same band can hit different sliders with different strength. Mapped sliders are highlighted, and a mapping's range may deliberately exceed the slider's normal track — the track widens to match. Mappings are saved by `Save JSON`, so a preset can carry its whole audio-reactive setup (the bundled presets ship with none).
+**Creating a mapping.** Click a slider's *label* to unfold its modulation editor. The first row has one checkbox per band — tick `low`, `mid`, or `high` (any combination) to let that band drive the slider — followed by the mapping's `min` and `max` output values. Band activity moves the slider between `min` and `max`; the loudest enabled band wins at any moment. The second row has a per-band gain multiplier (0–16) so the same band can hit different sliders with different strength. Mapped sliders are highlighted, and a mapping's range may deliberately exceed the slider's normal track — the track widens to match. Mappings are saved automatically and are included when you create a named preset, so a preset can carry its whole audio-reactive setup (the bundled presets ship with none).
 
 ## MIDI control
 
