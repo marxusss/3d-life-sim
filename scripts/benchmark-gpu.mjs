@@ -420,6 +420,26 @@ try {
       !replenished || replenished.activeAfter !== 0 || replenished.metabolismStats?.foodUnits !== 64 ** 3 * 0.125 * u ||
       !fedTwoSteps || !restoredFed || JSON.stringify(fedTwoSteps.metabolismStats) !== JSON.stringify(restoredFed.metabolismStats) ||
       JSON.stringify(fedTwoSteps.activePositions) !== JSON.stringify(restoredFed.activePositions)) throw new Error("Resource metabolism or snapshot replay regression");
+  const reproductiveSettings = { enabled: true, initialFood: 0, initialEnergy: 0.75, basalCost: 0, movementCost: 0, intake: 0, replenishment: 0, reproduction: true, reproductionThreshold: 0.5, offspringEnergy: 0.25 };
+  const birthConfig = { ...metabolicConfig, cohortRules: [{ cohort: 2, coefficients: zeroRule }], metabolism: reproductiveSettings };
+  const birthOptions = { ...foodOptions, config: birthConfig, seedParticles: [{ position: [0,0,0], velocity: [0,0,0.001], cohort: 2 }] };
+  const born = await probeMaterial([], birthOptions);
+  const birthsDisabled = await probeMaterial([], { ...birthOptions, config: { ...birthConfig, metabolism: { ...reproductiveSettings, reproduction: false } } });
+  const insufficient = await probeMaterial([], { ...birthOptions, config: { ...birthConfig, metabolism: { ...reproductiveSettings, reproductionThreshold: 0.9 } } });
+  const nextBirth = await probeMaterial([], { ...birthOptions, settleSteps: 1 });
+  const replayBirth = await probeMaterial([], { ...birthOptions, settleSteps: 1, snapshotRoundTrip: true });
+  const full = await probeMaterial([], { ...birthOptions, seedParticles: undefined, initialPopulationFraction: 1 });
+  report.reproduction = { born, birthsDisabled, insufficient, nextBirth, replayBirth, full: { activeAfter: full?.activeAfter, energyUnits: full?.metabolismStats?.energyUnits } };
+  console.log("ENERGY_REPRODUCTION " + JSON.stringify(report.reproduction));
+  await save();
+  const bornEnergy = born?.metabolismStats?.nonzeroEnergy?.slice().sort((a,b) => a-b);
+  if (!born || born.activeAfter !== 2 || born.activePositions?.some(p => p[3] !== 2) || JSON.stringify(bornEnergy) !== JSON.stringify([0.25*u, 0.5*u]) ||
+      !birthsDisabled || birthsDisabled.activeAfter !== 1 || birthsDisabled.metabolismStats?.energyUnits !== 0.75*u ||
+      !insufficient || insufficient.activeAfter !== 1 || insufficient.metabolismStats?.energyUnits !== 0.75*u ||
+      !nextBirth || !replayBirth || nextBirth.metabolismStats?.energyUnits !== 0.75*u ||
+      JSON.stringify(nextBirth.metabolismStats) !== JSON.stringify(replayBirth.metabolismStats) ||
+      JSON.stringify(nextBirth.activePositions) !== JSON.stringify(replayBirth.activePositions) ||
+      !full || full.activeAfter !== 8192 || full.metabolismStats?.energyUnits !== 8192*0.75*u) throw new Error("Energy-funded reproduction or replay regression");
   report.pageErrors = errors;
   if (errors.length) report.failures.push("Page errors occurred");
   if (report.failures.length) throw new Error(report.failures.join("; "));
