@@ -16,6 +16,8 @@ import { inspectionRenderControls } from "./particleInspection";
 import type { ParticlePick } from "./gpuParticlePicking";
 import { decodeWorldSnapshot, encodeWorldSnapshot } from "./worldSnapshot";
 import { WorldSnapshotPanel } from "./WorldSnapshotPanel";
+import { WorldForcePanel } from "./WorldForcePanel";
+import { sanitizeWorldForces } from "./worldForces";
 import {
   defaultGpuSim3dConfig,
   GpuSim3dSummary,
@@ -3945,6 +3947,9 @@ export function App() {
           <Slider label="P Slow Cut" value={controls.particleSlowCutoff} {...renderSliderRanges.particleSlowCutoff} testId="particle-slow-cutoff-slider" onChange={(particleSlowCutoff) => setControls((c) => ({ ...c, particleSlowCutoff }))} />
         </ControlGroup>
 
+        <ControlGroup title="World forces">
+          <WorldForcePanel forces={liveConfig.worldForces ?? []} update={worldForces => updateLiveConfig({ worldForces: sanitizeWorldForces(worldForces) })} brushCenter={() => pointerBrushRef.current.center} />
+        </ControlGroup>
         <ControlGroup title="World snapshots">
           <WorldSnapshotPanel save={saveWorld} load={loadWorld} />
         </ControlGroup>
@@ -6066,6 +6071,7 @@ function sanitizeLiveConfig(value: unknown): LiveGpu3dConfig {
     boundaryMode,
     domainShape,
     rule: Array.isArray(source.rule) ? source.rule.slice(0, 80).map((value) => finiteNumber(value, 0)) : defaultLiveGpu3dConfig.rule,
+    worldForces: sanitizeWorldForces(source.worldForces),
     recycleCutoff: clamp(finiteNumber(source.recycleCutoff, defaultLiveGpu3dConfig.recycleCutoff), 0, 0.25),
     recycleEnabled: typeof source.recycleEnabled === "boolean" ? source.recycleEnabled : defaultLiveGpu3dConfig.recycleEnabled
   });

@@ -47,3 +47,7 @@ Direct commits to main are authorized; do not open PRs unless required. Keep cha
 - Sweep controls individually across representative scenes and both paused rendering and active simulation. Record paired/reversed trials, full GPU queue wait, CPU frame time, medians and p95. Compare dense/sparse worlds and zoom/resolution separately. Avoid interpreting FPS capped by display cadence as throughput.
 - Prioritize velocity stretch, particle size/coverage, density gating, support compaction, depth of field, ray steps/resolution, fog scale, bloom, and simulation deposit/sensor cost. Track actual selected render path and active features.
 - Velocity stretch candidate: conservative scanline clipping of rotated compute splats, preserving the original per-pixel coverage test and all color/antialias math. Keep disabled until image equivalence and GPU timing are established. Compare classic/prepared/compute/scanline modes.
+
+### Implemented world-force foundation
+
+Persistent attract, repel and vortex objects now use a bounded uniform list (16 objects initially), with position/radius/strength/type/enable, duplicate and delete controls. Stored in world configuration and snapshots. This is a numerical editor, not yet the Blender-style gizmo or SDF editor. No force work executes when the active count is zero; performance still requires measurement.

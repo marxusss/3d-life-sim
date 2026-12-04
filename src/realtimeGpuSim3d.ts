@@ -5,6 +5,7 @@ import { pickGpuParticle, type ParticlePick } from "./gpuParticlePicking";
 import type { Ray } from "./cameraTracking";
 import { referenceRayResolution, resizeCanvasToDisplayResolution } from "./renderTarget";
 import { writePointerUniforms, type PointerInteraction } from "./pointerInteraction";
+import { MAX_WORLD_FORCES, WORLD_FORCE_UNIFORM_BYTES, writeWorldForceUniforms, type WorldForce } from "./worldForces";
 import { requestHighPerformanceWebGpuAdapter } from "./webgpu";
 import { configureHdrWebGpuCanvas, type WebGpuCanvasColor } from "./webgpuCanvas";
 import { maxDepositTapRadius } from "./trailRadius";
@@ -48,6 +49,7 @@ export type LiveGpu3dConfig = {
   boundaryMode: 0 | 1 | 2 | 3 | 4 | 5 | 6;
   domainShape: 0 | 1 | 2 | 3;
   rule: number[];
+  worldForces?: WorldForce[];
   recycleCutoff: number;
   recycleEnabled: boolean;
   // --- Emergent behaviors. All 0 = off; with every one at 0 the engine is byte-identical to before.
@@ -470,7 +472,7 @@ const particleFloatCount = PARTICLE_STRIDE;
 // strength and active follow at slots 71..74 and the struct rounds to 304 (76 slots). When every
 // optional knob is 0 the extra slots are written but read by no shader branch, so sim output stays
 // byte-identical to the classic engine.
-const SIM_UNIFORM_BYTES = 304;
+const SIM_UNIFORM_BYTES = WORLD_FORCE_UNIFORM_BYTES;
 const timestampQueryCount = 32;
 const timestampQueryBufferSize = 256;
 const fogTextureFormat: GPUTextureFormat = "rgba16float";
@@ -5420,6 +5422,7 @@ function encodeSimUniforms(
   f32[63] = config.quorumArrest;
   f32[64] = config.runTumble;
   writePointerUniforms(f32, u32, pointerInteraction);
+  writeWorldForceUniforms(f32, u32, config.worldForces);
   return buffer;
 }
 
@@ -6226,6 +6229,14 @@ struct Particle {
   vel_id: vec4f,      // xyz = velocity, w = hue (was particle id; id is derivable from index)
 };
 
+struct WorldForce {
+  center_radius: vec4f,
+  strength: f32,
+  mode: u32,
+  pad0: u32,
+  pad1: u32,
+};
+
 struct SimConfig {
   width: u32,
   height: u32,
@@ -6302,6 +6313,8 @@ struct SimConfig {
   pointer_radius: f32,
   pointer_strength: f32,
   pointer_active: u32,
+  world_force_count: u32,
+  world_forces: array<WorldForce, ${MAX_WORLD_FORCES}>,
 };
 
 struct FourierCenter {
@@ -7389,6 +7402,30 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
       }
       velocity = velocity + pointer_push * POINTER_VELOCITY_SHARE;
     }
+  }
+  if (config.world_force_count > 0u) {
+    var world_push = vec3f(0.0);
+    for (var f = 0u; f < min(config.world_force_count, ${MAX_WORLD_FORCES}u); f += 1u) {
+      let force = config.world_forces[f];
+      let delta = particle.pos_cohort.xyz - force.center_radius.xyz;
+      let d = length(delta);
+      let radius = max(0.02, force.center_radius.w);
+      if (d >= radius || d <= 0.000001) { continue; }
+      let direction = delta / d;
+      let falloff = 1.0 - d / radius;
+      let gain = falloff * falloff * force.strength * POINTER_PUSH;
+      if (force.mode == 1u) {
+        world_push -= direction * gain;
+      } else if (force.mode == 2u) {
+        world_push += direction * gain;
+      } else if (force.mode == 3u) {
+        var tangent = cross(vec3f(0.0, 1.0, 0.0), direction);
+        if (length(tangent) < 0.0001) { tangent = cross(vec3f(1.0, 0.0, 0.0), direction); }
+        world_push += normalize(tangent) * gain;
+      }
+    }
+    pointer_push += world_push;
+    velocity += world_push * POINTER_VELOCITY_SHARE;
   }
   let displacement = guard_velocity_reversal(
     particle.vel_id.xyz * config.dt,
