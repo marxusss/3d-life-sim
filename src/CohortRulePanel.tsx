@@ -25,13 +25,13 @@ export function CohortRulePanel({ cohorts, selectedCohort, rules, defaults, upda
   };
   const options = Array.from({ length: cohorts }, (_, i) => <option key={i} value={i}>Cohort {i + 1}{rules.some(item => item.cohort === i) ? " · authored" : ""}</option>);
   return <div className="editor-panel" data-testid="cohort-rule-panel">
-    <label>Target <select value={cohort} onChange={event => setTarget(Number(event.target.value))}>{options}</select></label>
+    <label>Target <select aria-label="Target" value={cohort} onChange={event => setTarget(Number(event.target.value))}>{options}</select></label>
     <p>{rule ? "Explicit Fourier rule · fixed coefficients" : "Inherited global / procedural rule"}</p>
     <details><summary>Advanced: rule coefficients (JSON)</summary><label>Rule coefficients (JSON)<textarea value={draft} onChange={event => setDraft(event.target.value)} rows={5} /></label>
     <button type="button" onClick={() => { try { const parsed = parseRuleCoefficients(JSON.parse(draft)); if (!parsed) throw new Error(); apply(parsed); } catch { setError("Enter exactly 80 finite coefficients between -16 and 16."); } }}>Apply without reset</button></details>
     <label>Seed <input type="number" value={seed} min={0} max={4294967295} step={1} onChange={event => setSeed(Math.max(0, Math.min(4294967295, Math.floor(Number(event.target.value) || 0))))} /></label>
     <button type="button" onClick={() => apply(createSeededCohortRule(seed))}>Generate authored rule</button>
-    <label>Source <select value={sourceCohort} onChange={event => setSource(Number(event.target.value))}>{options}</select></label>
+    <label>Source <select aria-label="Source" value={sourceCohort} onChange={event => setSource(Number(event.target.value))}>{options}</select></label>
     <button type="button" disabled={!sourceRule} onClick={() => { if (sourceRule) apply(sourceRule.coefficients, sourceRule.traits ?? {}); }}>Clone authored source</button>
     <label>Mutation amplitude <input type="range" min={0} max={1} step={0.01} value={amount} onChange={event => setAmount(Number(event.target.value))} /><output>{amount.toFixed(2)}</output></label>
     <button type="button" disabled={!rule} onClick={() => { if (rule) apply(mutateCohortRule(rule.coefficients, seed, amount)); }}>Mutate target</button>

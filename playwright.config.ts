@@ -15,6 +15,7 @@ export default defineConfig({
   expect: { timeout: 15_000 },
   use: {
     baseURL: externalBaseUrl ?? localBaseUrl,
+    actionTimeout: 15_000,
     permissions: ["microphone"],
     screenshot: "only-on-failure",
     trace: "retain-on-failure",
