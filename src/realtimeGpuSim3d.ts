@@ -1,6 +1,7 @@
 import type { ParticleBlendMode, ParticleColorMode, RenderControls, TrailColorMode } from "./renderControls";
 import { PARTICLE_STRIDE } from "./particleInspection";
 import type { WorldState } from "./worldSnapshot";
+import { ResourceMetabolism, sanitizeMetabolism, type MetabolismConfig } from "./resourceMetabolism";
 import { pickGpuParticle, type ParticlePick } from "./gpuParticlePicking";
 import type { Ray } from "./cameraTracking";
 import { referenceRayResolution, resizeCanvasToDisplayResolution } from "./renderTarget";
@@ -77,7 +78,8 @@ export type LiveGpu3dConfig = {
   gsFeed: number;          // Gray-Scott feed rate F
   gsKill: number;          // Gray-Scott kill rate k
   energy: number;          // per-particle metabolism: drain by motion, refuel from trail, starve -> reset
-  energyDrain: number;     // metabolism drain rate
+  energyDrain: number;
+  metabolism?: MetabolismConfig;     // metabolism drain rate
 };
 
 export type LiveFieldStats = {
@@ -563,6 +565,7 @@ export class RealtimeGpuSim3d {
   private visualFieldBuffers: GPUBuffer[] = [];
   private brushBuffer?: GPUBuffer;
   private ruleBuffer?: GPUBuffer;
+  private metabolism?: ResourceMetabolism;
   private simUniformBuffer?: GPUBuffer;
   private chunkSimUniformBuffers: GPUBuffer[] = [];
   private renderUniformBuffer?: GPUBuffer;
@@ -1764,6 +1767,13 @@ export class RealtimeGpuSim3d {
     if (this.particleInitializationPending) {
       this.initializeParticleBuffers();
     }
+    const metabolismSettings = sanitizeMetabolism(config.metabolism);
+    if (metabolismSettings.enabled && !this.metabolism) {
+      this.metabolism = await ResourceMetabolism.create(this.device, config, this.particleChunks.length, metabolismSettings);
+    } else if (!metabolismSettings.enabled && this.metabolism) {
+      this.metabolism.destroy();
+      this.metabolism = undefined;
+    }
   }
 
   private installDevice(device: GPUDevice): void {
@@ -1957,6 +1967,8 @@ export class RealtimeGpuSim3d {
     this.ribbonUniformBuffer = undefined;
     this.brushBuffer?.destroy();
     this.ruleBuffer?.destroy();
+    this.metabolism?.destroy();
+    this.metabolism = undefined;
     this.ecologyFieldBuffer?.destroy();
     this.ecologyBrushBuffer?.destroy();
     this.ecologyFieldBuffer = undefined;
@@ -2773,6 +2785,9 @@ export class RealtimeGpuSim3d {
       updatePass.dispatchWorkgroups(Math.ceil(chunk.count / 256));
     }
     updatePass.end();
+    if (this.metabolism) {
+      this.metabolism.encode(encoder, this.particleChunks.map(chunk => ({ current: chunk.buffers[this.writeIndex], previous: chunk.buffers[this.readIndex], ids: chunk.sortIdBuffer, count: chunk.count })), sanitizeMetabolism(this.config.metabolism), stepTimeScale);
+    }
     timings.particleUpdateEncodeMs = performance.now() - passStart;
     device.queue.writeBuffer(this.simUniformBuffer!, 0, encodeSimUniforms(this.config, this.timestep, stepTimeScale, 0, this.config.particleCount, stepTimeScale, 0, this.pointerInteraction));
     passStart = performance.now();
@@ -3324,9 +3339,10 @@ export class RealtimeGpuSim3d {
     const field = await this.readBackF32(this.fieldBuffers[this.readIndex], this.voxelCount() * 4);
     const previousField = await this.readBackF32(this.fieldBuffers[this.writeIndex], this.voxelCount() * 4);
     const ecology = this.ecologyFieldBuffer ? await this.readBackF32(this.ecologyFieldBuffer, this.voxelCount() * 4) : null;
+    const metabolism = await this.metabolism?.capture();
     return { config: structuredClone(this.config), timestep: this.timestep, simulationTime: this.simulationTime,
       accumulator: this.simStepAccumulator, renderLerpT: this.renderLerpT, morphStepsRemaining: this.morphStepsRemaining,
-      particles, previousParticles, ids, field, previousField, ecology };
+      particles, previousParticles, ids, field, previousField, ecology, ...(metabolism ? { metabolism } : {}) };
   }
 
   async restoreWorld(canvas: HTMLCanvasElement, state: WorldState): Promise<void> {
@@ -3346,6 +3362,10 @@ export class RealtimeGpuSim3d {
     if (state.ecology) {
       this.ecologyFieldBuffer ??= device.createBuffer({ size: state.ecology.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC });
       device.queue.writeBuffer(this.ecologyFieldBuffer, 0, state.ecology);
+    }
+    if (state.metabolism) {
+      if (!this.metabolism) throw new Error("Metabolism snapshot requires enabled metabolism");
+      this.metabolism.restore(state.metabolism);
     }
     this.fieldTextureDirty = true;
     this.timestep = state.timestep;

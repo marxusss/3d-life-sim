@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { decodeWorldSnapshot, encodeWorldSnapshot, type WorldSnapshot } from "../worldSnapshot";
 import { defaultLiveGpu3dConfig } from "../realtimeGpuSim3d";
 import type { RenderControls } from "../renderControls";
+import { defaultMetabolism, RESOURCE_UNIT } from "../resourceMetabolism";
 
 function sample(): WorldSnapshot {
   const config = { ...defaultLiveGpu3dConfig, width: 32, height: 32, depth: 32, particleCount: 128 };
@@ -40,6 +41,16 @@ describe("binary world snapshots", () => {
     expect(decoded).toEqual(original);
   });
 
+  it("round-trips resource stock and energy indexed by persistent identity", async () => {
+    const original = sample();
+    original.state.config.metabolism = { ...defaultMetabolism, enabled: true };
+    original.state.metabolism = { energy: new Uint32Array(128), food: new Uint32Array(32 ** 3) };
+    original.state.metabolism.energy[127] = RESOURCE_UNIT / 2;
+    original.state.metabolism.food[7] = RESOURCE_UNIT;
+    expect(await decodeWorldSnapshot(encodeWorldSnapshot(original))).toEqual(original);
+    original.state.metabolism.food[7] = RESOURCE_UNIT + 1;
+    expect(() => encodeWorldSnapshot(original)).toThrow("resource capacity");
+  });
   it("rejects truncated and oversized snapshots", async () => {
     const blob = encodeWorldSnapshot(sample());
     await expect(decodeWorldSnapshot(blob.slice(0, blob.size - 4))).rejects.toThrow("length mismatch");
