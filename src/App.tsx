@@ -12,6 +12,7 @@ import {
   type RandomizeInclusion
 } from "./randomize";
 import type { RenderControls } from "./renderControls";
+import { inspectionRenderControls } from "./particleInspection";
 import {
   defaultGpuSim3dConfig,
   GpuSim3dSummary,
@@ -489,7 +490,7 @@ const defaultPointerStrength = 0.6;
 const defaultPointerRadius = 0.28;
 const RECLUSTER_INTERVAL_MS = 66; // ~15 Hz
 const TRACKING_PARTICLE_READBACK_LIMIT = 262144;
-const liveParticleFloatCount = 8;
+const liveParticleFloatCount = PARTICLE_STRIDE;
 
 const minCameraDistance = 0;
 const maxCameraDistance = 100000;
@@ -1027,6 +1028,8 @@ export function App() {
   const appShellRef = useRef<HTMLElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const liveRendererRef = useRef(new RealtimeGpuSim3d());
+  const [inspectionMode, setInspectionMode] = useState(false);
+  const inspectionModeRef = useRef(false);
   // Apply the init-time parallel-compile switch before the renderer's first createPipelines().
   // Idempotent; runs synchronously during render, ahead of any ensureInitialized()/rAF.
   liveRendererRef.current.parallelPipelineCompile = parallelPipelines;
@@ -2064,7 +2067,7 @@ export function App() {
             cameraRef.current.targetYaw = orbitedYaw;
           }
           applyTrackingToCamera(cameraRef.current, trackerRef.current, trackingRef.current, followSpringRef.current, aspect, followDt);
-          const currentControls = smoothedRenderControls(controlsRef.current, cameraRef.current);
+          const currentControls = inspectionRenderControls(smoothedRenderControls(controlsRef.current, cameraRef.current), inspectionModeRef.current);
           const isPlaying = playingRef.current;
           const isOverlay = overlayRef.current;
           {
@@ -2209,7 +2212,7 @@ export function App() {
         try {
           const particles = await liveRendererRef.current.captureParticles(TRACKING_PARTICLE_READBACK_LIMIT);
           if (particles) {
-            const count = particles.length / 12;
+            const count = particles.length / PARTICLE_STRIDE;
             trackerRef.current.setEps(epsForParticleCount(count));
             trackerRef.current.recluster(particles, count, performance.now());
             const s = trackerRef.current.state;
@@ -2910,7 +2913,7 @@ export function App() {
       // Build the full particle buffer: synthetic in [0..N-1], invisible elsewhere.
       // Packed 8-float layout: pos.xyz, cohort, vel.xyz, hue (saturation/value/alpha are
       // shader constants now; invisibility relies on pushing spares off-domain).
-      const stride = 8;
+      const stride = PARTICLE_STRIDE;
       const buf = new Float32Array(count * stride);
       const visible = Math.min(spec.particles.length, count);
       for (let i = 0; i < visible; i++) {
@@ -3520,7 +3523,7 @@ export function App() {
     const ray: Ray = rayForNdc(ndc, { yaw: camera.yaw, pitch: camera.pitch, distance: camera.distance, aspect: width / height });
     const particles = await liveRendererRef.current.captureParticles(TRACKING_PARTICLE_READBACK_LIMIT);
     if (!particles) return;
-    const count = particles.length / 12;
+    const count = particles.length / PARTICLE_STRIDE;
     trackerRef.current.setEps(epsForParticleCount(count));
     const seed = pickParticle(ray, particles, count, PICK_CONE_RADIUS);
     if (seed < 0) {
@@ -3839,6 +3842,7 @@ export function App() {
         </ControlGroup>
 
         <ControlGroup title="Interact">
+          <Checkbox label="Inspect Cohorts" checked={inspectionMode} testId="inspection-mode-checkbox" onChange={(enabled) => { inspectionModeRef.current = enabled; setInspectionMode(enabled); }} />
           <ModeSlider
             label="Pointer Tool"
             testId="pointer-tool-slider"
