@@ -67,3 +67,7 @@ Solid sphere and oriented box objects share the world-object configuration and u
 ### Solid collision lifecycle
 
 Normal integration now checks the earliest swept contact, then resolves endpoint overlaps after the domain boundary operation. GPU initialization and reset/morph use bounded four-pass penetration resolution, and paint/reseed brush candidates inside solids are rejected. If a trapped particle cannot be projected free, retain its previous position when valid; otherwise deactivate the slot. This is a conservative bounded solver, not a full rigid-body contact manifold or arbitrary mesh collision solver. Solid count gates collision work independently of force-only worlds.
+
+### Regional materials foundation
+
+Sphere/box regions support permeable markers (no physical effect), nutrient injection into shared trail density, stochastic particle absorption and trail draining, viscosity, and displacement adhesion. Field and motion material counts gate their respective loops; default worlds skip both. Nutrient is not yet a separately conserved resource; sticky is not a persistent contact bond. Region coefficients and particle/voxel costs require GPU tests. All object kinds retain the shared 16-object capacity.

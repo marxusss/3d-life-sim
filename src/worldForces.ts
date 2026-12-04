@@ -3,9 +3,10 @@ export const WORLD_FORCE_START_WORD = 76;
 export const WORLD_FORCE_WORDS = 16;
 export const WORLD_FORCE_COUNT_WORD = 75;
 export const WORLD_SOLID_COUNT_WORD = 67;
-export const WORLD_FORCE_UNIFORM_BYTES = (WORLD_FORCE_START_WORD + MAX_WORLD_FORCES * WORLD_FORCE_WORDS) * 4;
+export const WORLD_MATERIAL_START_WORD = WORLD_FORCE_START_WORD + MAX_WORLD_FORCES * WORLD_FORCE_WORDS;
+export const WORLD_FORCE_UNIFORM_BYTES = (WORLD_MATERIAL_START_WORD + 4) * 4;
 
-export const worldForceKinds = ["attract", "repel", "vortex", "solid-sphere", "solid-box"] as const;
+export const worldForceKinds = ["attract", "repel", "vortex", "solid-sphere", "solid-box", "permeable", "nutrient", "absorber", "viscosity", "sticky"] as const;
 export type WorldForceKind = typeof worldForceKinds[number];
 export type WorldForce = {
   id: string;
@@ -16,6 +17,7 @@ export type WorldForce = {
   enabled: boolean;
   halfExtents?: [number, number, number];
   rotation?: [number, number, number];
+  shape?: "sphere" | "box";
 };
 
 function bounded(value: unknown, min: number, max: number, fallback: number): number {
@@ -40,6 +42,7 @@ export function sanitizeWorldForces(input: unknown): WorldForce[] {
       radius: bounded(value.radius, 0.02, 2, 0.28),
       strength: bounded(value.strength, 0, 4, 0.6),
       enabled: value.enabled !== false,
+      shape: value.shape === "box" ? "box" : "sphere",
       halfExtents: [bounded(extents[0], 0.02, 2, 0.28), bounded(extents[1], 0.02, 2, 0.28), bounded(extents[2], 0.02, 2, 0.28)],
       rotation: [bounded(rotation[0], -Math.PI, Math.PI, 0), bounded(rotation[1], -Math.PI, Math.PI, 0), bounded(rotation[2], -Math.PI, Math.PI, 0)]
     });
@@ -50,24 +53,35 @@ export function sanitizeWorldForces(input: unknown): WorldForce[] {
 export function writeWorldForceUniforms(f32: Float32Array, u32: Uint32Array, forces: readonly WorldForce[] | undefined): void {
   let count = 0;
   let solidCount = 0;
+  let fieldCount = 0;
+  let motionCount = 0;
   for (const force of forces ?? []) {
-    if (!force.enabled || (force.strength <= 0 && !isSolidWorldObject(force)) || count >= MAX_WORLD_FORCES) continue;
+    if (!force.enabled || force.kind === "permeable" || (force.strength <= 0 && !isSolidWorldObject(force)) || count >= MAX_WORLD_FORCES) continue;
     const base = WORLD_FORCE_START_WORD + count * WORLD_FORCE_WORDS;
     f32.set(force.center, base);
     f32[base + 3] = force.radius;
     f32[base + 4] = force.strength;
     u32[base + 5] = worldForceKinds.indexOf(force.kind) + 1;
+    u32[base + 6] = isBoxWorldObject(force) ? 1 : 0;
     f32.set(worldObjectQuaternion(force), base + 8);
     f32.set(force.halfExtents ?? [force.radius, force.radius, force.radius], base + 12);
     count++;
     if (isSolidWorldObject(force)) solidCount++;
+    if (force.kind === "nutrient" || force.kind === "absorber") fieldCount++;
+    if (force.kind === "absorber" || force.kind === "viscosity" || force.kind === "sticky") motionCount++;
   }
   u32[WORLD_FORCE_COUNT_WORD] = count;
   u32[WORLD_SOLID_COUNT_WORD] = solidCount;
+  u32[WORLD_MATERIAL_START_WORD] = fieldCount;
+  u32[WORLD_MATERIAL_START_WORD + 1] = motionCount;
 }
 
 export function isSolidWorldObject(object: WorldForce): boolean {
   return object.kind === "solid-sphere" || object.kind === "solid-box";
+}
+
+export function isBoxWorldObject(object: WorldForce): boolean {
+  return object.kind === "solid-box" || (!isSolidWorldObject(object) && worldForceKinds.indexOf(object.kind) >= 5 && object.shape === "box");
 }
 
 export function worldObjectQuaternion(object: WorldForce): [number, number, number, number] {
@@ -86,7 +100,7 @@ export function rotateWorldObjectPoint(point: readonly [number, number, number],
 
 export function worldObjectSignedDistance(point: readonly [number, number, number], object: WorldForce): number {
   const delta: [number, number, number] = [point[0] - object.center[0], point[1] - object.center[1], point[2] - object.center[2]];
-  if (object.kind !== "solid-box") return Math.hypot(...delta) - object.radius;
+  if (!isBoxWorldObject(object)) return Math.hypot(...delta) - object.radius;
   const q = worldObjectQuaternion(object);
   const local = rotateWorldObjectPoint(delta, [-q[0], -q[1], -q[2], q[3]]);
   const h = object.halfExtents ?? [object.radius, object.radius, object.radius];

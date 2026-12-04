@@ -1,4 +1,4 @@
-import { MAX_WORLD_FORCES, isSolidWorldObject, worldForceKinds, type WorldForce, type WorldForceKind } from "./worldForces";
+import { MAX_WORLD_FORCES, isBoxWorldObject, isSolidWorldObject, worldForceKinds, type WorldForce, type WorldForceKind } from "./worldForces";
 
 export function WorldForcePanel({ forces, selected, select, update, brushCenter }: { forces: WorldForce[]; selected: string; select: (id: string) => void; update: (next: WorldForce[]) => void; brushCenter: () => [number, number, number] | null }) {
   const force = forces.find(item => item.id === selected) ?? forces[0];
@@ -29,10 +29,15 @@ export function WorldForcePanel({ forces, selected, select, update, brushCenter 
         center[i] = Number(event.target.value);
         patch({ center });
       }} /><output>{force.center[i].toFixed(2)}</output></label>)}
-      {force.kind !== "solid-box" && <label>Radius <input type="range" min={0.02} max={2} step={0.01} value={force.radius} onChange={event => patch({ radius: Number(event.target.value) })} /><output>{force.radius.toFixed(2)}</output></label>}
-      {force.kind === "solid-box" && ([0, 1, 2] as const).map(i => <label key={`extent-${i}`}>Half size {"XYZ"[i]} <input type="range" min={0.02} max={2} step={0.01} value={(force.halfExtents ?? [force.radius, force.radius, force.radius])[i]} onChange={event => { const halfExtents: [number, number, number] = [...(force.halfExtents ?? [force.radius, force.radius, force.radius])]; halfExtents[i] = Number(event.target.value); patch({ halfExtents }); }} /></label>)}
-      {force.kind === "solid-box" && ([0, 1, 2] as const).map(i => <label key={`rotation-${i}`}>Rotate {"XYZ"[i]} <input type="range" min={-180} max={180} step={1} value={(force.rotation?.[i] ?? 0) * 180 / Math.PI} onChange={event => { const rotation: [number, number, number] = [...(force.rotation ?? [0, 0, 0])]; rotation[i] = Number(event.target.value) * Math.PI / 180; patch({ rotation }); }} /></label>)}
-      <label>{isSolidWorldObject(force) ? "Restitution" : "Strength"} <input type="range" min={0} max={isSolidWorldObject(force) ? 1 : 4} step={0.01} value={force.strength} onChange={event => patch({ strength: Number(event.target.value) })} /><output>{force.strength.toFixed(2)}</output></label>
+      {worldForceKinds.indexOf(force.kind) >= 5 && <label>Shape <select value={force.shape ?? "sphere"} onChange={event => patch({ shape: event.target.value as "sphere" | "box" })}><option value="sphere">Sphere</option><option value="box">Box</option></select></label>}
+      {!isBoxWorldObject(force) && <label>Radius <input type="range" min={0.02} max={2} step={0.01} value={force.radius} onChange={event => patch({ radius: Number(event.target.value) })} /><output>{force.radius.toFixed(2)}</output></label>}
+      {isBoxWorldObject(force) && ([0, 1, 2] as const).map(i => <label key={`extent-${i}`}>Half size {"XYZ"[i]} <input type="range" min={0.02} max={2} step={0.01} value={(force.halfExtents ?? [force.radius, force.radius, force.radius])[i]} onChange={event => { const halfExtents: [number, number, number] = [...(force.halfExtents ?? [force.radius, force.radius, force.radius])]; halfExtents[i] = Number(event.target.value); patch({ halfExtents }); }} /></label>)}
+      {isBoxWorldObject(force) && ([0, 1, 2] as const).map(i => <label key={`rotation-${i}`}>Rotate {"XYZ"[i]} <input type="range" min={-180} max={180} step={1} value={(force.rotation?.[i] ?? 0) * 180 / Math.PI} onChange={event => { const rotation: [number, number, number] = [...(force.rotation ?? [0, 0, 0])]; rotation[i] = Number(event.target.value) * Math.PI / 180; patch({ rotation }); }} /></label>)}
+      {force.kind !== "permeable" && <label>{isSolidWorldObject(force) ? "Restitution" : force.kind === "sticky" ? "Adhesion" : "Strength"} <input type="range" min={0} max={isSolidWorldObject(force) ? 1 : 4} step={0.01} value={force.strength} onChange={event => patch({ strength: Number(event.target.value) })} /><output>{force.strength.toFixed(2)}</output></label>}
+      {force.kind === "nutrient" && <p>Supplies shared trail density, which feeds existing metabolism. Not a separate food resource.</p>}
+      {force.kind === "absorber" && <p>Removes particles and drains local trail density.</p>}
+      {force.kind === "sticky" && <p>Reduces displacement and velocity inside the region; particles are not permanently attached.</p>}
+      {force.kind === "permeable" && <p>Nonblocking reference volume; no physical effect.</p>}
       <div className="settings-actions">
         <button type="button" onClick={() => { const center = brushCenter(); if (center) patch({ center }); }}>Use last brush point</button>
         <button type="button" disabled={forces.length >= MAX_WORLD_FORCES} onClick={() => {

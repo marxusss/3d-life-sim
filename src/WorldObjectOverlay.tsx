@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent, RefObject } from "react";
 import { projectWorldToNdc, rayPointAtCameraDepth, worldToCamera, type CameraMath3d, type Vec3 } from "./cameraMath3d";
-import { MAX_WORLD_FORCES, rotateWorldObjectPoint, worldObjectQuaternion, type WorldForce } from "./worldForces";
+import { MAX_WORLD_FORCES, isBoxWorldObject, rotateWorldObjectPoint, worldObjectQuaternion, type WorldForce } from "./worldForces";
 
 type Axis = 0 | 1 | 2;
 type Point = [number, number, number];
@@ -16,7 +16,7 @@ type Props = {
   update: (forces: WorldForce[]) => void;
 };
 type Drag = { id: string; initial: WorldForce; mode: Mode; axis: Axis | null; start: [number, number]; camera: CameraMath3d; width: number; height: number; pointerId?: number };
-const colors: Record<WorldForce["kind"], string> = { attract: "#63d8b4", repel: "#f29a88", vortex: "#91b7ff", "solid-sphere": "#e8cf93", "solid-box": "#e8cf93" };
+const colors: Record<WorldForce["kind"], string> = { attract: "#63d8b4", repel: "#f29a88", vortex: "#91b7ff", "solid-sphere": "#e8cf93", "solid-box": "#e8cf93", permeable: "#9b9da5", nutrient: "#92dc75", absorber: "#bd83d9", viscosity: "#66c8d1", sticky: "#e2a463" };
 const axisColors = ["#f27d81", "#86d39c", "#82aef8"];
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
 
@@ -30,7 +30,7 @@ export function transformWorldForce(drag: Drag, x: number, y: number): WorldForc
   const { initial, axis, camera, width, height, start, mode } = drag;
   if (mode === "scale") {
     const factor = Math.exp((x - start[0] - y + start[1]) / Math.max(1, Math.min(width, height) * 0.25));
-    if (initial.kind === "solid-box") {
+    if (isBoxWorldObject(initial)) {
       const h: Point = [...(initial.halfExtents ?? [initial.radius, initial.radius, initial.radius])];
       for (let i = 0; i < 3; i++) if (axis === null || axis === i) h[i] = clamp(h[i] * factor, 0.02, 2);
       return { ...initial, halfExtents: h };
@@ -142,7 +142,7 @@ export function WorldObjectOverlay(props: Props) {
         return;
       }
       if (!force || drag) return;
-      if (key === "g" || key === "s" || (key === "r" && force.kind === "solid-box")) {
+      if (key === "g" || key === "s" || (key === "r" && isBoxWorldObject(force))) {
         event.preventDefault(); event.stopImmediatePropagation();
         begin(force, key === "g" ? "move" : key === "r" ? "rotate" : "scale", null, mouse.current);
       } else if (key === "delete") {
@@ -187,7 +187,7 @@ export function WorldObjectOverlay(props: Props) {
       const active = force.id === selected;
       const color = colors[force.kind];
       const boxPaths: string[] = [];
-      if (force.kind === "solid-box") {
+      if (isBoxWorldObject(force)) {
         const h = force.halfExtents ?? [force.radius, force.radius, force.radius];
         const q = worldObjectQuaternion(force);
         const vertices = Array.from({ length: 8 }, (_, i) => {
@@ -199,7 +199,7 @@ export function WorldObjectOverlay(props: Props) {
           if (a && b) boxPaths.push(`M${a[0]},${a[1]} L${b[0]},${b[1]}`);
         }
       }
-      const rings = force.kind === "solid-box" ? boxPaths : [0,1,2].map(normal => {
+      const rings = isBoxWorldObject(force) ? boxPaths : [0,1,2].map(normal => {
         const coords: string[] = [];
         for (let step = 0; step <= 48; step++) {
           const theta = step * Math.PI / 24;

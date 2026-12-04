@@ -6237,7 +6237,7 @@ struct WorldForce {
   center_radius: vec4f,
   strength: f32,
   mode: u32,
-  pad0: u32,
+  shape: u32,
   pad1: u32,
   rotation: vec4f,
   half_extents: vec4f,
@@ -6324,6 +6324,8 @@ struct SimConfig {
   pointer_active: u32,
   world_force_count: u32,
   world_forces: array<WorldForce, ${MAX_WORLD_FORCES}>,
+  world_field_count: u32,
+  world_motion_count: u32,
 };
 
 struct FourierCenter {
@@ -6788,13 +6790,13 @@ fn object_rotate(p: vec3f, q: vec4f) -> vec3f {
 }
 
 fn object_sdf(p: vec3f, object: WorldForce) -> f32 {
-  if (object.mode == 4u) { return length(p) - object.center_radius.w; }
+  if (object.shape == 0u) { return length(p) - object.center_radius.w; }
   let d = abs(p) - object.half_extents.xyz;
   return length(max(d, vec3f(0.0))) + min(max(d.x, max(d.y, d.z)), 0.0);
 }
 
 fn object_normal(p: vec3f, object: WorldForce) -> vec3f {
-  if (object.mode == 4u) {
+  if (object.shape == 0u) {
     if (length(p) < 0.000001) { return vec3f(1.0, 0.0, 0.0); }
     return normalize(p);
   }
@@ -6807,7 +6809,7 @@ fn object_normal(p: vec3f, object: WorldForce) -> vec3f {
 
 fn object_entry(a: vec3f, b: vec3f, object: WorldForce) -> f32 {
   let v = b - a;
-  if (object.mode == 4u) {
+  if (object.shape == 0u) {
     let aa = dot(v, v);
     if (aa < 0.000000000001) { return 2.0; }
     let ab = dot(a, v);
@@ -6842,7 +6844,7 @@ struct ObjectCollision {
 };
 
 fn object_orientation(object: WorldForce) -> vec4f {
-  return select(object.rotation, vec4f(0.0, 0.0, 0.0, 1.0), object.mode == 4u);
+  return select(object.rotation, vec4f(0.0, 0.0, 0.0, 1.0), object.shape == 0u);
 }
 
 fn object_is_solid(object: WorldForce) -> bool {
@@ -7651,6 +7653,33 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
   }
   // Pointer brush slip is applied after the anti-oscillation guard so user input always steers.
   position = position + pointer_push;
+  if (config.world_motion_count > 0u) {
+    var motion_scale = 1.0;
+    for (var j = 0u; j < config.world_force_count; j += 1u) {
+      let object = config.world_forces[j];
+      if (object.mode < 8u || object.mode > 10u) { continue; }
+      let a = object_local(particle.pos_cohort.xyz, object);
+      let b = object_local(position, object);
+      let inside = object_sdf(a, object) <= 0.0 || object_sdf(b, object) <= 0.0;
+      if (object.mode == 8u) {
+        if (inside || object_entry(a, b, object) <= 1.0) {
+          let chance = 1.0 - exp(-object.strength * time_scale);
+          if (hash(vec2f(f32(particle_id) * 0.137 + f32(j), f32(config.timestep) * 0.173)) < chance) {
+            particles_out[i] = Particle(vec4f(particle.pos_cohort.xyz, -1.0), vec4f(vec3f(0.0), new_hue));
+            return;
+          }
+        }
+      } else if (inside) {
+        if (object.mode == 9u) {
+          motion_scale *= exp(-object.strength * time_scale);
+        } else {
+          motion_scale *= 1.0 - clamp(object.strength, 0.0, 1.0);
+        }
+      }
+    }
+    velocity *= motion_scale;
+    position = mix(particle.pos_cohort.xyz, position, motion_scale);
+  }
   if (config.world_solid_count > 0u) {
     let collision = collide_world_objects(particle.pos_cohort.xyz, position, velocity, config);
     position = collision.position;
@@ -7975,6 +8004,21 @@ fn update_field(@builtin(global_invocation_id) gid: vec3u) {
     } else {
       vector_final *= 1.0 - amount;
       w_final *= 1.0 - amount;
+    }
+  }
+  if (config.world_field_count > 0u) {
+    let point = grid_to_world(x, y, z, config);
+    for (var j = 0u; j < config.world_force_count; j += 1u) {
+      let object = config.world_forces[j];
+      if (object.mode != 7u && object.mode != 8u) { continue; }
+      if (object_sdf(object_local(point, object), object) > 0.0) { continue; }
+      if (object.mode == 7u) {
+        w_final = min(8.0, w_final + object.strength * time_scale * DENSITY_HALF);
+      } else {
+        let remaining = exp(-object.strength * time_scale);
+        w_final *= remaining;
+        vector_final *= remaining;
+      }
     }
   }
   let result = vec4f(clamp(vector_final, vec3f(-8.0), vec3f(8.0)), min(w_final, 8.0));

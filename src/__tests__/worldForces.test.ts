@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_WORLD_FORCES, WORLD_FORCE_COUNT_WORD, WORLD_SOLID_COUNT_WORD, WORLD_FORCE_START_WORD, WORLD_FORCE_WORDS, WORLD_FORCE_UNIFORM_BYTES, worldObjectSignedDistance, sanitizeWorldForces, writeWorldForceUniforms } from "../worldForces";
+import { MAX_WORLD_FORCES, WORLD_FORCE_COUNT_WORD, WORLD_SOLID_COUNT_WORD, WORLD_MATERIAL_START_WORD, WORLD_FORCE_START_WORD, WORLD_FORCE_WORDS, WORLD_FORCE_UNIFORM_BYTES, worldObjectSignedDistance, sanitizeWorldForces, writeWorldForceUniforms } from "../worldForces";
 
 describe("world forces", () => {
   it("packs enabled forces in the aligned GPU uniform layout", () => {
@@ -54,5 +54,28 @@ describe("solid object geometry", () => {
     const [object] = sanitizeWorldForces([{ id: "sphere", kind: "solid-sphere", center: [0,0,0], radius: 0.5 }]);
     expect(worldObjectSignedDistance([0,0,0], object)).toBeCloseTo(-0.5);
     expect(worldObjectSignedDistance([1,0,0], object)).toBeCloseTo(0.5);
+  });
+});
+
+describe("regional materials", () => {
+  it("packs only effective objects and independently gates field and motion work", () => {
+    const objects = sanitizeWorldForces([
+      { id: "p", kind: "permeable" },
+      { id: "n", kind: "nutrient", shape: "box", halfExtents: [0.5, 0.1, 0.1] },
+      { id: "a", kind: "absorber" },
+      { id: "v", kind: "viscosity" },
+      { id: "s", kind: "sticky", strength: 0 }
+    ]);
+    const buffer = new ArrayBuffer(WORLD_FORCE_UNIFORM_BYTES);
+    const f = new Float32Array(buffer), u = new Uint32Array(buffer);
+    writeWorldForceUniforms(f, u, objects);
+    expect(u[WORLD_FORCE_COUNT_WORD]).toBe(3);
+    expect(u[WORLD_SOLID_COUNT_WORD]).toBe(0);
+    expect(u[WORLD_MATERIAL_START_WORD]).toBe(2);
+    expect(u[WORLD_MATERIAL_START_WORD + 1]).toBe(2);
+    expect(u[WORLD_FORCE_START_WORD + 5]).toBe(7);
+    expect(u[WORLD_FORCE_START_WORD + 6]).toBe(1);
+    expect(worldObjectSignedDistance([0.4, 0, 0], objects[1])).toBeLessThan(0);
+    expect(worldObjectSignedDistance([0, 0.4, 0], objects[1])).toBeGreaterThan(0);
   });
 });
