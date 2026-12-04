@@ -12,7 +12,8 @@ import {
   type RandomizeInclusion
 } from "./randomize";
 import type { RenderControls } from "./renderControls";
-import { cohortAt, inspectionRenderControls } from "./particleInspection";
+import { inspectionRenderControls } from "./particleInspection";
+import type { ParticlePick } from "./gpuParticlePicking";
 import { decodeWorldSnapshot, encodeWorldSnapshot } from "./worldSnapshot";
 import { WorldSnapshotPanel } from "./WorldSnapshotPanel";
 import {
@@ -1036,10 +1037,15 @@ export function App() {
   const inspectionCohortRef = useRef<number | null>(null);
   const [inspectionIsolation, setInspectionIsolation] = useState<"dim" | "hide">("dim");
   const inspectionIsolationRef = useRef<"dim" | "hide">("dim");
+  const [pickedParticle, setPickedParticle] = useState<ParticlePick | null>(null);
+  const [singleParticle, setSingleParticle] = useState(false);
+  const isolatedParticleRef = useRef<number | null>(null);
+  const clearPickedParticle = useCallback(() => { isolatedParticleRef.current = null; setPickedParticle(null); setSingleParticle(false); }, []);
   const selectInspectionCohort = useCallback((cohort: number | null) => {
     inspectionCohortRef.current = cohort;
     setInspectionCohort(cohort);
-  }, []);
+    clearPickedParticle();
+  }, [clearPickedParticle]);
   // Apply the init-time parallel-compile switch before the renderer's first createPipelines().
   // Idempotent; runs synchronously during render, ahead of any ensureInitialized()/rAF.
   liveRendererRef.current.parallelPipelineCompile = parallelPipelines;
@@ -2077,7 +2083,7 @@ export function App() {
             cameraRef.current.targetYaw = orbitedYaw;
           }
           applyTrackingToCamera(cameraRef.current, trackerRef.current, trackingRef.current, followSpringRef.current, aspect, followDt);
-          const currentControls = inspectionRenderControls(smoothedRenderControls(controlsRef.current, cameraRef.current), inspectionModeRef.current, inspectionCohortRef.current !== null && inspectionCohortRef.current < liveConfigRef.current.cohorts ? inspectionCohortRef.current : null, inspectionIsolationRef.current);
+          const currentControls = inspectionRenderControls(smoothedRenderControls(controlsRef.current, cameraRef.current), inspectionModeRef.current, inspectionCohortRef.current !== null && inspectionCohortRef.current < liveConfigRef.current.cohorts ? inspectionCohortRef.current : null, inspectionIsolationRef.current, isolatedParticleRef.current);
           const isPlaying = playingRef.current;
           const isOverlay = overlayRef.current;
           {
@@ -3115,12 +3121,13 @@ export function App() {
   }, [acquireWorldRenderer, profileGpu, selectInspectionCohort, timelineDispatch]);
 
   const requestLiveReset = useCallback(() => {
+    clearPickedParticle();
     pendingLiveResetRef.current = true;
     liveDiagnosticsRef.current = null;
     setLiveDiagnostics(null);
     frameRef.current = 0;
     setFrame(0);
-  }, []);
+  }, [clearPickedParticle]);
 
   // Record / stop a live performance for offline HDR export. Start snapshots nothing itself — the
   // render loop appends one frame per rendered frame while recording is active (see automationRecorder
@@ -3597,15 +3604,27 @@ export function App() {
     const ndc: [number, number] = [((clientX - rect.left) / width) * 2 - 1, -(((clientY - rect.top) / height) * 2 - 1)];
     const camera = cameraRef.current;
     const ray: Ray = rayForNdc(ndc, { yaw: camera.yaw, pitch: camera.pitch, distance: camera.distance, aspect: width / height, fov: camera.fov, panX: camera.panX, panY: camera.panY });
+    if (inspectionModeRef.current) {
+      try {
+        await acquireWorldRenderer();
+        try {
+          const visibleCohort = inspectionIsolationRef.current === "hide" ? inspectionCohortRef.current : null;
+          const selected = await liveRendererRef.current.pickParticle(ray, PICK_CONE_RADIUS, visibleCohort, isolatedParticleRef.current);
+          if (selected && inspectionModeRef.current) {
+            selectInspectionCohort(selected.cohort);
+            setPickedParticle(selected);
+          }
+        } finally {
+          renderBusyRef.current = false;
+        }
+      } catch (error) {
+        console.error("Particle picking failed", error);
+      }
+      if (!trackingRef.current.follow && !trackingRef.current.look) return;
+    }
     const particles = await liveRendererRef.current.captureParticles(TRACKING_PARTICLE_READBACK_LIMIT);
     if (!particles) return;
     const count = particles.length / PARTICLE_STRIDE;
-    if (inspectionModeRef.current) {
-      const visibleCohort = inspectionIsolationRef.current === "hide" ? inspectionCohortRef.current : null;
-      const selected = cohortAt(particles, pickParticle(ray, particles, count, PICK_CONE_RADIUS, visibleCohort));
-      if (selected !== null) selectInspectionCohort(selected);
-      if (!trackingRef.current.follow && !trackingRef.current.look) return;
-    }
     trackerRef.current.setEps(epsForParticleCount(count));
     const seed = pickParticle(ray, particles, count, PICK_CONE_RADIUS);
     if (seed < 0) {
@@ -3615,7 +3634,7 @@ export function App() {
     const locked = trackerRef.current.lockFromSeed(particles, count, seed);
     const s = trackerRef.current.state;
     setTrackState({ active: locked && s.active, members: s.members, miss: locked ? undefined : "too sparse here — try a denser blob" });
-  }, [selectInspectionCohort]);
+  }, [acquireWorldRenderer, selectInspectionCohort]);
 
   const endTumble = useCallback((event: PointerEvent<HTMLCanvasElement>) => {
     if (event.pointerType === "touch" && touchPointsRef.current.delete(event.pointerId)) {
@@ -3936,7 +3955,17 @@ export function App() {
             <label>Other cohorts <select data-testid="inspection-isolation-select" value={inspectionIsolation} onChange={(event) => { const value = event.target.value === "hide" ? "hide" : "dim"; inspectionIsolationRef.current = value; setInspectionIsolation(value); }}>
               <option value="dim">Dim gray</option><option value="hide">Hide</option>
             </select></label>
-            <p className="pointer-tool-description">Click a particle with Orbit selected, or choose its cohort above. Selecting changes only the view, not physics.</p>
+            {pickedParticle && <div data-testid="picked-particle">
+              <p>Particle #{pickedParticle.id} · Cohort {pickedParticle.cohort + 1}</p>
+              <p>Speed at selection: {Math.hypot(...pickedParticle.velocity).toFixed(5)}</p>
+              <label><input type="checkbox" data-testid="isolate-particle" checked={singleParticle} onChange={(event) => {
+                const enabled = event.target.checked;
+                isolatedParticleRef.current = enabled ? pickedParticle.id : null;
+                setSingleParticle(enabled);
+              }} /> Isolate individual</label>
+              <button type="button" onClick={clearPickedParticle}>Clear particle</button>
+            </div>}
+            <p className="pointer-tool-description">Click a particle with Orbit selected. The GPU searches every particle, including those outside the CPU tracking sample. Selection changes only the view.</p>
           </>}
           <ModeSlider
             label="Pointer Tool"

@@ -1,6 +1,8 @@
 import type { ParticleBlendMode, ParticleColorMode, RenderControls, TrailColorMode } from "./renderControls";
 import { PARTICLE_STRIDE } from "./particleInspection";
 import type { WorldState } from "./worldSnapshot";
+import { pickGpuParticle, type ParticlePick } from "./gpuParticlePicking";
+import type { Ray } from "./cameraTracking";
 import { referenceRayResolution, resizeCanvasToDisplayResolution } from "./renderTarget";
 import { writePointerUniforms, type PointerInteraction } from "./pointerInteraction";
 import { requestHighPerformanceWebGpuAdapter } from "./webgpu";
@@ -275,6 +277,7 @@ type RenderUniforms = {
   particleColorMode: number;
   inspectionCohort: number;
   inspectionIsolation: number;
+  inspectionParticleId: number;
   particleColorModeFrom: number;
   particleColorBlend: number;
   particleCutoffPrepass: number;
@@ -744,6 +747,7 @@ export class RealtimeGpuSim3d {
   private simulationTime = 0;
   private simStepAccumulator = 0;
   private renderLerpT = 1;
+  private lastRenderedParticleLerp = 1;
   private visualFieldLerpT = 0;
   private visualFieldPrepared = false;
   private visualFieldActiveLastFrame = false;
@@ -1155,6 +1159,7 @@ export class RealtimeGpuSim3d {
     const particleRenderLerpT = stepSimulation
       ? (usesFieldAlignedParticlePhase ? (visualFieldSmoothing ? this.renderLerpT : 0) : this.renderLerpT)
       : 1;
+    this.lastRenderedParticleLerp = particleRenderLerpT;
     const particleSupportSourceBufferIndex = particleSourceBufferIndexForLerp(this.readIndex, particleRenderLerpT);
     const useFieldTexture = controls.fieldTextureSampling && useFogPipeline && !visualFieldSmoothing;
     if (useFieldTexture) {
@@ -1227,6 +1232,7 @@ export class RealtimeGpuSim3d {
       particleBrightness: controls.particleBrightness,
       inspectionCohort: controls.inspectionCohort === undefined ? 0 : Math.floor(controls.inspectionCohort) + 1,
       inspectionIsolation: controls.inspectionIsolation === "hide" ? 1 : 0,
+      inspectionParticleId: controls.inspectionParticleId === undefined ? 0 : controls.inspectionParticleId + 1,
       particleColorMode: colorModeTarget,
       particleColorModeFrom: colorBlendState.from,
       particleColorBlend: colorBlendState.blend,
@@ -3282,6 +3288,14 @@ export class RealtimeGpuSim3d {
       height: this.config.height,
       depth: this.config.depth
     };
+  }
+
+  async pickParticle(ray: Ray, cone: number, cohort: number | null = null, particleId: number | null = null): Promise<ParticlePick | null> {
+    if (!this.device) return null;
+    return pickGpuParticle(this.device, this.particleChunks.map(chunk => ({
+      current: chunk.buffers[this.readIndex], previous: chunk.buffers[this.writeIndex],
+      ids: chunk.sortIdBuffer, count: chunk.count
+    })), ray, cone, this.lastRenderedParticleLerp, cohort, particleId, 0.35);
   }
 
   async captureWorld(): Promise<WorldState> {
@@ -5672,6 +5686,7 @@ function encodeRenderUniforms(uniforms: RenderUniforms): ArrayBuffer {
   u32[118] = uniforms.particleCutoffPrepass;
   u32[119] = uniforms.inspectionCohort;
   u32[120] = uniforms.inspectionIsolation;
+  u32[121] = uniforms.inspectionParticleId;
   f32[124] = Number.isFinite(uniforms.particleExponent) ? uniforms.particleExponent : 1;
   f32[125] = Number.isFinite(uniforms.particleBrightnessBoost) ? uniforms.particleBrightnessBoost : 1;
   f32[126] = Number.isFinite(uniforms.particleSupportSmoothing) ? uniforms.particleSupportSmoothing : 0;
@@ -7865,7 +7880,7 @@ struct RenderUniforms {
   particle_cutoff_prepass: u32,
   inspection_cohort: u32,
   inspection_isolation: u32,
-  _reserved_121: u32,
+  inspection_particle_id: u32,
   _reserved_122: u32,
   _reserved_123: u32,
   // Particle haze/contrast controls (slots 124-127). Defaults are visual no-ops.
@@ -9657,7 +9672,7 @@ ${liveParticleVsCommon}
 fn particle_vs(@builtin(vertex_index) vertex_index: u32, @builtin(instance_index) instance_index: u32) -> SplatOut {
   let index = particle_instance_index(instance_index);
   let particle = particles[index];
-  if (uniforms.inspection_cohort != 0u && uniforms.inspection_isolation == 1u && u32(floor(particle.pos_cohort.w)) + 1u != uniforms.inspection_cohort) {
+  if ((uniforms.inspection_particle_id != 0u && particle_persistent_ids[index] + 1u != uniforms.inspection_particle_id) || (uniforms.inspection_cohort != 0u && uniforms.inspection_isolation == 1u && u32(floor(particle.pos_cohort.w)) + 1u != uniforms.inspection_cohort)) {
     return culled_splat(0.0);
   }
   let previous_particle = particles_prev[index];
@@ -9749,7 +9764,7 @@ fn particle_vs(@builtin(vertex_index) vertex_index: u32, @builtin(instance_index
 fn particle_fast_vs(@builtin(vertex_index) vertex_index: u32, @builtin(instance_index) instance_index: u32) -> SplatOut {
   let index = particle_instance_index(instance_index);
   let particle = particles[index];
-  if (uniforms.inspection_cohort != 0u && uniforms.inspection_isolation == 1u && u32(floor(particle.pos_cohort.w)) + 1u != uniforms.inspection_cohort) {
+  if ((uniforms.inspection_particle_id != 0u && particle_persistent_ids[index] + 1u != uniforms.inspection_particle_id) || (uniforms.inspection_cohort != 0u && uniforms.inspection_isolation == 1u && u32(floor(particle.pos_cohort.w)) + 1u != uniforms.inspection_cohort)) {
     return culled_splat(1.0);
   }
   let previous_particle = particles_prev[index];
@@ -9827,7 +9842,7 @@ fn prepare_splats(@builtin(global_invocation_id) gid: vec3u) {
     return;
   }
   let particle = particles[index];
-  if (uniforms.inspection_cohort != 0u && uniforms.inspection_isolation == 1u && u32(floor(particle.pos_cohort.w)) + 1u != uniforms.inspection_cohort) {
+  if ((uniforms.inspection_particle_id != 0u && particle_persistent_ids[index] + 1u != uniforms.inspection_particle_id) || (uniforms.inspection_cohort != 0u && uniforms.inspection_isolation == 1u && u32(floor(particle.pos_cohort.w)) + 1u != uniforms.inspection_cohort)) {
     splat_records[index] = splat_record_off_screen();
     return;
   }

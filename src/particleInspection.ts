@@ -2,7 +2,7 @@ import type { RenderControls } from "./renderControls";
 
 export const PARTICLE_STRIDE = 8;
 
-export function inspectionRenderControls(beauty: RenderControls, enabled: boolean, cohort: number | null = null, isolation: "dim" | "hide" = "dim"): RenderControls {
+export function inspectionRenderControls(beauty: RenderControls, enabled: boolean, cohort: number | null = null, isolation: "dim" | "hide" = "dim", particleId: number | null = null): RenderControls {
   if (!enabled) return beauty;
   return {
     ...beauty,
@@ -10,6 +10,7 @@ export function inspectionRenderControls(beauty: RenderControls, enabled: boolea
     particleColorMode: "cohort",
     inspectionCohort: cohort ?? undefined,
     inspectionIsolation: isolation,
+    inspectionParticleId: particleId ?? undefined,
     particleTint: "#ffffff",
     particleBlendMode: "opaque",
     particleSizePx: Math.max(beauty.particleSizePx, 4),
