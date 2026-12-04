@@ -59,7 +59,8 @@ export function reproductionPair(index: number, count: number, tick: number): [n
 }
 
 type Dimensions = { width: number; height: number; depth: number; particleCount: number };
-type Chunk = { current: GPUBuffer; previous: GPUBuffer; ids: GPUBuffer; count: number };
+type ChunkRange = { offset: number; count: number };
+type Chunk = ChunkRange & { current: GPUBuffer; previous: GPUBuffer; ids: GPUBuffer };
 
 const shader = /* wgsl */ `
 const CAPACITY = ${RESOURCE_UNIT}u;
@@ -68,7 +69,7 @@ struct Params {
   width: u32, height: u32, depth: u32, count: u32,
   initial_energy: u32, basal_cost: u32, intake: u32, replenishment: u32,
   movement_cost: f32, elapsed: f32, birth_threshold: u32, offspring_energy: u32,
-  tick: u32, pad_a: u32, pad_b: u32, pad_c: u32,
+  tick: u32, identity_offset: u32, pad_b: u32, pad_c: u32,
 }
 @group(0) @binding(0) var<storage, read_write> agents: array<Particle>;
 @group(0) @binding(1) var<storage, read> old_agents: array<Particle>;
@@ -103,9 +104,9 @@ fn feed_agents(@builtin(global_invocation_id) gid: vec3u) {
   var stored = energy_by_id[identity];
   if (stored == 0u || old_agents[i].pos_cohort.w < 0.0) {
     stored = params.initial_energy;
-    lineage_by_id[identity] = vec4u(next_lifetime(lineage_by_id[identity].x), 0u, 0u, 0u);
-  } else if (lineage_by_id[identity].x == 0u) {
-    lineage_by_id[identity] = vec4u(1u, 0u, 0u, 0u);
+    lineage_by_id[identity - params.identity_offset] = vec4u(next_lifetime(lineage_by_id[identity - params.identity_offset].x), 0u, 0u, 0u);
+  } else if (lineage_by_id[identity - params.identity_offset].x == 0u) {
+    lineage_by_id[identity - params.identity_offset] = vec4u(1u, 0u, 0u, 0u);
   }
   let movement = u32(round(clamp(length(agents[i].vel_id.xyz) * params.movement_cost * params.elapsed, 0.0, 1.0) * f32(CAPACITY)));
   let drain = min(CAPACITY, params.basal_cost + movement);
@@ -140,8 +141,8 @@ fn reproduce_agents(@builtin(global_invocation_id) gid: vec3u) {
   if (stored < params.birth_threshold || stored <= params.offspring_energy) { return; }
   energy_by_id[parent_id] = stored - params.offspring_energy;
   energy_by_id[child_id] = params.offspring_energy;
-  let ancestry = lineage_by_id[parent_id];
-  lineage_by_id[child_id] = vec4u(next_lifetime(lineage_by_id[child_id].x), parent_id + 1u, ancestry.x, next_lifetime(ancestry.w));
+  let ancestry = lineage_by_id[parent_id - params.identity_offset];
+  lineage_by_id[child_id - params.identity_offset] = vec4u(next_lifetime(lineage_by_id[child_id - params.identity_offset].x), parent_id + 1u, ancestry.x, next_lifetime(ancestry.w));
   agents[child_index] = agents[parent_index];
 }
 
@@ -157,7 +158,7 @@ fn replenish_food(@builtin(global_invocation_id) gid: vec3u) {
 
 export class ResourceMetabolism {
   private readonly energy: GPUBuffer;
-  private readonly lineage: GPUBuffer;
+  private readonly lineage: GPUBuffer[];
   private readonly food: GPUBuffer;
   private readonly counts: GPUBuffer;
   private readonly uniforms: GPUBuffer[];
@@ -170,20 +171,20 @@ export class ResourceMetabolism {
   private groups: { current: GPUBuffer; previous: GPUBuffer; ids: GPUBuffer; count: GPUBindGroup; feed: GPUBindGroup; reproduce: GPUBindGroup }[][] = [];
   private replenishGroup?: GPUBindGroup;
 
-  private constructor(private readonly device: GPUDevice, private readonly dims: Dimensions, chunks: number, settings: MetabolismConfig) {
+  private constructor(private readonly device: GPUDevice, private readonly dims: Dimensions, private readonly chunks: readonly ChunkRange[], settings: MetabolismConfig) {
     this.voxelCount = dims.width * dims.height * dims.depth;
     const usage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC;
     this.energy = device.createBuffer({ size: dims.particleCount * 4, usage });
-    this.lineage = device.createBuffer({ size: dims.particleCount * LINEAGE_WORDS * 4, usage });
+    this.lineage = chunks.map(chunk => device.createBuffer({ size: chunk.count * LINEAGE_WORDS * 4, usage }));
     this.food = device.createBuffer({ size: this.voxelCount * 4, usage, mappedAtCreation: true });
     new Uint32Array(this.food.getMappedRange()).fill(resourceUnits(settings.initialFood));
     this.food.unmap();
     this.counts = device.createBuffer({ size: this.voxelCount * 8, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-    this.uniforms = Array.from({ length: chunks }, () => device.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }));
+    this.uniforms = Array.from({ length: chunks.length }, () => device.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }));
     this.fieldUniform = device.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   }
 
-  static async create(device: GPUDevice, dims: Dimensions, chunks: number, settings: MetabolismConfig): Promise<ResourceMetabolism> {
+  static async create(device: GPUDevice, dims: Dimensions, chunks: readonly ChunkRange[], settings: MetabolismConfig): Promise<ResourceMetabolism> {
     const result = new ResourceMetabolism(device, dims, chunks, settings);
     try {
       const module = device.createShaderModule({ label: "resource metabolism", code: shader });
@@ -197,11 +198,11 @@ export class ResourceMetabolism {
     }
   }
 
-  private params(count: number, settings: MetabolismConfig, elapsed: number, tick: number): Uint32Array {
+  private params(count: number, settings: MetabolismConfig, elapsed: number, tick: number, offset = 0): Uint32Array {
     const data = new Uint32Array(16);
     data.set([this.dims.width, this.dims.height, this.dims.depth, count, resourceUnits(settings.initialEnergy), resourceUnits(settings.basalCost * elapsed), resourceUnits(settings.intake * elapsed), resourceUnits(settings.replenishment * elapsed)]);
     new Float32Array(data.buffer).set([settings.movementCost, elapsed], 8);
-    data.set([resourceUnits(settings.reproductionThreshold ?? 0.9), settings.reproduction ? resourceUnits(settings.offspringEnergy ?? 0.3) : 0, tick >>> 0], 10);
+    data.set([resourceUnits(settings.reproductionThreshold ?? 0.9), settings.reproduction ? resourceUnits(settings.offspringEnergy ?? 0.3) : 0, tick >>> 0, offset], 10);
     return data;
   }
 
@@ -211,8 +212,8 @@ export class ResourceMetabolism {
     if (existing) return existing;
     const binding = (index: number, buffer: GPUBuffer) => ({ binding: index, resource: { buffer } });
     const count = this.device.createBindGroup({ layout: this.countPipeline.getBindGroupLayout(0), entries: [binding(0, chunk.current), binding(5, this.counts), binding(6, this.uniforms[index])] });
-    const feed = this.device.createBindGroup({ layout: this.feedPipeline.getBindGroupLayout(0), entries: [binding(0, chunk.current), binding(1, chunk.previous), binding(2, chunk.ids), binding(3, this.energy), binding(4, this.food), binding(5, this.counts), binding(6, this.uniforms[index]), binding(7, this.lineage)] });
-    const reproduce = this.device.createBindGroup({ layout: this.reproductionPipeline.getBindGroupLayout(0), entries: [binding(0, chunk.current), binding(2, chunk.ids), binding(3, this.energy), binding(6, this.uniforms[index]), binding(7, this.lineage)] });
+    const feed = this.device.createBindGroup({ layout: this.feedPipeline.getBindGroupLayout(0), entries: [binding(0, chunk.current), binding(1, chunk.previous), binding(2, chunk.ids), binding(3, this.energy), binding(4, this.food), binding(5, this.counts), binding(6, this.uniforms[index]), binding(7, this.lineage[index])] });
+    const reproduce = this.device.createBindGroup({ layout: this.reproductionPipeline.getBindGroupLayout(0), entries: [binding(0, chunk.current), binding(2, chunk.ids), binding(3, this.energy), binding(6, this.uniforms[index]), binding(7, this.lineage[index])] });
     const entry = { current: chunk.current, previous: chunk.previous, ids: chunk.ids, count, feed, reproduce };
     cached.push(entry);
     return entry;
@@ -220,7 +221,7 @@ export class ResourceMetabolism {
 
   encode(encoder: GPUCommandEncoder, chunks: Chunk[], settings: MetabolismConfig, elapsed: number, tick: number): void {
     if (!settings.enabled || elapsed <= 0) return;
-    for (const [i, chunk] of chunks.entries()) this.device.queue.writeBuffer(this.uniforms[i], 0, this.params(chunk.count, settings, elapsed, tick));
+    for (const [i, chunk] of chunks.entries()) this.device.queue.writeBuffer(this.uniforms[i], 0, this.params(chunk.count, settings, elapsed, tick, chunk.offset));
     this.device.queue.writeBuffer(this.fieldUniform, 0, this.params(0, settings, elapsed, tick));
     encoder.clearBuffer(this.counts);
     const groups = chunks.map((chunk, index) => this.chunkGroups(chunk, index));
@@ -258,18 +259,30 @@ export class ResourceMetabolism {
     replenish.end();
   }
 
-  async capture(): Promise<MetabolismState> {
-    const read = async (buffer: GPUBuffer) => {
-      const staging = this.device.createBuffer({ size: buffer.size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+  private async read(buffer: GPUBuffer, offset = 0, length = buffer.size): Promise<Uint32Array> {
+      const staging = this.device.createBuffer({ size: length, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
       try {
         const encoder = this.device.createCommandEncoder();
-        encoder.copyBufferToBuffer(buffer, 0, staging, 0, buffer.size);
+        encoder.copyBufferToBuffer(buffer, offset, staging, 0, length);
         this.device.queue.submit([encoder.finish()]);
         await staging.mapAsync(GPUMapMode.READ);
         return new Uint32Array(staging.getMappedRange().slice(0));
       } finally { staging.destroy(); }
-    };
-    const [energy, food, lineage] = await Promise.all([read(this.energy), read(this.food), read(this.lineage)]);
+  }
+
+  async inspectLifetime(id: number): Promise<LifetimeRecord | null> {
+    if (!Number.isInteger(id) || id < 0 || id >= this.dims.particleCount) return null;
+    const index = this.chunks.findIndex(chunk => id >= chunk.offset && id < chunk.offset + chunk.count);
+    if (index < 0) return null;
+    const [energy, ancestry] = await Promise.all([this.read(this.energy, id * 4, 4), this.read(this.lineage[index], (id - this.chunks[index].offset) * LINEAGE_WORDS * 4, LINEAGE_WORDS * 4)]);
+    if (!energy[0] || !ancestry[0]) return null;
+    return { slotId: id, lifetime: ancestry[0], parentSlotId: ancestry[1] ? ancestry[1] - 1 : null, parentLifetime: ancestry[1] ? ancestry[2] : null, generation: ancestry[3], energyUnits: energy[0] };
+  }
+
+  async capture(): Promise<MetabolismState> {
+    const [energy, food] = await Promise.all([this.read(this.energy), this.read(this.food)]);
+    const lineage = new Uint32Array(this.dims.particleCount * LINEAGE_WORDS);
+    for (const [i, buffer] of this.lineage.entries()) lineage.set(await this.read(buffer), this.chunks[i].offset * LINEAGE_WORDS);
     return { energy, food, lineage };
   }
 
@@ -278,13 +291,13 @@ export class ResourceMetabolism {
     this.device.queue.writeBuffer(this.energy, 0, new Uint32Array(state.energy));
     this.device.queue.writeBuffer(this.food, 0, new Uint32Array(state.food));
     if (state.lineage) {
-      if (state.lineage.byteLength !== this.lineage.size) throw new Error("Lineage snapshot dimensions do not match");
-      this.device.queue.writeBuffer(this.lineage, 0, new Uint32Array(state.lineage));
+      if (state.lineage.length !== this.dims.particleCount * LINEAGE_WORDS) throw new Error("Lineage snapshot dimensions do not match");
+      for (const [i, chunk] of this.chunks.entries()) this.device.queue.writeBuffer(this.lineage[i], 0, new Uint32Array(state.lineage.subarray(chunk.offset * LINEAGE_WORDS, (chunk.offset + chunk.count) * LINEAGE_WORDS)));
     }
   }
 
   destroy(): void {
-    for (const buffer of [this.energy, this.lineage, this.food, this.counts, this.fieldUniform, ...this.uniforms]) buffer.destroy();
+    for (const buffer of [this.energy, ...this.lineage, this.food, this.counts, this.fieldUniform, ...this.uniforms]) buffer.destroy();
     this.groups = [];
     this.replenishGroup = undefined;
   }

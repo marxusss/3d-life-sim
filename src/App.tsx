@@ -18,7 +18,7 @@ import { decodeWorldSnapshot, encodeWorldSnapshot } from "./worldSnapshot";
 import { WorldSnapshotPanel } from "./WorldSnapshotPanel";
 import { WorldForcePanel } from "./WorldForcePanel";
 import { ResourceMetabolismPanel } from "./ResourceMetabolismPanel";
-import { sanitizeMetabolism } from "./resourceMetabolism";
+import { RESOURCE_UNIT, sanitizeMetabolism, type LifetimeRecord } from "./resourceMetabolism";
 import { CohortRulePanel } from "./CohortRulePanel";
 import { sanitizeCohortRules } from "./cohortRules";
 import { WorldObjectOverlay } from "./WorldObjectOverlay";
@@ -260,7 +260,7 @@ declare global {
       insideSolidsAfter: number;
       meanActiveSpeed: number;
       fieldDensitySum: number | null;
-      metabolismStats?: { energyUnits: number; foodUnits: number; energized: number; voxelCount: number; nonzeroEnergy?: number[] };
+      metabolismStats?: { energyUnits: number; foodUnits: number; energized: number; voxelCount: number; maxGeneration: number; descendants: number; nonzeroEnergy?: number[]; lifetimes?: LifetimeRecord[] };
       activePositions?: number[][];
     } | null>;
   }
@@ -1068,6 +1068,9 @@ export function App() {
   const [inspectionIsolation, setInspectionIsolation] = useState<"dim" | "hide">("dim");
   const inspectionIsolationRef = useRef<"dim" | "hide">("dim");
   const [pickedParticle, setPickedParticle] = useState<ParticlePick | null>(null);
+  const [pickedLifetime, setPickedLifetime] = useState<LifetimeRecord | null>(null);
+  const [lifetimeMessage, setLifetimeMessage] = useState("");
+  useEffect(() => { setPickedLifetime(null); setLifetimeMessage(""); }, [pickedParticle]);
   const [singleParticle, setSingleParticle] = useState(false);
   const isolatedParticleRef = useRef<number | null>(null);
   const clearPickedParticle = useCallback(() => { isolatedParticleRef.current = null; setPickedParticle(null); setSingleParticle(false); }, []);
@@ -3159,6 +3162,17 @@ export function App() {
     renderBusyRef.current = true;
   }, []);
 
+  const inspectPickedLifetime = useCallback(async (id: number) => {
+    try {
+      await acquireWorldRenderer();
+      try {
+        const record = await liveRendererRef.current.inspectLifetime(id);
+        setPickedLifetime(record);
+        setLifetimeMessage(record ? "" : "No current energized lifetime in this slot.");
+      } finally { renderBusyRef.current = false; }
+    } catch (error) { setLifetimeMessage(error instanceof Error ? error.message : String(error)); }
+  }, [acquireWorldRenderer]);
+
   const inspectMetabolism = useCallback(async () => {
     await acquireWorldRenderer();
     try { return await liveRendererRef.current.captureMetabolismStats(); }
@@ -4069,6 +4083,11 @@ export function App() {
             {pickedParticle && <div data-testid="picked-particle">
               <p>Particle #{pickedParticle.id} · Cohort {pickedParticle.cohort + 1}</p>
               <p>Speed at selection: {Math.hypot(...pickedParticle.velocity).toFixed(5)}</p>
+              {liveConfig.metabolism?.enabled && <>
+                <button type="button" onClick={() => void inspectPickedLifetime(pickedParticle.id)}>Read current slot lifetime</button>
+                {pickedLifetime?.slotId === pickedParticle.id && <div><p>Lifetime {pickedLifetime.lifetime} · Generation {pickedLifetime.generation}</p><p>Parent: {pickedLifetime.parentSlotId === null ? "Founder" : `#${pickedLifetime.parentSlotId}, lifetime ${pickedLifetime.parentLifetime}`}</p><p>Energy: {(pickedLifetime.energyUnits / RESOURCE_UNIT).toFixed(4)}</p><p>Last manual reading; a reused slot can contain a different individual.</p></div>}
+                {lifetimeMessage && <p>{lifetimeMessage}</p>}
+              </>}
               <label><input type="checkbox" data-testid="isolate-particle" checked={singleParticle} onChange={(event) => {
                 const enabled = event.target.checked;
                 isolatedParticleRef.current = enabled ? pickedParticle.id : null;
