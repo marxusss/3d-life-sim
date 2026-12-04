@@ -3987,7 +3987,12 @@ export function App() {
           />
           <Slider label="Brush Strength" value={pointerStrength} min={0} max={2} step={0.01} testId="pointer-strength-slider" onChange={setPointerStrength} />
           <Slider label="Brush Radius" value={pointerRadius} min={0.02} max={1} step={0.01} testId="pointer-radius-slider" onChange={setPointerRadius} />
+          {pointerTool === "paint-particles" && <label>Paint cohort <select data-testid="paint-cohort-select" value={Math.min(liveConfig.cohorts - 1, liveConfig.paintCohort ?? 0)} onChange={event => updateLiveConfig({ paintCohort: Number(event.target.value) })}>
+            {Array.from({ length: liveConfig.cohorts }, (_, i) => <option key={i} value={i}>Cohort {i + 1}</option>)}
+          </select></label>}
           <p className="pointer-tool-description">{pointerToolHints[pointerTool]}</p>
+          <label>Population on next reset <input type="range" min={0} max={1} step={0.05} data-testid="initial-population-slider" value={liveConfig.initialPopulationFraction ?? 1} onChange={event => updateLiveConfig({ initialPopulationFraction: Number(event.target.value) })} /><output>{Math.round((liveConfig.initialPopulationFraction ?? 1) * 100)}%</output></label>
+          <p className="pointer-tool-description">Particle budget is capacity. Set the initial population below 100% and reset to reserve slots for painting.</p>
         </ControlGroup>
 
         <ControlGroup title="Variation">
@@ -6075,6 +6080,8 @@ function sanitizeLiveConfig(value: unknown): LiveGpu3dConfig {
     domainShape,
     rule: Array.isArray(source.rule) ? source.rule.slice(0, 80).map((value) => finiteNumber(value, 0)) : defaultLiveGpu3dConfig.rule,
     worldForces: sanitizeWorldForces(source.worldForces),
+    paintCohort: clampInteger(source.paintCohort ?? 0, 0, clampInteger(source.cohorts, 1, 128) - 1),
+    initialPopulationFraction: clamp(finiteNumber(source.initialPopulationFraction, 1), 0, 1),
     recycleCutoff: clamp(finiteNumber(source.recycleCutoff, defaultLiveGpu3dConfig.recycleCutoff), 0, 0.25),
     recycleEnabled: typeof source.recycleEnabled === "boolean" ? source.recycleEnabled : defaultLiveGpu3dConfig.recycleEnabled
   });

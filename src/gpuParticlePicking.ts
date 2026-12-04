@@ -68,7 +68,7 @@ fn displayed_position(i: u32) -> vec3f {
 fn scan(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) group: vec3u) {
   let i = gid.x;
   var candidate = MISS;
-  if (i < params.count) {
+  if (i < params.count && current[i].pos_cohort.w >= 0.0) {
     let cohort = u32(floor(current[i].pos_cohort.w));
     if ((params.cohort == 0u || cohort + 1u == params.cohort) &&
         (params.particle_id == 0u || ids[i] + 1u == params.particle_id)) {

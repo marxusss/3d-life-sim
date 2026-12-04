@@ -3,7 +3,7 @@
 // world point and streams it into one extra uniform block per simulation step, where every
 // particle evaluates the same local force in parallel.
 
-export type PointerTool = "orbit" | "attract" | "repel" | "vortex" | "spawn" | "paint-trail" | "erase-trail";
+export type PointerTool = "orbit" | "attract" | "repel" | "vortex" | "spawn" | "paint-trail" | "erase-trail" | "paint-particles" | "erase-particles";
 export type PointerForceTool = Exclude<PointerTool, "orbit">;
 
 export type PointerInteraction = {
@@ -20,7 +20,9 @@ export const pointerTools: [string, string][] = [
   ["vortex", "Vortex"],
   ["spawn", "Spawn"],
   ["paint-trail", "Paint Trail"],
-  ["erase-trail", "Erase Trail"]
+  ["erase-trail", "Erase Trail"],
+  ["paint-particles", "Paint Particles"],
+  ["erase-particles", "Erase Particles"]
 ];
 
 export const pointerToolModes: Record<PointerForceTool, number> = {
@@ -29,7 +31,9 @@ export const pointerToolModes: Record<PointerForceTool, number> = {
   vortex: 3,
   spawn: 4,
   "paint-trail": 5,
-  "erase-trail": 6
+  "erase-trail": 6,
+  "paint-particles": 7,
+  "erase-particles": 8
 };
 
 export const pointerToolHints: Record<PointerTool, string> = {
@@ -39,7 +43,9 @@ export const pointerToolHints: Record<PointerTool, string> = {
   vortex: "Drag in the view to swirl particles around the picked 3D point.",
   spawn: "Click or drag in the view to reseed nearby particles into a burst.",
   "paint-trail": "Drag to add trail density at the brush depth while the simulation plays.",
-  "erase-trail": "Drag to remove the local trail field while the simulation plays."
+  "erase-trail": "Drag to remove the local trail field while the simulation plays.",
+  "paint-particles": "Drag while playing to activate vacant particle slots in the selected cohort. Erase particles first if the pool is full.",
+  "erase-particles": "Drag while playing to deactivate nearby particles. They stay absent until painted or the world resets."
 };
 
 export const pointerToolVerb: Record<PointerForceTool, string> = {
@@ -48,7 +54,9 @@ export const pointerToolVerb: Record<PointerForceTool, string> = {
   vortex: "swirl particles",
   spawn: "burst particles",
   "paint-trail": "paint trails",
-  "erase-trail": "erase trails"
+  "erase-trail": "erase trails",
+  "paint-particles": "paint particles",
+  "erase-particles": "erase particles"
 };
 
 export function pointerToolLabel(tool: PointerTool): string {

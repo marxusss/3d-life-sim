@@ -50,6 +50,8 @@ export type LiveGpu3dConfig = {
   domainShape: 0 | 1 | 2 | 3;
   rule: number[];
   worldForces?: WorldForce[];
+  paintCohort?: number;
+  initialPopulationFraction?: number;
   recycleCutoff: number;
   recycleEnabled: boolean;
   // --- Emergent behaviors. All 0 = off; with every one at 0 the engine is byte-identical to before.
@@ -5421,6 +5423,8 @@ function encodeSimUniforms(
   f32[62] = config.cyclicPursuit ?? 0;
   f32[63] = config.quorumArrest;
   f32[64] = config.runTumble;
+  u32[65] = Math.max(0, Math.min(config.cohorts - 1, Math.floor(config.paintCohort ?? 0)));
+  f32[66] = clampNumber(config.initialPopulationFraction ?? 1, 0, 1);
   writePointerUniforms(f32, u32, pointerInteraction);
   writeWorldForceUniforms(f32, u32, config.worldForces);
   return buffer;
@@ -5866,7 +5870,7 @@ export function createInitialParticles(config: LiveGpu3dConfig, particleOffset =
     particles[base] = Math.fround(seeded.position[0]);
     particles[base + 1] = Math.fround(seeded.position[1]);
     particles[base + 2] = Math.fround(seeded.position[2]);
-    particles[base + 3] = cohort;
+    particles[base + 3] = id < Math.floor(config.particleCount * clampNumber(config.initialPopulationFraction ?? 1, 0, 1)) ? cohort : -1;
     particles[base + 4] = Math.fround(seeded.velocity[0]);
     particles[base + 5] = Math.fround(seeded.velocity[1]);
     particles[base + 6] = Math.fround(seeded.velocity[2]);
@@ -6306,6 +6310,8 @@ struct SimConfig {
   // Additional emergent knobs (slots 63..64, appended so every earlier slot offset is unchanged).
   quorum_arrest: f32,
   run_tumble: f32,
+  paint_cohort: u32,
+  initial_population_fraction: f32,
   // Transient click/drag brush (slots 68..74; slots 65..67 are the vec3f alignment padding).
   // active == 0 -> no branch runs, so the view-only simulation is byte-identical.
   pointer_center: vec3f,
@@ -6809,7 +6815,12 @@ fn init_particles(@builtin(global_invocation_id) gid: vec3u) {
   if (i >= config.active_particle_count) {
     return;
   }
-  particles_out[i] = reset_particle(i + config.particle_offset, config);
+  let id = i + config.particle_offset;
+  var particle = reset_particle(id, config);
+  if (config.initial_population_fraction < 1.0 && id >= u32(floor(f32(config.particle_count) * config.initial_population_fraction))) {
+    particle.pos_cohort.w = -1.0;
+  }
+  particles_out[i] = particle;
 }
 `;
 
@@ -6899,7 +6910,7 @@ fn deposit_tap(unwrapped: vec3i, corner: vec3i, component: u32, value: f32) {
 @compute @workgroup_size(256)
 fn deposit_particles(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation_index) lid: u32) {
   let i = gid.x;
-  let is_active = i < config.active_particle_count;
+  let is_active = i < config.active_particle_count && particles[i].pos_cohort.w >= 0.0;
   if (lid == 0u) {
     atomicStore(&deposit_corner_x, 2147483647);
     atomicStore(&deposit_corner_y, 2147483647);
@@ -7132,6 +7143,35 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
   }
   let particle_id = particle_ids[i];
   var particle = particles_in[i];
+  if (particle.pos_cohort.w < 0.0) {
+    if (config.pointer_active == 1u && config.pointer_mode == 7u) {
+      let rate = clamp(config.pointer_strength * POINTER_SPAWN_RATE, 0.0, 0.4);
+      let roll = hash(vec2f(f32(particle_id) * 0.127 + 5.0, f32(config.timestep) * 0.173 + 0.5));
+      if (roll < rate) {
+        let r1 = hash(vec2f(f32(particle_id) * 0.311 + 1.0, f32(config.timestep) * 0.071 + 9.0));
+        let r2 = hash(vec2f(f32(particle_id) * 0.733 + 7.0, f32(config.timestep) * 0.113 + 2.0));
+        let r3 = hash(vec2f(f32(particle_id) * 0.191 + 13.0, f32(config.timestep) * 0.157 + 4.0));
+        let theta = r1 * PI * 2.0;
+        let z = r2 * 2.0 - 1.0;
+        let rr = sqrt(max(0.0, 1.0 - z * z));
+        let direction = vec3f(cos(theta) * rr, z, sin(theta) * rr);
+        let cohort = f32(config.paint_cohort);
+        particle.pos_cohort = vec4f(clamp_into_shape(config.pointer_center + direction * config.pointer_radius * pow(max(0.0001, r3), 0.3333), config.domain_shape), cohort);
+        particle.vel_id = vec4f(direction * 0.004, select(0.0, hash(vec2f(cohort)), config.color_by_cohort == 1u));
+      }
+    }
+    particles_out[i] = particle;
+    return;
+  }
+  if (config.pointer_active == 1u && config.pointer_mode == 8u && distance(particle.pos_cohort.xyz, config.pointer_center) < config.pointer_radius) {
+    let falloff = 1.0 - distance(particle.pos_cohort.xyz, config.pointer_center) / config.pointer_radius;
+    let chance = clamp(config.pointer_strength * falloff, 0.0, 1.0);
+    if (hash(vec2f(f32(particle_id) * 0.127 + 5.0, f32(config.timestep) * 0.173 + 0.5)) < chance) {
+      particle.pos_cohort.w = -1.0;
+      particles_out[i] = particle;
+      return;
+    }
+  }
   // Initial-condition morph: instead of a hard reseed, ease every particle toward its spawn target
   // for the new pattern (reset_particle is a pure function of id + config), skipping physics so the
   // layout transition reads as a smooth migration rather than a flash.
@@ -7553,6 +7593,7 @@ fn ecology_deposit(@builtin(global_invocation_id) gid: vec3u) {
     return;
   }
   let particle = particles[i];
+  if (particle.pos_cohort.w < 0.0) { return; }
   let dims = vec3f(f32(config.width), f32(config.height), f32(config.depth));
   let grid = (particle.pos_cohort.xyz + vec3f(1.0)) * 0.5 * dims - vec3f(0.5);
   let center = vec3i(round(grid));
@@ -8627,6 +8668,7 @@ fn build_particle_support_grid(@builtin(global_invocation_id) gid: vec3u) {
     return;
   }
   let particle = support_particles[i];
+  if (particle.pos_cohort.w < 0.0) { return; }
   let base = particle_support_grid_index(particle_support_grid_cell(particle.pos_cohort.xyz));
   let dir = particle_support_direction(particle.vel_id.xyz);
   atomicAdd(&particle_support_grid[base + 0u], 1);
@@ -8661,6 +8703,7 @@ fn resolve_particle_support(@builtin(global_invocation_id) gid: vec3u) {
     return;
   }
   let particle = support_particles[i];
+  if (particle.pos_cohort.w < 0.0) { particle_support_out[i] = 0.0; return; }
   let center = particle_support_grid_cell(particle.pos_cohort.xyz);
   let particle_dir = particle_support_direction(particle.vel_id.xyz);
   let radius = clamp(uniforms.particle_support_radius, 0.35, 1.75);
@@ -9707,6 +9750,7 @@ fn cutoff_prepass(@builtin(global_invocation_id) gid: vec3u) {
     return;
   }
   let particle = particles[index];
+  if (particle.pos_cohort.w < 0.0) { cutoff_signal_out[index] = 0.0; return; }
   let previous_particle = particles_prev[index];
   // Mirror particle_vs exactly: same render_lerp_t, same torus-shortest interpolation.
   let particle_lerp_t = particle_lerp_amount(previous_particle.pos_cohort.xyz, particle.pos_cohort.xyz, uniforms.render_lerp_t);
@@ -9726,6 +9770,7 @@ ${liveParticleVsCommon}
 fn particle_vs(@builtin(vertex_index) vertex_index: u32, @builtin(instance_index) instance_index: u32) -> SplatOut {
   let index = particle_instance_index(instance_index);
   let particle = particles[index];
+  if (particle.pos_cohort.w < 0.0) { return culled_splat(0.0); }
   if ((uniforms.inspection_particle_id != 0u && particle_persistent_ids[index] + 1u != uniforms.inspection_particle_id) || (uniforms.inspection_cohort != 0u && uniforms.inspection_isolation == 1u && u32(floor(particle.pos_cohort.w)) + 1u != uniforms.inspection_cohort)) {
     return culled_splat(0.0);
   }
@@ -9818,6 +9863,7 @@ fn particle_vs(@builtin(vertex_index) vertex_index: u32, @builtin(instance_index
 fn particle_fast_vs(@builtin(vertex_index) vertex_index: u32, @builtin(instance_index) instance_index: u32) -> SplatOut {
   let index = particle_instance_index(instance_index);
   let particle = particles[index];
+  if (particle.pos_cohort.w < 0.0) { return culled_splat(1.0); }
   if ((uniforms.inspection_particle_id != 0u && particle_persistent_ids[index] + 1u != uniforms.inspection_particle_id) || (uniforms.inspection_cohort != 0u && uniforms.inspection_isolation == 1u && u32(floor(particle.pos_cohort.w)) + 1u != uniforms.inspection_cohort)) {
     return culled_splat(1.0);
   }
@@ -9896,6 +9942,7 @@ fn prepare_splats(@builtin(global_invocation_id) gid: vec3u) {
     return;
   }
   let particle = particles[index];
+  if (particle.pos_cohort.w < 0.0) { splat_records[index] = splat_record_off_screen(); return; }
   if ((uniforms.inspection_particle_id != 0u && particle_persistent_ids[index] + 1u != uniforms.inspection_particle_id) || (uniforms.inspection_cohort != 0u && uniforms.inspection_isolation == 1u && u32(floor(particle.pos_cohort.w)) + 1u != uniforms.inspection_cohort)) {
     splat_records[index] = splat_record_off_screen();
     return;
@@ -10300,6 +10347,7 @@ fn append_trail(@builtin(global_invocation_id) gid: vec3u) {
   let pos = particles[i].pos_cohort.xyz;
   let L = 32u; // RIBBON_TRAIL_MAX ring size (fixed; ribbonLength selects how much to render)
   let slot = rib.frame % L;
+  if (particles[i].pos_cohort.w < 0.0) { trail[r * L + slot] = vec4f(0.0); return; }
   let prev = trail[r * L + ((rib.frame + L - 1u) % L)];
   // Store a CONTINUOUS (unwrapped) position so domain wraps don't streak the ribbon across the
   // screen: accumulate the shortest per-axis delta from the previous sample (the [-1,1] domain has
@@ -10493,6 +10541,7 @@ fn density_particle_color(velocity: vec3f, cohort: f32, visual_color: vec4f) -> 
 fn density_vs(vertex_index: u32, scale: f32) -> DensityOut {
   let index = vertex_index / 6u;
   let particle = particles[index];
+  if (particle.pos_cohort.w < 0.0) { return culled_density_splat(); }
   let previous_particle = particles_prev[index];
   let particle_lerp_t = particle_lerp_amount(previous_particle.pos_cohort.xyz, particle.pos_cohort.xyz, uniforms.render_lerp_t);
   let large_motion_fade = particle_large_motion_fade(previous_particle.pos_cohort.xyz, particle.pos_cohort.xyz, uniforms.render_lerp_t);
@@ -10717,6 +10766,7 @@ fn accumulation_particle_color(velocity: vec3f, cohort: f32, visual_color: vec4f
 fn accumulation_vs(@builtin(vertex_index) vertex_index: u32) -> AccumulationOut {
   let index = vertex_index / 6u;
   let particle = particles[index];
+  if (particle.pos_cohort.w < 0.0) { return culled_accumulation_splat(); }
   let previous_particle = particles_prev[index];
   let particle_lerp_t = particle_lerp_amount(previous_particle.pos_cohort.xyz, particle.pos_cohort.xyz, uniforms.render_lerp_t);
   let large_motion_fade = particle_large_motion_fade(previous_particle.pos_cohort.xyz, particle.pos_cohort.xyz, uniforms.render_lerp_t);
@@ -11157,6 +11207,7 @@ fn deposit_volume_density(@builtin(global_invocation_id) gid: vec3u) {
     return;
   }
   let particle = volume_particles[source_i];
+  if (particle.pos_cohort.w < 0.0) { return; }
   let previous_particle = volume_particles_prev[source_i];
   let particle_lerp_t = particle_lerp_amount(previous_particle.pos_cohort.xyz, particle.pos_cohort.xyz, uniforms.render_lerp_t);
   let large_motion_fade = particle_large_motion_fade(previous_particle.pos_cohort.xyz, particle.pos_cohort.xyz, uniforms.render_lerp_t);

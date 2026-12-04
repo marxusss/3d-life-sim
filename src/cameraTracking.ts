@@ -39,6 +39,7 @@ export function pickParticle(
   let bestT = Infinity;
   for (let i = 0; i < count; i++) {
     const b = i * PARTICLE_STRIDE;
+    if (particles[b + 3] < 0) continue;
     if (cohort !== null && Math.floor(particles[b + 3]) !== cohort) continue;
     const px = particles[b] - ox;
     const py = particles[b + 1] - oy;
@@ -78,6 +79,7 @@ export function growCluster(
   seedIndex: number,
   params: GrowParams
 ): Cluster {
+  if (seedIndex < 0 || seedIndex >= count || particles[seedIndex * PARTICLE_STRIDE + 3] < 0) return { members: [], centroid: [0, 0, 0], velocity: [0, 0, 0], boundingRadius: 0 };
   const { eps, maxMembers, maxRadius, cohesion } = params;
   const cosThreshold = 2 * cohesion - 1;
   const svb = seedIndex * PARTICLE_STRIDE;
@@ -87,6 +89,7 @@ export function growCluster(
   const grid = new Map<string, number[]>();
   for (let i = 0; i < count; i++) {
     const b = i * PARTICLE_STRIDE;
+    if (particles[b + 3] < 0) continue;
     const key = `${Math.floor(particles[b] / eps)},${Math.floor(particles[b + 1] / eps)},${Math.floor(particles[b + 2] / eps)}`;
     const bucket = grid.get(key);
     if (bucket) bucket.push(i);
@@ -155,6 +158,7 @@ export function nearestParticleIndex(particles: Float32Array, count: number, poi
   let bestD2 = Infinity;
   for (let i = 0; i < count; i++) {
     const b = i * PARTICLE_STRIDE;
+    if (particles[b + 3] < 0) continue;
     const dx = particles[b] - point[0], dy = particles[b + 1] - point[1], dz = particles[b + 2] - point[2];
     const d2 = dx * dx + dy * dy + dz * dz;
     if (d2 < bestD2) { bestD2 = d2; best = i; }

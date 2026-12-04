@@ -51,3 +51,7 @@ Direct commits to main are authorized; do not open PRs unless required. Keep cha
 ### Implemented world-force foundation
 
 Persistent attract, repel and vortex objects now use a bounded uniform list (16 objects initially), with position/radius/strength/type/enable, duplicate and delete controls. Stored in world configuration and snapshots. This is a numerical editor, not yet the Blender-style gizmo or SDF editor. No force work executes when the active count is zero; performance still requires measurement.
+
+### Particle-pool editing foundation
+
+Negative cohort marks an inactive slot; erase deactivates rather than reseeding, paint activates vacant slots in a chosen cohort, and the next-reset population fraction reserves capacity. All simulation deposit and particle-update paths, render splats, density, support, ribbons and picking exclude inactive slots. The original 32-byte particle layout is retained. Capacity remains fixed, active-count compaction and unique per-lifetime identities are future work. Brush actions require stepping; trail history decays naturally. Verification pending.
