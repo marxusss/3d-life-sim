@@ -1,6 +1,6 @@
 import type { LiveGpu3dConfig } from "./realtimeGpuSim3d";
 import type { RenderControls } from "./renderControls";
-import { RESOURCE_UNIT, type MetabolismState } from "./resourceMetabolism";
+import { LINEAGE_WORDS, RESOURCE_UNIT, type MetabolismState } from "./resourceMetabolism";
 import { PARTICLE_STRIDE } from "./particleInspection";
 import { maxLiveParticles, minLiveParticles } from "./particleLimits";
 import { maxVolumeSize, minVolumeSize } from "./volumeLimits";
@@ -28,10 +28,11 @@ export type WorldSnapshot = { state: WorldState; controls: RenderControls };
 
 type Metadata = Omit<WorldState, "particles" | "previousParticles" | "ids" | "field" | "previousField" | "ecology" | "metabolism"> & {
   magic: typeof magic;
-  version: 1 | 2;
+  version: 1 | 2 | 3;
   controls: RenderControls;
   ecologyPresent: boolean;
   metabolismPresent?: boolean;
+  lineagePresent?: boolean;
 };
 
 function integer(value: number, min: number, max: number): boolean {
@@ -47,7 +48,7 @@ function dimensions(config: LiveGpu3dConfig): { particles: number; field: number
 }
 
 function validateMetadata(meta: Metadata): void {
-  if (!meta || meta.magic !== magic || (meta.version !== 1 && meta.version !== 2) || typeof meta.ecologyPresent !== "boolean" || (meta.version === 2 && typeof meta.metabolismPresent !== "boolean") || (meta.version === 1 && meta.metabolismPresent === true) ||
+  if (!meta || meta.magic !== magic || (meta.version !== 1 && meta.version !== 2 && meta.version !== 3) || typeof meta.ecologyPresent !== "boolean" || (meta.version >= 2 && typeof meta.metabolismPresent !== "boolean") || (meta.version === 1 && meta.metabolismPresent === true) || (meta.version === 3 && (meta.lineagePresent !== true || meta.metabolismPresent !== true)) || (meta.version < 3 && meta.lineagePresent === true) ||
       !meta.controls || typeof meta.controls !== "object" ||
       !integer(meta.timestep, 0, 0xffffffff) ||
       !Number.isFinite(meta.simulationTime) || meta.simulationTime < 0 ||
@@ -74,6 +75,14 @@ export function validateWorldState(state: WorldState): void {
   if (state.metabolism) {
     if (!state.config.metabolism?.enabled || state.metabolism.energy.length !== state.config.particleCount || state.metabolism.food.length !== sizes.field / 4) throw new Error("Invalid metabolism snapshot dimensions or settings");
     for (const values of [state.metabolism.energy, state.metabolism.food]) for (const value of values) if (value > RESOURCE_UNIT) throw new Error("Metabolism snapshot exceeds resource capacity");
+    const lineage = state.metabolism.lineage;
+    if (lineage) {
+      if (lineage.length !== state.config.particleCount * LINEAGE_WORDS) throw new Error("Invalid lineage snapshot dimensions");
+      for (let i = 0; i < lineage.length; i += LINEAGE_WORDS) {
+        const [serial, parent, parentSerial, generation] = lineage.subarray(i, i + LINEAGE_WORDS);
+        if (parent > state.config.particleCount || parent === i / LINEAGE_WORDS + 1 || (parent === 0 && (parentSerial !== 0 || generation !== 0)) || (parent !== 0 && (!serial || !parentSerial || !generation))) throw new Error("Invalid lineage record");
+      }
+    }
   }
   const seen = new Uint8Array(state.ids.length);
   for (const id of state.ids) {
@@ -89,14 +98,14 @@ function bytes(values: Float32Array | Uint32Array): Uint8Array<ArrayBuffer> {
 export function encodeWorldSnapshot(snapshot: WorldSnapshot): Blob {
   const { state, controls } = snapshot;
   const { particles, previousParticles, ids, field, previousField, ecology, metabolism, ...rest } = state;
-  const metadata: Metadata = { ...rest, magic, version: metabolism ? 2 : 1, controls, ecologyPresent: ecology !== null, ...(metabolism ? { metabolismPresent: true } : {}) };
+  const metadata: Metadata = { ...rest, magic, version: metabolism?.lineage ? 3 : metabolism ? 2 : 1, controls, ecologyPresent: ecology !== null, ...(metabolism ? { metabolismPresent: true } : {}), ...(metabolism?.lineage ? { lineagePresent: true } : {}) };
   validateMetadata(metadata);
   validateWorldState(state);
   const header = new TextEncoder().encode(JSON.stringify(metadata));
   if (header.length > headerLimit) throw new Error("Snapshot header too large");
   const prefix = new ArrayBuffer(4);
   new DataView(prefix).setUint32(0, header.length, true);
-  return new Blob([prefix, header, bytes(particles), bytes(previousParticles), bytes(ids), bytes(field), bytes(previousField), ...(ecology ? [bytes(ecology)] : []), ...(metabolism ? [bytes(metabolism.energy), bytes(metabolism.food)] : [])], { type: "application/octet-stream" });
+  return new Blob([prefix, header, bytes(particles), bytes(previousParticles), bytes(ids), bytes(field), bytes(previousField), ...(ecology ? [bytes(ecology)] : []), ...(metabolism ? [bytes(metabolism.energy), bytes(metabolism.food)] : []), ...(metabolism?.lineage ? [bytes(metabolism.lineage)] : [])], { type: "application/octet-stream" });
 }
 
 export async function decodeWorldSnapshot(blob: Blob): Promise<WorldSnapshot> {
@@ -106,7 +115,7 @@ export async function decodeWorldSnapshot(blob: Blob): Promise<WorldSnapshot> {
   const meta = JSON.parse(await blob.slice(4, 4 + length).text()) as Metadata;
   validateMetadata(meta);
   const sizes = dimensions(meta.config);
-  const expected = 4 + length + (sizes.particles * 2 + meta.config.particleCount + sizes.field * (meta.ecologyPresent ? 3 : 2) + (meta.metabolismPresent ? meta.config.particleCount + sizes.field / 4 : 0)) * 4;
+  const expected = 4 + length + (sizes.particles * 2 + meta.config.particleCount + sizes.field * (meta.ecologyPresent ? 3 : 2) + (meta.metabolismPresent ? meta.config.particleCount + sizes.field / 4 : 0) + (meta.lineagePresent ? meta.config.particleCount * LINEAGE_WORDS : 0)) * 4;
   if (blob.size !== expected) throw new Error("World snapshot length mismatch");
   let offset = 4 + length;
   const read = async (count: number) => {
@@ -126,6 +135,7 @@ export async function decodeWorldSnapshot(blob: Blob): Promise<WorldSnapshot> {
     ecology: meta.ecologyPresent ? new Float32Array(await read(sizes.field)) : null
   };
   if (meta.metabolismPresent) state.metabolism = { energy: new Uint32Array(await read(meta.config.particleCount)), food: new Uint32Array(await read(sizes.field / 4)) };
+  if (meta.lineagePresent && state.metabolism) state.metabolism.lineage = new Uint32Array(await read(meta.config.particleCount * LINEAGE_WORDS));
   validateWorldState(state);
   return { state, controls: meta.controls };
 }

@@ -55,3 +55,17 @@ test("cohort inspection, painting, barriers and genotypes share displayed cohort
   await expect(page.getByLabel("Emitted cohort")).toHaveValue("0");
   await expect(page.getByText("Inactive: increase emission probability to emit particles.")).toBeVisible();
 });
+
+
+test("editor controls fit the mobile drawer", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  const toggle = page.getByTestId("panel-toggle");
+  if (await page.locator("main.app-shell").evaluate(el => el.classList.contains("panel-collapsed"))) await toggle.click();
+  await page.locator("#control-panel summary", { hasText: "World forces" }).click();
+  await page.getByTestId("add-force-portal").click();
+  await page.locator("#control-panel summary", { hasText: "Interact" }).click();
+  await page.getByTestId("pointer-tool-paint-particles").click();
+  const panel = page.locator("#control-panel");
+  await expect.poll(() => panel.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(2);
+});

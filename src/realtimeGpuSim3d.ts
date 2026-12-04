@@ -1,7 +1,7 @@
 import type { ParticleBlendMode, ParticleColorMode, RenderControls, TrailColorMode } from "./renderControls";
 import { PARTICLE_STRIDE } from "./particleInspection";
 import type { WorldState } from "./worldSnapshot";
-import { ResourceMetabolism, sanitizeMetabolism, type MetabolismConfig } from "./resourceMetabolism";
+import { ResourceMetabolism, sanitizeMetabolism, readLifetime, type LifetimeRecord, type MetabolismConfig } from "./resourceMetabolism";
 import { pickGpuParticle, type ParticlePick } from "./gpuParticlePicking";
 import type { Ray } from "./cameraTracking";
 import { referenceRayResolution, resizeCanvasToDisplayResolution } from "./renderTarget";
@@ -1769,7 +1769,7 @@ export class RealtimeGpuSim3d {
     }
     const metabolismSettings = sanitizeMetabolism(config.metabolism);
     if (metabolismSettings.enabled && !this.metabolism) {
-      this.metabolism = await ResourceMetabolism.create(this.device, config, this.particleChunks.length, metabolismSettings);
+      this.metabolism = await ResourceMetabolism.create(this.device, config, this.particleChunks.map(({ offset, count }) => ({ offset, count })), metabolismSettings);
     } else if (!metabolismSettings.enabled && this.metabolism) {
       this.metabolism.destroy();
       this.metabolism = undefined;
@@ -2786,7 +2786,7 @@ export class RealtimeGpuSim3d {
     }
     updatePass.end();
     if (this.metabolism) {
-      this.metabolism.encode(encoder, this.particleChunks.map(chunk => ({ current: chunk.buffers[this.writeIndex], previous: chunk.buffers[this.readIndex], ids: chunk.sortIdBuffer, count: chunk.count })), sanitizeMetabolism(this.config.metabolism), stepTimeScale, this.timestep);
+      this.metabolism.encode(encoder, this.particleChunks.map(chunk => ({ current: chunk.buffers[this.writeIndex], previous: chunk.buffers[this.readIndex], ids: chunk.sortIdBuffer, count: chunk.count, offset: chunk.offset })), sanitizeMetabolism(this.config.metabolism), stepTimeScale, this.timestep);
     }
     timings.particleUpdateEncodeMs = performance.now() - passStart;
     device.queue.writeBuffer(this.simUniformBuffer!, 0, encodeSimUniforms(this.config, this.timestep, stepTimeScale, 0, this.config.particleCount, stepTimeScale, 0, this.pointerInteraction));
@@ -3321,14 +3321,27 @@ export class RealtimeGpuSim3d {
     })), ray, cone, this.lastRenderedParticleLerp, cohort, particleId, 0.35);
   }
 
-  async captureMetabolismStats(includeEnergy = false): Promise<{ energyUnits: number; foodUnits: number; energized: number; voxelCount: number; nonzeroEnergy?: number[] }> {
+  async inspectLifetime(id: number): Promise<LifetimeRecord | null> { return this.metabolism?.inspectLifetime(id) ?? null; }
+
+  async captureMetabolismStats(includeEnergy = false): Promise<{ energyUnits: number; foodUnits: number; energized: number; voxelCount: number; maxGeneration: number; descendants: number; nonzeroEnergy?: number[]; lifetimes?: LifetimeRecord[] }> {
     if (!this.metabolism) throw new Error("Resource metabolism is not enabled");
-    const { energy, food } = await this.metabolism.capture();
-    let energyUnits = 0, foodUnits = 0, energized = 0;
+    const state = await this.metabolism.capture();
+    const { energy, food } = state;
+    let energyUnits = 0, foodUnits = 0, energized = 0, maxGeneration = 0, descendants = 0;
     const nonzeroEnergy: number[] = [];
-    for (const value of energy) { energyUnits += value; if (value > 0) { energized++; if (includeEnergy) nonzeroEnergy.push(value); } }
+    const lifetimes: LifetimeRecord[] = [];
+    for (let id = 0; id < energy.length; id++) {
+      const value = energy[id];
+      energyUnits += value;
+      if (value > 0) {
+        energized++;
+        const lifetime = readLifetime(state, id);
+        if (lifetime) { maxGeneration = Math.max(maxGeneration, lifetime.generation); if (lifetime.generation > 0) descendants++; if (includeEnergy) lifetimes.push(lifetime); }
+        if (includeEnergy) nonzeroEnergy.push(value);
+      }
+    }
     for (const value of food) foodUnits += value;
-    return { energyUnits, foodUnits, energized, voxelCount: food.length, ...(includeEnergy ? { nonzeroEnergy } : {}) };
+    return { energyUnits, foodUnits, energized, voxelCount: food.length, maxGeneration, descendants, ...(includeEnergy ? { nonzeroEnergy, lifetimes } : {}) };
   }
 
   async captureWorld(): Promise<WorldState> {
@@ -3360,6 +3373,9 @@ export class RealtimeGpuSim3d {
     await this.ensureInitialized(canvas, state.config);
     await this.ensureEcologyResources();
     const device = this.device!;
+    if (this.metabolism) for (const chunk of this.particleChunks) {
+      for (const id of state.ids.subarray(chunk.offset, chunk.offset + chunk.count)) if (id < chunk.offset || id >= chunk.offset + chunk.count) throw new Error("Metabolism snapshot identities cross GPU chunk boundaries");
+    }
     for (const chunk of this.particleChunks) {
       const start = chunk.offset * PARTICLE_STRIDE;
       const end = (chunk.offset + chunk.count) * PARTICLE_STRIDE;

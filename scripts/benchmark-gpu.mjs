@@ -440,6 +440,18 @@ try {
       JSON.stringify(nextBirth.metabolismStats) !== JSON.stringify(replayBirth.metabolismStats) ||
       JSON.stringify(nextBirth.activePositions) !== JSON.stringify(replayBirth.activePositions) ||
       !full || full.activeAfter !== 8192 || full.metabolismStats?.energyUnits !== 8192*0.75*u) throw new Error("Energy-funded reproduction or replay regression");
+  const founding = born?.metabolismStats?.lifetimes?.find(l => l.generation === 0);
+  const offspring = born?.metabolismStats?.lifetimes?.find(l => l.generation === 1);
+  const secondGeneration = nextBirth?.metabolismStats?.lifetimes;
+  if (!founding || !offspring || founding.lifetime !== 1 || offspring.lifetime !== 1 ||
+      founding.parentSlotId !== null || offspring.parentSlotId !== founding.slotId || offspring.parentLifetime !== founding.lifetime ||
+      born.metabolismStats.descendants !== 1 || born.metabolismStats.maxGeneration !== 1 ||
+      !secondGeneration || secondGeneration.length !== 3 || nextBirth.metabolismStats.descendants !== 2 ||
+      !secondGeneration.filter(l => l.generation === 1).every(l => l.parentSlotId === founding.slotId && l.parentLifetime === founding.lifetime) ||
+      starved.metabolismStats.lifetimes.length !== 0) throw new Error("Lifetime lineage or founder identity regression");
+  report.lineage = { founding, offspring, secondGeneration };
+  console.log("LIFETIME_LINEAGE " + JSON.stringify(report.lineage));
+  await save();
   report.pageErrors = errors;
   if (errors.length) report.failures.push("Page errors occurred");
   if (report.failures.length) throw new Error(report.failures.join("; "));

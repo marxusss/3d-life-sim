@@ -39,10 +39,11 @@ export default defineConfig({
       testIgnore: /playback-webgpu\.spec\.ts/,
       use: {
         ...devices["Desktop Chrome"],
+        ...(realGpu ? { channel: process.env.LIFESIM_BROWSER ?? "msedge" } : {}),
         launchOptions: {
           args: [
             "--enable-unsafe-webgpu",
-            ...(process.env.CI ? ["--use-webgpu-adapter=swiftshader"] : []),
+            ...(realGpu ? ["--enable-gpu", "--disable-software-rasterizer"] : process.env.CI ? ["--use-webgpu-adapter=swiftshader"] : []),
             "--use-fake-device-for-media-stream",
             "--use-fake-ui-for-media-stream"
           ]
