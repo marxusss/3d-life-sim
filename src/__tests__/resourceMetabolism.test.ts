@@ -1,5 +1,6 @@
+import { sanitizeWorldForces } from "../worldForces";
 import { describe, expect, it } from "vitest";
-import { RESOURCE_UNIT, defaultMetabolism, resourceShare, resourceUnits, sanitizeMetabolism, reproductionTransfer, reproductionPair, diffuseResourcePair, ACTIVITY_UNIT, MIN_ACTIVITY, MAX_ACTIVITY, activityScaledUnits, mutateActivity, ACTIVITY_BINS, activityBin } from "../resourceMetabolism";
+import { RESOURCE_UNIT, defaultMetabolism, resourceShare, resourceUnits, sanitizeMetabolism, reproductionTransfer, reproductionPair, diffuseResourcePair, ACTIVITY_UNIT, MIN_ACTIVITY, MAX_ACTIVITY, activityScaledUnits, mutateActivity, packFoodRegions, FOOD_REGION_BYTES, ACTIVITY_BINS, activityBin } from "../resourceMetabolism";
 
 describe("fixed-point metabolism", () => {
   it("is disabled by default and clamps invalid settings", () => {
@@ -11,6 +12,19 @@ describe("fixed-point metabolism", () => {
     expect(activityBin(1)).toBe(5);
     expect(activityBin(1.5)).toBe(ACTIVITY_BINS - 1);
     expect(activityBin(2)).toBe(ACTIVITY_BINS - 1);
+  });
+  it("packs signed food rates, rotated geometry, and skips inert objects", () => {
+    const regions = sanitizeWorldForces([{ id: "a", kind: "food-source", center: [0.25,0,0], strength: 0.5 }, { id: "b", kind: "food-sink", shape: "box", halfExtents: [0.5,0.1,0.2], rotation: [0,0,Math.PI/2], strength: 0.25 }, { id: "c", kind: "food-sink", enabled: false, strength: 1 }, { id: "d", kind: "nutrient", strength: 1 }]);
+    const data = packFoodRegions(regions, 0.5);
+    const f = new Float32Array(data.buffer), s = new Int32Array(data.buffer);
+    expect(data.byteLength).toBe(FOOD_REGION_BYTES);
+    expect(data[0]).toBe(2);
+    expect(f[4]).toBe(0.25);
+    expect(s[16]).toBe(16384);
+    expect(s[32]).toBe(-8192);
+    expect(s[33]).toBe(1);
+    expect(f[26]).toBeCloseTo(Math.SQRT1_2);
+    expect(packFoodRegions(regions, 0)[0]).toBe(0);
   });
   it("bounds inherited activity and scales both intake and upkeep", () => {
     expect(mutateActivity(0, 0)).toBe(ACTIVITY_UNIT);

@@ -1,3 +1,5 @@
+import { MAX_WORLD_FORCES, isBoxWorldObject, isFoodRegion, worldObjectQuaternion, type WorldForce } from "./worldForces";
+
 export const RESOURCE_UNIT = 65536;
 
 export type MetabolismConfig = {
@@ -53,6 +55,26 @@ export function resourceUnits(value: number): number {
   return Math.round(Math.max(0, Math.min(1, value)) * RESOURCE_UNIT);
 }
 
+export const FOOD_REGION_BYTES = (4 + MAX_WORLD_FORCES * 16) * 4;
+export function packFoodRegions(forces: readonly WorldForce[] | undefined, elapsed: number): Uint32Array {
+  const words = new Uint32Array(FOOD_REGION_BYTES / 4);
+  const floats = new Float32Array(words.buffer);
+  const signed = new Int32Array(words.buffer);
+  for (const force of forces ?? []) {
+    if (!force.enabled || !isFoodRegion(force.kind) || words[0] >= MAX_WORLD_FORCES) continue;
+    const amount = resourceUnits(force.strength * elapsed);
+    if (!amount) continue;
+    const base = 4 + words[0] * 16;
+    floats.set([...force.center, force.radius], base);
+    floats.set(worldObjectQuaternion(force), base + 4);
+    floats.set(force.halfExtents ?? [force.radius, force.radius, force.radius], base + 8);
+    signed[base + 12] = force.kind === "food-source" ? amount : -amount;
+    signed[base + 13] = isBoxWorldObject(force) ? 1 : 0;
+    words[0]++;
+  }
+  return words;
+}
+
 export function resourceShare(food: number, occupants: number, intake: number, room: number): number {
   return occupants > 0 ? Math.min(Math.floor(food / occupants), intake, room) : 0;
 }
@@ -104,6 +126,17 @@ struct Params {
 @group(0) @binding(6) var<uniform> params: Params;
 @group(0) @binding(7) var<storage, read_write> lineage_by_id: array<vec4u>;
 @group(0) @binding(8) var<storage, read_write> activity_by_id: array<u32>;
+struct FoodRegion {
+  center_radius: vec4f,
+  rotation: vec4f,
+  half_extents: vec4f,
+  rate_shape: vec4i,
+}
+struct FoodRegions {
+  header: vec4u,
+  regions: array<FoodRegion, ${MAX_WORLD_FORCES}>,
+}
+@group(0) @binding(9) var<uniform> food_regions: FoodRegions;
 const ACTIVITY_UNIT = ${ACTIVITY_UNIT}u;
 const MIN_ACTIVITY = ${MIN_ACTIVITY}u;
 const MAX_ACTIVITY = ${MAX_ACTIVITY}u;
@@ -204,6 +237,30 @@ fn replenish_food(@builtin(global_invocation_id) gid: vec3u) {
   food_grid[cell] = min(CAPACITY, stock - min(stock, consumed) + params.replenishment);
 }
 
+fn region_contains(position: vec3f, region: FoodRegion) -> bool {
+  let delta = position - region.center_radius.xyz;
+  if (region.rate_shape.y == 0) { return dot(delta, delta) <= region.center_radius.w * region.center_radius.w; }
+  let q = vec4f(-region.rotation.xyz, region.rotation.w);
+  let t = 2.0 * cross(q.xyz, delta);
+  let local = delta + q.w * t + cross(q.xyz, t);
+  return all(abs(local) <= region.half_extents.xyz);
+}
+
+@compute @workgroup_size(256)
+fn apply_food_regions(@builtin(global_invocation_id) gid: vec3u) {
+  let cell = gid.x;
+  let dims = vec3u(params.width, params.height, params.depth);
+  if (cell >= dims.x * dims.y * dims.z) { return; }
+  let coordinate = vec3u(cell % dims.x, (cell / dims.x) % dims.y, cell / (dims.x * dims.y));
+  let position = (vec3f(coordinate) + vec3f(0.5)) / vec3f(dims) * 2.0 - vec3f(1.0);
+  var amount = 0i;
+  for (var i = 0u; i < food_regions.header.x; i++) {
+    let region = food_regions.regions[i];
+    if (region_contains(position, region)) { amount += region.rate_shape.x; }
+  }
+  food_grid[cell] = u32(clamp(i32(food_grid[cell]) + amount, 0i, i32(CAPACITY)));
+}
+
 fn diffuse_pair(cell: u32, direction: u32) {
   let dimensions = vec3u(params.width, params.height, params.depth);
   if (cell >= dimensions.x * dimensions.y * dimensions.z) { return; }
@@ -240,6 +297,9 @@ export class ResourceMetabolism {
   private readonly counts: GPUBuffer;
   private readonly uniforms: GPUBuffer[];
   private readonly fieldUniform: GPUBuffer;
+  private readonly foodRegionUniform: GPUBuffer;
+  private foodRegionPipeline!: GPUComputePipeline;
+  private foodRegionGroup?: GPUBindGroup;
   private countPipeline!: GPUComputePipeline;
   private feedPipeline!: GPUComputePipeline;
   private replenishPipeline!: GPUComputePipeline;
@@ -262,14 +322,15 @@ export class ResourceMetabolism {
     this.counts = device.createBuffer({ size: this.voxelCount * 8, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
     this.uniforms = Array.from({ length: chunks.length }, () => device.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }));
     this.fieldUniform = device.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.foodRegionUniform = device.createBuffer({ size: FOOD_REGION_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   }
 
   static async create(device: GPUDevice, dims: Dimensions, chunks: readonly ChunkRange[], settings: MetabolismConfig): Promise<ResourceMetabolism> {
     const result = new ResourceMetabolism(device, dims, chunks, settings);
     try {
       const module = device.createShaderModule({ label: "resource metabolism", code: shader });
-      [result.countPipeline, result.feedPipeline, result.replenishPipeline, result.reproductionPipeline, ...result.diffusionPipelines] = await Promise.all(
-        ["count_agents", "feed_agents", "replenish_food", "reproduce_agents", "diffuse_x", "diffuse_y", "diffuse_z"].map(entryPoint => device.createComputePipelineAsync({ label: entryPoint, layout: "auto", compute: { module, entryPoint } }))
+      [result.countPipeline, result.feedPipeline, result.replenishPipeline, result.reproductionPipeline, result.foodRegionPipeline, ...result.diffusionPipelines] = await Promise.all(
+        ["count_agents", "feed_agents", "replenish_food", "reproduce_agents", "apply_food_regions", "diffuse_x", "diffuse_y", "diffuse_z"].map(entryPoint => device.createComputePipelineAsync({ label: entryPoint, layout: "auto", compute: { module, entryPoint } }))
       );
       return result;
     } catch (error) {
@@ -301,7 +362,7 @@ export class ResourceMetabolism {
     return entry;
   }
 
-  encode(encoder: GPUCommandEncoder, chunks: Chunk[], settings: MetabolismConfig, elapsed: number, tick: number): void {
+  encode(encoder: GPUCommandEncoder, chunks: Chunk[], settings: MetabolismConfig, elapsed: number, tick: number, forces?: readonly WorldForce[]): void {
     if (!settings.enabled || elapsed <= 0) return;
     for (const [i, chunk] of chunks.entries()) this.device.queue.writeBuffer(this.uniforms[i], 0, this.params(chunk.count, settings, elapsed, tick, chunk.offset));
     this.device.queue.writeBuffer(this.fieldUniform, 0, this.params(0, settings, elapsed, tick));
@@ -339,6 +400,20 @@ export class ResourceMetabolism {
     replenish.setBindGroup(0, this.replenishGroup);
     replenish.dispatchWorkgroups(Math.ceil(this.voxelCount / 256));
     replenish.end();
+    if (forces?.some(force => force.enabled && isFoodRegion(force.kind) && force.strength > 0)) {
+      const regions = packFoodRegions(forces, elapsed);
+      if (regions[0] > 0) {
+        this.device.queue.writeBuffer(this.foodRegionUniform, 0, regions);
+        this.foodRegionGroup ??= this.device.createBindGroup({ layout: this.foodRegionPipeline.getBindGroupLayout(0), entries: [
+          { binding: 4, resource: { buffer: this.food } }, { binding: 6, resource: { buffer: this.fieldUniform } }, { binding: 9, resource: { buffer: this.foodRegionUniform } }
+        ] });
+        const regionPass = encoder.beginComputePass({ label: "regional food sources and sinks" });
+        regionPass.setPipeline(this.foodRegionPipeline);
+        regionPass.setBindGroup(0, this.foodRegionGroup);
+        regionPass.dispatchWorkgroups(Math.ceil(this.voxelCount / 256));
+        regionPass.end();
+      }
+    }
     if ((settings.diffusion ?? 0) > 0) {
       for (const direction of (tick % 2 === 0 ? [0, 1, 2] : [2, 1, 0])) {
         const pipeline = this.diffusionPipelines[direction];
@@ -398,9 +473,10 @@ export class ResourceMetabolism {
   }
 
   destroy(): void {
-    for (const buffer of [this.energy, ...this.lineage, ...this.activity, this.food, this.counts, this.fieldUniform, ...this.uniforms]) buffer.destroy();
+    for (const buffer of [this.energy, ...this.lineage, ...this.activity, this.food, this.counts, this.fieldUniform, this.foodRegionUniform, ...this.uniforms]) buffer.destroy();
     this.groups = [];
     this.replenishGroup = undefined;
     this.diffusionGroups = [];
+    this.foodRegionGroup = undefined;
   }
 }
