@@ -1,6 +1,8 @@
+import { useState } from "react";
 import { MAX_WORLD_FORCES, isBoxWorldObject, isSolidWorldObject, worldForceKinds, type WorldForce, type WorldForceKind } from "./worldForces";
 
-export function WorldForcePanel({ forces, selected, select, update, brushCenter }: { forces: WorldForce[]; selected: string; select: (id: string) => void; update: (next: WorldForce[]) => void; brushCenter: () => [number, number, number] | null }) {
+export function WorldForcePanel({ forces, cohorts, selected, select, update, brushCenter, showEditor }: { forces: WorldForce[]; cohorts: number; selected: string; select: (id: string) => void; update: (next: WorldForce[]) => void; brushCenter: () => [number, number, number] | null; showEditor: () => void }) {
+  const [placementMessage, setPlacementMessage] = useState("");
   const force = forces.find(item => item.id === selected) ?? forces[0];
   const patch = (change: Partial<WorldForce>) => {
     if (force) update(forces.map(item => item.id === force.id ? { ...item, ...change } : item));
@@ -10,19 +12,28 @@ export function WorldForcePanel({ forces, selected, select, update, brushCenter 
     const id = crypto.randomUUID();
     update([...forces, { id, kind, center: [0, 0, 0], radius: 0.28, strength: kind === "time-region" ? 1 : kind === "emitter" || kind === "hazard" ? 0 : 0.6, enabled: true }]);
     select(id);
+    showEditor();
+    setPlacementMessage("");
   };
-  return <div data-testid="world-force-panel">
+  const cohortOptions = (current: number, allowAll = false) => <>
+    {allowAll && <option value={-1}>All cohorts</option>}
+    {Array.from({ length: cohorts }, (_, i) => <option key={i} value={i}>Cohort {i + 1}</option>)}
+    {current >= cohorts && <option value={current} disabled>Cohort {current + 1} (not in world)</option>}
+  </>;
+  const portalDestination = forces.find(item => item.kind === "portal" && item.id !== force?.id && item.id === force?.portalTargetId);
+  const objectName = (item: WorldForce) => `${forces.indexOf(item) + 1}: ${item.kind.replaceAll("-", " ")}${item.enabled ? "" : " (off)"}`;
+  return <div className="editor-panel" data-testid="world-force-panel">
     <div className="settings-actions">
-      {worldForceKinds.map(kind => <button type="button" key={kind} data-testid={`add-force-${kind}`} disabled={forces.length >= MAX_WORLD_FORCES} onClick={() => add(kind)}>Add {kind}</button>)}
+      {worldForceKinds.map(kind => <button type="button" key={kind} data-testid={`add-force-${kind}`} disabled={forces.length >= MAX_WORLD_FORCES} onClick={() => add(kind)}>Add {kind.replaceAll("-", " ")}</button>)}
     </div>
-    <p>{forces.length} / {MAX_WORLD_FORCES} force objects</p>
+    <p>{forces.length} / {MAX_WORLD_FORCES} world objects. New objects appear at the origin; move them with the editor handles or position controls.</p>
     {force && <>
-      <label>Object <select data-testid="world-force-select" value={force.id} onChange={event => select(event.target.value)}>
-        {forces.map((item, index) => <option value={item.id} key={item.id}>{index + 1}: {item.kind}{item.enabled ? "" : " (off)"}</option>)}
+      <label>Object <select data-testid="world-force-select" value={force.id} onChange={event => { select(event.target.value); setPlacementMessage(""); }}>
+        {forces.map(item => <option value={item.id} key={item.id}>{objectName(item)}</option>)}
       </select></label>
       <label><input type="checkbox" checked={force.enabled} onChange={event => patch({ enabled: event.target.checked })} /> Enabled</label>
       <label>Type <select value={force.kind} onChange={event => patch({ kind: event.target.value as WorldForceKind })}>
-        {worldForceKinds.map(kind => <option key={kind} value={kind}>{kind}</option>)}
+        {worldForceKinds.map(kind => <option key={kind} value={kind}>{kind.replaceAll("-", " ")}</option>)}
       </select></label>
       {(["X", "Y", "Z"] as const).map((axis, i) => <label key={axis}>{axis} <input type="range" min={-1} max={1} step={0.01} value={force.center[i]} onChange={event => {
         const center: [number, number, number] = [...force.center];
@@ -33,16 +44,17 @@ export function WorldForcePanel({ forces, selected, select, update, brushCenter 
       {!isBoxWorldObject(force) && <label>Radius <input type="range" min={0.02} max={2} step={0.01} value={force.radius} onChange={event => patch({ radius: Number(event.target.value) })} /><output>{force.radius.toFixed(2)}</output></label>}
       {isBoxWorldObject(force) && ([0, 1, 2] as const).map(i => <label key={`extent-${i}`}>Half size {"XYZ"[i]} <input type="range" min={0.02} max={2} step={0.01} value={(force.halfExtents ?? [force.radius, force.radius, force.radius])[i]} onChange={event => { const halfExtents: [number, number, number] = [...(force.halfExtents ?? [force.radius, force.radius, force.radius])]; halfExtents[i] = Number(event.target.value); patch({ halfExtents }); }} /></label>)}
       {isBoxWorldObject(force) && ([0, 1, 2] as const).map(i => <label key={`rotation-${i}`}>Rotate {"XYZ"[i]} <input type="range" min={-180} max={180} step={1} value={(force.rotation?.[i] ?? 0) * 180 / Math.PI} onChange={event => { const rotation: [number, number, number] = [...(force.rotation ?? [0, 0, 0])]; rotation[i] = Number(event.target.value) * Math.PI / 180; patch({ rotation }); }} /></label>)}
-      {force.kind === "cohort-barrier" && <label>Blocked cohort <input type="number" min={0} max={127} step={1} value={force.blockedCohort ?? 0} onChange={event => patch({ blockedCohort: Math.max(0, Math.min(127, Math.floor(Number(event.target.value)))) })} /></label>}
-      {force.kind === "cohort-barrier" && <p>Blocks only the selected zero-based cohort; all others pass through. Shared fields are unchanged.</p>}
+      {force.kind === "cohort-barrier" && <label>Blocked cohort <select value={force.blockedCohort ?? 0} onChange={event => patch({ blockedCohort: Number(event.target.value) })}>{cohortOptions(force.blockedCohort ?? 0)}</select></label>}
+      {force.kind === "cohort-barrier" && <p>Blocks only the selected cohort; all others pass through. Shared fields are unchanged.</p>}
       {force.kind === "portal" && <>
-        <label>Destination <select value={force.portalTargetId ?? ""} onChange={event => patch({ portalTargetId: event.target.value || undefined })}><option value="">Unlinked</option>{forces.filter(item => item.kind === "portal" && item.id !== force.id).map(item => <option key={item.id} value={item.id}>{forces.indexOf(item) + 1}: portal{item.enabled ? "" : " (off)"}</option>)}</select></label>
-        <label>Allowed cohort (-1 = all) <input type="number" min={-1} max={127} step={1} value={force.portalCohort ?? -1} onChange={event => patch({ portalCohort: Math.max(-1, Math.min(127, Math.floor(Number(event.target.value)))) })} /></label>
+        <label>Destination <select value={portalDestination?.id ?? ""} onChange={event => patch({ portalTargetId: event.target.value || undefined })}><option value="">Unlinked</option>{forces.filter(item => item.kind === "portal" && item.id !== force.id).map(item => <option key={item.id} value={item.id}>{objectName(item)}</option>)}</select></label>
+        <label>Allowed cohort <select value={force.portalCohort ?? -1} onChange={event => patch({ portalCohort: Number(event.target.value) })}>{cohortOptions(force.portalCohort ?? -1, true)}</select></label>
+        <p role="status" data-testid="portal-link-status">{!force.enabled ? "Portal disabled." : !portalDestination ? "Inactive: choose a destination portal." : !portalDestination.enabled ? "Inactive: destination is disabled." : portalDestination.portalTargetId === force.id ? "Linked in both directions." : "Linked in one direction."}</p>
         <p>Enter through the local +Z face; exit through the linked portal toward its +Z face. Link both endpoints for two-way travel. Unlinked or disabled destinations are inert.</p>
       </>}
       {force.kind !== "permeable" && force.kind !== "portal" && force.kind !== "emitter" && force.kind !== "hazard" && <label>{isSolidWorldObject(force) ? "Restitution" : force.kind === "sticky" ? "Adhesion" : force.kind === "time-region" ? "Particle time rate" : "Strength"} <input type="range" min={0} max={isSolidWorldObject(force) ? 1 : force.kind === "time-region" ? 2 : 4} step={0.01} value={force.strength} onChange={event => patch({ strength: Number(event.target.value) })} /><output>{force.strength.toFixed(2)}</output></label>}
       {(force.kind === "emitter" || force.kind === "hazard") && <label>{force.kind === "emitter" ? "Emission probability per vacant slot per step" : "Death probability per step"} <input type="number" min={0} max={1} step={0.0001} value={force.strength} onChange={event => patch({ strength: Math.max(0, Math.min(1, Number(event.target.value))) })} /></label>}
-      {force.kind === "emitter" && <><label>Emitted cohort <input type="number" min={0} max={127} step={1} value={force.emittedCohort ?? 0} onChange={event => patch({ emittedCohort: Math.max(0, Math.min(127, Math.floor(Number(event.target.value)))) })} /></label><p>Activates vacant slots within the region. The total capacity is unchanged; reserve space by lowering the initial population or erasing particles. Emission uses world time.</p></>}
+      {force.kind === "emitter" && <><label>Emitted cohort <select value={force.emittedCohort ?? 0} onChange={event => patch({ emittedCohort: Number(event.target.value) })}>{cohortOptions(force.emittedCohort ?? 0)}</select></label>{force.strength === 0 && <p role="status">Inactive: increase emission probability to emit particles.</p>}<p>Activates vacant slots within the region. The total capacity is unchanged; reserve space by lowering the initial population or erasing particles. Emission uses world time.</p></>}
       {force.kind === "hazard" && <p>Deactivates particles entering or occupying the region, without draining the trail field. The probability follows local particle time.</p>}
       {force.kind === "time-region" && <p>0 freezes particle physics, 1 is normal, 2 doubles the local integration interval. Overlapping regions multiply up to 2×; the shared trail and ecology fields still run at world time. Paint, erase and reset remain editor operations.</p>}
       {force.kind === "nutrient" && <p>Supplies shared trail density, which feeds existing metabolism. Not a separate food resource.</p>}
@@ -50,14 +62,17 @@ export function WorldForcePanel({ forces, selected, select, update, brushCenter 
       {force.kind === "sticky" && <p>Reduces displacement and velocity inside the region; particles are not permanently attached.</p>}
       {force.kind === "permeable" && <p>Nonblocking reference volume; no physical effect.</p>}
       <div className="settings-actions">
-        <button type="button" onClick={() => { const center = brushCenter(); if (center) patch({ center }); }}>Use last brush point</button>
+        <button type="button" onClick={() => { const center = brushCenter(); if (center) { patch({ center }); setPlacementMessage("Moved to the last brush point."); } else setPlacementMessage("Use a particle brush in the viewport first."); }}>Use last brush point</button>
         <button type="button" disabled={forces.length >= MAX_WORLD_FORCES} onClick={() => {
           const id = crypto.randomUUID();
           update([...forces, { ...force, id, center: [...force.center] }]);
           select(id);
+          showEditor();
+          setPlacementMessage("");
         }}>Duplicate</button>
-        <button type="button" data-testid="delete-world-force" onClick={() => update(forces.filter(item => item.id !== force.id))}>Delete</button>
+        <button type="button" data-testid="delete-world-force" onClick={() => { const remaining = forces.filter(item => item.id !== force.id); update(remaining); select(remaining[0]?.id ?? ""); setPlacementMessage(""); }}>Delete</button>
       </div>
+      <p role="status">{placementMessage}</p>
     </>}
   </div>;
 }

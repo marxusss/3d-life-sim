@@ -148,7 +148,7 @@ export function WorldObjectOverlay(props: Props) {
       } else if (key === "delete") {
         event.preventDefault(); event.stopImmediatePropagation();
         current.update(current.forces.filter(item => item.id !== force.id));
-        current.select("");
+        current.select(current.forces.find(item => item.id !== force.id)?.id ?? "");
       } else if (event.shiftKey && key === "d" && current.forces.length < MAX_WORLD_FORCES) {
         event.preventDefault(); event.stopImmediatePropagation();
         const duplicate = { ...force, center: [...force.center] as Point, id: crypto.randomUUID() };
@@ -213,7 +213,7 @@ export function WorldObjectOverlay(props: Props) {
       });
       return <g key={force.id} opacity={force.enabled ? 1 : 0.4}>
         {rings.map((d,i) => <path key={i} d={d} fill="none" stroke={color} strokeWidth={active ? 1.5 : 1} strokeOpacity={active ? 0.8 : 0.35} />)}
-        <circle className="world-object-handle" data-testid={`world-force-marker-${force.id}`} cx={center[0]} cy={center[1]} r={active ? 7 : 5} fill={color} stroke="#111" strokeWidth={1.5} onPointerDown={event => handle(event, force, "move", null)} />
+        <circle className="world-object-handle" data-testid={`world-force-marker-${force.id}`} cx={center[0]} cy={center[1]} r={active ? 10 : 8} fill={color} stroke="#111" strokeWidth={1.5} onPointerDown={event => handle(event, force, "move", null)} />
         <text x={center[0] + 10} y={center[1] - 10} fill={color} fontSize="12">{force.kind}</text>
         {active && ([0,1,2] as Axis[]).map(i => {
           const end: Point = [...force.center];
