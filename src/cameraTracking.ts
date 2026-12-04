@@ -1,6 +1,7 @@
 import { type Vec3 } from "./cameraMath3d";
 
-export const PARTICLE_STRIDE = 12;
+import { PARTICLE_STRIDE } from "./particleInspection";
+export { PARTICLE_STRIDE } from "./particleInspection";
 
 export type Spring = { value: number; velocity: number };
 
