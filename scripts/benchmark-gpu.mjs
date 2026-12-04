@@ -277,6 +277,19 @@ try {
   report.gpuPicking = { frontmostOfOverlappingParticles: true, individualIsolationControl: true };
   console.log("GPU_PICKING " + JSON.stringify(report.gpuPicking));
   await save();
+  await inspect.uncheck();
+  const probeOptions = { persistent: true, center: [0, 0, 0], radius: 1, steps: 12, particleCount: 8192 };
+  const noForce = await page.evaluate(o => window.__lifesimPointerProbe(o), { ...probeOptions, tool: "attract", strength: 0 });
+  const attract = await page.evaluate(o => window.__lifesimPointerProbe(o), { ...probeOptions, tool: "attract", strength: 4 });
+  const repel = await page.evaluate(o => window.__lifesimPointerProbe(o), { ...probeOptions, tool: "repel", strength: 4 });
+  if (!noForce || !attract || !repel || noForce.brushSampleCount === 0 ||
+      attract.brushSampleCount !== noForce.brushSampleCount || repel.brushSampleCount !== noForce.brushSampleCount ||
+      attract.brushMeanRadiusAfter >= noForce.brushMeanRadiusAfter || repel.brushMeanRadiusAfter <= noForce.brushMeanRadiusAfter) {
+    throw new Error("Persistent force direction test failed");
+  }
+  report.worldForces = { noForce, attract, repel };
+  console.log("WORLD_FORCES " + JSON.stringify(report.worldForces));
+  await save();
   report.pageErrors = errors;
   if (errors.length) report.failures.push("Page errors occurred");
   if (report.failures.length) throw new Error(report.failures.join("; "));

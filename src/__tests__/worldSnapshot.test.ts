@@ -27,6 +27,12 @@ describe("binary world snapshots", () => {
     expect(decoded).toEqual(original);
   });
 
+  it("preserves persistent world force configuration", async () => {
+    const original = sample();
+    original.state.config.worldForces = [{ id: "vortex-1", kind: "vortex", center: [0.1, -0.2, 0.3], radius: 0.5, strength: 1.2, enabled: true }];
+    expect((await decodeWorldSnapshot(encodeWorldSnapshot(original))).state.config.worldForces).toEqual(original.state.config.worldForces);
+  });
+
   it("supports a world without ecology", async () => {
     const original = sample();
     original.state.ecology = null;

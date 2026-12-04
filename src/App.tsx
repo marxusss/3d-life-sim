@@ -218,6 +218,7 @@ declare global {
     // Deterministic GPU probe: reset, capture radial spread, step with a fixed brush, capture
     // again. Proves the force is applied on the GPU without relying on screenshots.
     __lifesimPointerProbe?: (options?: {
+      persistent?: boolean;
       tool?: PointerForceTool;
       center?: [number, number, number];
       strength?: number;
@@ -2595,6 +2596,7 @@ export function App() {
       const sim = liveRendererRef.current;
       const currentConfig = liveConfigRef.current;
       const tool = options.tool ?? "attract";
+      if (options.persistent && tool !== "attract" && tool !== "repel" && tool !== "vortex") throw new Error("Persistent probe requires a force tool");
       const center: [number, number, number] = options.center ?? [0, 0, 0];
       const strength = Math.max(0, Number.isFinite(options.strength) ? (options.strength as number) : 1);
       const radius = Math.max(0.02, Number.isFinite(options.radius) ? (options.radius as number) : 0.6);
@@ -2604,7 +2606,8 @@ export function App() {
         particleCount: clampInteger(options.particleCount ?? Math.min(currentConfig.particleCount, 8192), minLiveParticles, 65536),
         simulationSpeed: 1,
         hazardRate: 0,
-        recycleEnabled: false
+        recycleEnabled: false,
+        worldForces: options.persistent ? [{ id: "probe", kind: tool, center, strength, radius, enabled: true }] : []
       });
       const meanRadius = (particles: Float32Array, indices: number[]) => {
         if (indices.length === 0) return 0;
@@ -2635,7 +2638,7 @@ export function App() {
         }
         const before = meanRadius(beforeParticles, allIndices);
         const beforeBrush = meanRadius(beforeParticles, brushIndices);
-        sim.setPointerInteraction({ tool, center, strength, radius });
+        sim.setPointerInteraction(options.persistent ? null : { tool, center, strength, radius });
         await sim.advanceSteps(canvas, probeConfig, steps);
         sim.setPointerInteraction(null);
         const afterParticles = await sim.captureParticles(TRACKING_PARTICLE_READBACK_LIMIT);
