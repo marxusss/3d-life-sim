@@ -1178,6 +1178,7 @@ export function App() {
   // whenever an external capture seek is pending, so export stays frame-exact regardless.
   const timelineEnabledRef = useRef(pendingRestore?.settings.ui.timeline.enabled ?? false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const rendererStartupErrorRef = useRef<string | null>(null);
   const [fatalRenderError, setFatalRenderError] = useState(false);
   const loadErrorShownRef = useRef(false);
   const [trackingControls, setTrackingControls] = useState<TrackingControls>(pendingRestore?.settings.ui.trackingControls ?? trackingDefaults);
@@ -2211,6 +2212,7 @@ export function App() {
             }
             if (loadErrorShownRef.current) {
               loadErrorShownRef.current = false;
+              rendererStartupErrorRef.current = null;
               setLoadError(null);
             }
           }
@@ -2221,6 +2223,7 @@ export function App() {
           if (!cancelled) {
             loadErrorShownRef.current = true;
             setFatalRenderError(terminal);
+            rendererStartupErrorRef.current = message;
             setLoadError(terminal ? terminalWebGpuMessage(message) : message);
           }
           if (terminal) {
@@ -2313,6 +2316,7 @@ export function App() {
       mode: "live",
       appMounts: window.__lifesimAppMounts ?? 1,
       renderer: liveDiagnosticsRef.current,
+      rendererStartupError: liveDiagnosticsRef.current ? null : rendererStartupErrorRef.current,
       live: liveDiagnosticsRef.current,
       controls,
       audio: {

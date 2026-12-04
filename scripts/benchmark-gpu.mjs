@@ -46,9 +46,12 @@ try {
   report.browser = browser.version();
   const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
   const errors = [];
-  page.on("pageerror", e => errors.push(String(e)));
+  page.on("pageerror", e => { errors.push(String(e)); console.error("BROWSER_PAGE_ERROR", String(e)); });
+  page.on("console", message => { if (message.type() === "error" || message.type() === "warning") { const diagnostic = message.text(); (report.browserDiagnostics ??= []).push(diagnostic); console.log("BROWSER_DIAGNOSTIC", diagnostic); } });
   await page.goto(url + "/?skipAppCompute=1");
-  await page.waitForFunction(() => window.__lifesimBenchSteps && window.__lifesimSetNativeBrushClear && window.__lifesimDiagnostics?.().renderer?.renderer === "webgpu-live-3d", { timeout: 120000 }, { timeout: 120000 });
+  await page.waitForFunction(() => window.__lifesimDiagnostics?.().rendererStartupError || (window.__lifesimBenchSteps && window.__lifesimSetNativeBrushClear && window.__lifesimDiagnostics?.().renderer?.renderer === "webgpu-live-3d"), null, { timeout: 120000 });
+  const startupError = await page.evaluate(() => window.__lifesimDiagnostics?.().rendererStartupError);
+  if (startupError) throw new Error("Renderer startup failed: " + startupError);
   report.adapter = await page.evaluate(async () => {
     const a = await navigator.gpu?.requestAdapter({ powerPreference: "high-performance" });
     if (!a) return null;

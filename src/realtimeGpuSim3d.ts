@@ -6994,8 +6994,8 @@ fn traverse_world_portal(start: vec3f, finish: vec3f, velocity: vec3f, cohort: f
     if (source.blocked_cohort != 0u && source.blocked_cohort != u32(floor(cohort)) + 1u) { continue; }
     let target_index = u32(source.half_extents.w) - 1u;
     if (target_index >= config.world_force_count || target_index == i) { continue; }
-    let target = config.world_forces[target_index];
-    if (target.mode != 12u) { continue; }
+    let destination_portal = config.world_forces[target_index];
+    if (destination_portal.mode != 12u) { continue; }
     let a = object_local(start, source);
     let b = object_local(finish, source);
     let face = source.half_extents.z;
@@ -7005,8 +7005,8 @@ fn traverse_world_portal(start: vec3f, finish: vec3f, velocity: vec3f, cohort: f
     let hit = mix(a, b, t);
     if (any(abs(hit.xy) > source.half_extents.xy)) { continue; }
     let uv = hit.xy / source.half_extents.xy;
-    let exit_local = vec3f(-uv.x * target.half_extents.x, uv.y * target.half_extents.y, target.half_extents.z + 0.0001);
-    let exit_position = target.center_radius.xyz + object_rotate(exit_local, target.rotation);
+    let exit_local = vec3f(-uv.x * destination_portal.half_extents.x, uv.y * destination_portal.half_extents.y, destination_portal.half_extents.z + 0.0001);
+    let exit_position = destination_portal.center_radius.xyz + object_rotate(exit_local, destination_portal.rotation);
     if (domain_sdf(exit_position, config.domain_shape) > 0.0 || !point_is_free(exit_position, cohort, config)) { continue; }
     var overlaps = false;
     for (var j = 0u; j < config.world_force_count; j += 1u) {
@@ -7019,7 +7019,7 @@ fn traverse_world_portal(start: vec3f, finish: vec3f, velocity: vec3f, cohort: f
     if (overlaps) { continue; }
     let q = source.rotation;
     let local_velocity = object_rotate(velocity, vec4f(-q.xyz, q.w));
-    let exit_velocity = object_rotate(vec3f(-local_velocity.x, local_velocity.y, abs(local_velocity.z)), target.rotation);
+    let exit_velocity = object_rotate(vec3f(-local_velocity.x, local_velocity.y, abs(local_velocity.z)), destination_portal.rotation);
     earliest = t;
     result = ObjectCollision(exit_position, exit_velocity, true);
   }
