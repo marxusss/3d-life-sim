@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { createSeededCohortRule, crossCohortRules, mutateCohortRule, parseRuleCoefficients, sanitizeCohortRules, type CohortRule } from "./cohortRules";
+import { COHORT_TRAITS, createSeededCohortRule, crossCohortRules, mutateCohortRule, parseRuleCoefficients, sanitizeCohortRules, type CohortRule, type CohortTraits, type CohortTraitKey } from "./cohortRules";
 
-type Props = { cohorts: number; selectedCohort: number | null; rules: CohortRule[]; update: (rules: CohortRule[]) => void };
+type Props = { cohorts: number; selectedCohort: number | null; rules: CohortRule[]; defaults: Record<CohortTraitKey, number>; update: (rules: CohortRule[]) => void };
 
-export function CohortRulePanel({ cohorts, selectedCohort, rules, update }: Props) {
+export function CohortRulePanel({ cohorts, selectedCohort, rules, defaults, update }: Props) {
   const [target, setTarget] = useState(0);
   const [source, setSource] = useState(0);
   const [seed, setSeed] = useState(1);
@@ -16,10 +16,10 @@ export function CohortRulePanel({ cohorts, selectedCohort, rules, update }: Prop
   const [draft, setDraft] = useState(savedText);
   useEffect(() => { if (selectedCohort !== null) setTarget(selectedCohort); }, [selectedCohort]);
   useEffect(() => { setDraft(savedText); setError(""); }, [cohort, savedText]);
-  const apply = (coefficients: number[]) => {
+  const apply = (coefficients: number[], traits: CohortTraits = rule?.traits ?? {}) => {
     const parsed = parseRuleCoefficients(coefficients);
     if (!parsed) { setError("Enter exactly 80 finite coefficients between -16 and 16."); return; }
-    update(sanitizeCohortRules([...rules.filter(item => item.cohort !== cohort), { cohort, coefficients: parsed }]));
+    update(sanitizeCohortRules([...rules.filter(item => item.cohort !== cohort), { cohort, coefficients: parsed, traits }]));
     setError("");
   };
   const options = Array.from({ length: cohorts }, (_, i) => <option key={i} value={i}>Cohort {i + 1}{rules.some(item => item.cohort === i) ? " · authored" : ""}</option>);
@@ -31,12 +31,28 @@ export function CohortRulePanel({ cohorts, selectedCohort, rules, update }: Prop
     <label>Seed <input type="number" value={seed} min={0} max={4294967295} step={1} onChange={event => setSeed(Math.max(0, Math.min(4294967295, Math.floor(Number(event.target.value) || 0))))} /></label>
     <button type="button" onClick={() => apply(createSeededCohortRule(seed))}>Generate authored rule</button>
     <label>Source <select value={Math.min(source, cohorts - 1)} onChange={event => setSource(Number(event.target.value))}>{options}</select></label>
-    <button type="button" disabled={!sourceRule} onClick={() => { if (sourceRule) apply(sourceRule.coefficients); }}>Clone authored source</button>
+    <button type="button" disabled={!sourceRule} onClick={() => { if (sourceRule) apply(sourceRule.coefficients, sourceRule.traits ?? {}); }}>Clone authored source</button>
     <label>Mutation amplitude <input type="range" min={0} max={1} step={0.01} value={amount} onChange={event => setAmount(Number(event.target.value))} /><output>{amount.toFixed(2)}</output></label>
     <button type="button" disabled={!rule} onClick={() => { if (rule) apply(mutateCohortRule(rule.coefficients, seed, amount)); }}>Mutate target</button>
     <button type="button" disabled={!rule || !sourceRule || source === cohort} onClick={() => { if (rule && sourceRule) apply(crossCohortRules(rule.coefficients, sourceRule.coefficients, seed)); }}>Cross target with source</button>
     <button type="button" disabled={!rule} onClick={() => update(rules.filter(item => item.cohort !== cohort))}>Revert to inherited rule</button>
+    {rule && <div data-testid="cohort-traits">
+      <p>Independent traits (unchecked = inherit world setting)</p>
+      {COHORT_TRAITS.map(trait => {
+        const value = rule.traits?.[trait.key];
+        return <div key={trait.key}>
+          <label><input type="checkbox" checked={value !== undefined} onChange={event => {
+            const traits = { ...rule.traits };
+            if (event.target.checked) traits[trait.key] = Math.max(trait.min, Math.min(trait.max, defaults[trait.key]));
+            else delete traits[trait.key];
+            apply(rule.coefficients, traits);
+          }} />{trait.label}</label>
+          <input type="range" aria-label={trait.label} disabled={value === undefined} min={trait.min} max={trait.max} step={trait.step} value={Math.max(trait.min, Math.min(trait.max, value ?? defaults[trait.key]))} onChange={event => apply(rule.coefficients, { ...rule.traits, [trait.key]: Number(event.target.value) })} />
+          <output>{(value ?? defaults[trait.key]).toFixed(3)}</output>
+        </div>;
+      })}
+    </div>}
     {error && <p role="alert">{error}</p>}
-    <p>Existing particles retain their cohort and position. Authored coefficients bypass procedural mutation. Sensors, trail deposition and colors still use the existing global/cohort settings.</p>
+    <p>Existing particles retain their cohort and position. Authored coefficients bypass procedural mutation. Clone copies all authored traits; coefficient mutation and crossover retain target traits. Trail diffusion, ecology and render colors remain shared.</p>
   </div>;
 }

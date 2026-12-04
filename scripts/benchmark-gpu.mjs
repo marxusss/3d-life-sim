@@ -389,6 +389,17 @@ try {
   const ruleSamples = [0,1,2].map(cohort => genotypeProbe?.activePositions?.find(p => p[3] === cohort));
   const velocityDelta = (a, b) => Math.hypot(a[4] - b[4], a[5] - b[5], a[6] - b[6]);
   if (!genotypeProbe || genotypeProbe.activeAfter !== 3 || ruleSamples.some(p => !p) || velocityDelta(ruleSamples[0], ruleSamples[1]) <= 0.0001 || velocityDelta(ruleSamples[1], ruleSamples[2]) > 0.00001) throw new Error("Authored cohort rule live-update regression");
+  const traitConfig = { cohorts: 4, dt: 1, drag: 1, globalForceMult: 1, axialForce: 1, lateralForce: 1, strafePower: 0, symmetryAxes: 0, absoluteOrientation: 1, energy: 0, restlessness: 0, mips: 0, anisoFollow: 0, flockAlign: 0, flockSeparate: 0, chemotaxis: 0, quorumStrength: 0, quorumArrest: 0, runTumble: 0, speciesForce: 0, predator: 0, alarm: 0, cyclicPursuit: 0, domainShape: 0, cohortRules: [] };
+  const traitProbe = await probeMaterial([], { steps: 1, config: traitConfig, stepConfig: { cohortRules: [{ cohort: 0, coefficients: lateralRule, traits: { globalForceMult: 0 } }, { cohort: 1, coefficients: lateralRule, traits: { globalForceMult: 1 } }, { cohort: 2, coefficients: lateralRule, traits: { globalForceMult: 1 } }] }, seedParticles: [0,1,2].map(cohort => ({ position: [0,0,0], velocity: [0,0,0.02], cohort })) });
+  const depositProbe = async depositMass => probeMaterial([], { steps: 2, measureField: true, initialPopulationFraction: 0, config: { ...traitConfig, globalForceMult: 0, depositMass: 1 }, stepConfig: { cohortRules: [{ cohort: 0, coefficients: zeroRule, traits: { depositMass } }] }, seedParticles: [{ position: [0,0,0], velocity: [0,0,0.02], cohort: 0 }] });
+  const silent = await depositProbe(0), emitting = await depositProbe(1);
+  const dragProbe = await probeMaterial([], { steps: 1, config: traitConfig, stepConfig: { cohortRules: [{ cohort: 0, coefficients: zeroRule, traits: { drag: 0.5 } }, { cohort: 1, coefficients: zeroRule, traits: { drag: 1 } }, { cohort: 2, coefficients: zeroRule }] }, seedParticles: [0,1,2].map(cohort => ({ position: [0,0,0], velocity: [0,0,0.02], cohort })) });
+  report.cohortTraits = { traitProbe, silent, emitting, dragProbe };
+  console.log("COHORT_TRAITS " + JSON.stringify(report.cohortTraits));
+  await save();
+  const traitSamples = [0,1,2].map(cohort => traitProbe?.activePositions?.find(p => p[3] === cohort));
+  const dragSamples = [0,1,2].map(cohort => dragProbe?.activePositions?.find(p => p[3] === cohort));
+  if (!traitProbe || traitProbe.activeAfter !== 3 || traitSamples.some(p => !p) || velocityDelta(traitSamples[0], traitSamples[1]) <= 0.0001 || velocityDelta(traitSamples[1], traitSamples[2]) > 0.00001 || !silent || !emitting || silent.fieldDensitySum !== 0 || !(emitting.fieldDensitySum > 0) || !dragProbe || dragProbe.activeAfter !== 3 || dragSamples.some(p => !p) || Math.abs(dragSamples[0][6] - 0.01) > 0.00001 || Math.abs(dragSamples[1][6] - 0.02) > 0.00001 || velocityDelta(dragSamples[1], dragSamples[2]) > 0.00001) throw new Error("Independent cohort trait regression");
   report.pageErrors = errors;
   if (errors.length) report.failures.push("Page errors occurred");
   if (report.failures.length) throw new Error(report.failures.join("; "));
