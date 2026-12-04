@@ -2,6 +2,7 @@ import type { ParticleBlendMode, ParticleColorMode, RenderControls, TrailColorMo
 import { referenceRayResolution, resizeCanvasToDisplayResolution } from "./renderTarget";
 import { requestHighPerformanceWebGpuAdapter } from "./webgpu";
 import { configureHdrWebGpuCanvas, type WebGpuCanvasColor } from "./webgpuCanvas";
+import { maxDepositTapRadius } from "./trailRadius";
 
 export type LiveGpu3dConfig = {
   seed: number;
@@ -5876,7 +5877,7 @@ function wrapDomain(value: number): number {
 
 function depositScale(config: LiveGpu3dConfig): number {
   const voxelSize = 2 / Math.max(1, config.width);
-  const radiusCells = Math.max(1, config.depositRadius / voxelSize);
+  const radiusCells = Math.max(1, Math.min(maxDepositTapRadius(config.particleCount), config.depositRadius / voxelSize));
   const footprint = Math.max(1, Math.pow(radiusCells, 3) * 8);
   const voxels = config.width * config.height * config.depth;
   return Math.min(1, voxels / Math.max(1, config.particleCount * footprint));

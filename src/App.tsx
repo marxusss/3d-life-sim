@@ -37,6 +37,7 @@ import {
   rayResolutionStep
 } from "./renderTarget";
 import { maxVolumeSize, minVolumeSize, volumeStep } from "./volumeLimits";
+import { MIN_TRAIL_RADIUS, maxGpuTrailRadius, maxSupportedTrailRadius, normalizeTrailKernel } from "./trailRadius";
 import { probeWebGpu, WebGpuDiagnostics } from "./webgpu";
 import {
   SwimmerTracker,
@@ -460,14 +461,12 @@ const maxCameraPitch = 1.32;
 const minCameraPan = -4;
 const maxCameraPan = 4;
 const cameraPanFocal = 1.85 * 0.92;
-const minTrailRadius = 0.0015;
 const boundaryShapes: [string, string][] = [["0", "Cube"], ["1", "Sphere"], ["2", "Cylinder"], ["3", "Pyramid"]];
 // Keep saved modulation steps in their original order. Value 2 has always been a swirling cloud.
 const spawnLayouts: [string, string][] = [
   ["0", "Grid"], ["2", "Swirling cloud"], ["4", "Helix"], ["5", "Disc"],
   ["6", "Dual"], ["7", "Shell"], ["8", "Vortex"], ["9", "Ring"], ["1", "Random"], ["3", "Streams"]
 ];
-const maxTrailRadiusCap = 0.28;
 const filePresetModules = import.meta.glob<string>("../Presets/*", {
   eager: true,
   import: "default",
@@ -833,7 +832,7 @@ const emergentSliderRanges = {
   energyDrain: { min: 0, max: 1, step: 0.01 }
 } satisfies Record<string, SliderRange>;
 
-const trailRadiusSliderRange = { min: minTrailRadius, max: maxTrailRadiusCap, step: 0.0005 } satisfies SliderRange;
+const trailRadiusSliderRange = { min: MIN_TRAIL_RADIUS, step: 0.0005 };
 const rayResolutionSliderRange = { min: minRayResolution, max: maxRayResolution, step: rayResolutionStep } satisfies SliderRange;
 const settingsFileTypes = [{
   description: "3D Life settings",
@@ -3475,7 +3474,7 @@ export function App() {
 
         <ControlGroup title="Trail Field">
           <Slider label="Emit" value={liveConfig.depositMass} {...liveSliderRanges.depositMass} testId="trail-amount-slider" onChange={(depositMass) => updateLiveConfig({ depositMass })} />
-          <Slider label="Radius" value={liveConfig.depositRadius} min={trailRadiusSliderRange.min} max={maxSupportedTrailRadius(liveConfig)} step={trailRadiusSliderRange.step} testId="trail-radius-slider" onChange={(depositRadius) => updateLiveConfig({ depositRadius })} />
+          <Slider label="Radius" value={liveConfig.depositRadius} min={trailRadiusSliderRange.min} max={maxGpuTrailRadius(liveConfig.width)} step={trailRadiusSliderRange.step} testId="trail-radius-slider" limitNote={trailRadiusLimitNote(liveConfig)} onChange={(depositRadius) => updateLiveConfig({ depositRadius })} />
           <Slider label="Persist" value={liveConfig.trailPersistence} {...liveSliderRanges.trailPersistence} testId="trail-persistence-slider" onChange={(trailPersistence) => updateLiveConfig({ trailPersistence })} />
           <Slider label="Diffuse" value={liveConfig.trailDiffusion} {...liveSliderRanges.trailDiffusion} testId="trail-diffusion-slider" onChange={(trailDiffusion) => updateLiveConfig({ trailDiffusion })} />
           <Slider label="Pulse" value={liveConfig.pulseDepth} {...liveSliderRanges.pulseDepth} testId="pulse-depth-slider" onChange={(pulseDepth) => updateLiveConfig({ pulseDepth })} />
@@ -3946,7 +3945,7 @@ function midiInputList(access: MidiAccessLike): MidiInputInfo[] {
   })).sort((a, b) => a.name.localeCompare(b.name));
 }
 
-function SliderImpl(props: { label: string; value: number; min: number; max: number; step: number; curve?: number; testId?: string; formatValue?: (value: number) => string; onChange: (value: number) => void }) {
+function SliderImpl(props: { label: string; value: number; min: number; max: number; step: number; curve?: number; testId?: string; formatValue?: (value: number) => string; limitNote?: string; onChange: (value: number) => void }) {
   const precision = stepPrecision(props.step);
   const inputId = useId();
   const curve = props.curve ?? 1;
@@ -4020,6 +4019,11 @@ function SliderImpl(props: { label: string; value: number; min: number; max: num
   ) : null;
 
   const shellClassName = `slider-shell${modulationConfig && (hasEnabledSliderModulation(modulationConfig) || hasEnabledMidiMapping(modulationConfig.midi)) ? " is-modulated" : ""}`;
+  const limitNote = props.limitNote ? (
+    <p className="slider-limit-note" data-testid={props.testId ? `${props.testId}-limit` : undefined}>
+      {props.limitNote}
+    </p>
+  ) : null;
   // Non-linear sliders drive a normalized 0..1 position through a power curve, giving fine
   // resolution at the low end where the useful values live (cutoff, speed thresholds).
   if (curve !== 1) {
@@ -4046,10 +4050,17 @@ function SliderImpl(props: { label: string; value: number; min: number; max: num
             onInput={(event) => apply(Number(event.currentTarget.value))}
             onChange={(event) => apply(Number(event.currentTarget.value))}
           />
-          <output>{props.formatValue ? props.formatValue(props.value) : props.value.toFixed(precision)}</output>
+          <SliderValueInput
+            label={props.label}
+            value={props.value}
+            formatValue={props.formatValue}
+            testId={props.testId}
+            onChange={props.onChange}
+          />
           <RandomizeButton row={row} />
         </div>
         {help}
+        {limitNote}
         {body}
       </div>
     );
@@ -4075,12 +4086,75 @@ function SliderImpl(props: { label: string; value: number; min: number; max: num
           onInput={(event) => props.onChange(Number(event.currentTarget.value))}
           onChange={(event) => props.onChange(Number(event.currentTarget.value))}
         />
-        <output>{props.formatValue ? props.formatValue(props.value) : props.value.toFixed(precision)}</output>
+        <SliderValueInput
+          label={props.label}
+          value={props.value}
+          formatValue={props.formatValue}
+          testId={props.testId}
+          onChange={props.onChange}
+        />
         <RandomizeButton row={row} />
       </div>
       {help}
+      {limitNote}
       {body}
     </div>
+  );
+}
+
+// Editable numeric companion to the slider track. The slider range is only a dragging aid:
+// any finite typed value is committed as-is, so values outside the track range work. The value
+// is shown compactly (12 significant digits) when not focused, and as a plain draft while editing.
+function SliderValueInput(props: {
+  label: string;
+  value: number;
+  testId?: string;
+  formatValue?: (value: number) => string;
+  onChange: (value: number) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const display = draft ?? (props.formatValue
+    ? props.formatValue(props.value)
+    : formatSliderNumber(props.value));
+  const commit = () => {
+    if (draft === null) return;
+    const next = Number(draft);
+    if (draft.trim() !== "" && Number.isFinite(next)) {
+      props.onChange(next);
+    }
+    setDraft(null);
+  };
+  return (
+    <input
+      className="slider-number-input"
+      data-testid={props.testId ? `${props.testId}-value` : undefined}
+      aria-label={`${props.label} value`}
+      name={`${inputName(props.label)}-value`}
+      type="text"
+      inputMode="decimal"
+      autoComplete="off"
+      spellCheck={false}
+      value={display}
+      title={props.formatValue ? props.formatValue(props.value) : undefined}
+      onFocus={() => setDraft(formatSliderNumber(props.value))}
+      onChange={(event) => {
+        const raw = event.currentTarget.value;
+        setDraft(raw);
+        const next = Number(raw);
+        if (raw.trim() !== "" && Number.isFinite(next)) {
+          props.onChange(next);
+        }
+      }}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.currentTarget.blur();
+        } else if (event.key === "Escape") {
+          setDraft(null);
+          event.currentTarget.blur();
+        }
+      }}
+    />
   );
 }
 
@@ -4678,13 +4752,27 @@ const Slider = memo(
     a.max === b.max &&
     a.step === b.step &&
     a.curve === b.curve &&
-    a.label === b.label
+    a.label === b.label &&
+    a.limitNote === b.limitNote
 );
 const ColorField = memo(ColorFieldImpl, (a, b) => a.value === b.value && a.label === b.label);
 const ModeSlider = memo(ModeSliderImpl, (a, b) => a.value === b.value && a.label === b.label);
 
 function inputName(label: string): string {
   return label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+}
+
+function formatSliderNumber(value: number): string {
+  if (!Number.isFinite(value)) return "";
+  // 12 significant digits is enough to round away float noise from range dragging while still
+  // preserving values typed beyond the slider's step precision.
+  return String(Number(value.toPrecision(12)));
+}
+
+function trailRadiusLimitNote(config: LiveGpu3dConfig): string | undefined {
+  const reachable = maxSupportedTrailRadius(config);
+  if (config.depositRadius <= reachable + 1e-9) return undefined;
+  return `Runtime deposit taps limit this radius to ${formatSliderNumber(reachable)}.`;
 }
 
 function formatDraftNumber(value: number, precision?: number): string {
@@ -5816,37 +5904,6 @@ function stepPrecision(step: number): number {
   const text = String(step);
   const decimalIndex = text.indexOf(".");
   return decimalIndex === -1 ? 0 : text.length - decimalIndex - 1;
-}
-
-function normalizeTrailKernel(config: LiveGpu3dConfig): LiveGpu3dConfig {
-  const radius = clamp(config.depositRadius, minTrailRadius, maxSupportedTrailRadius(config));
-  return {
-    ...config,
-    depositRadius: radius,
-    sigma: sigmaForTrailRadius(radius, config.width),
-    depositTapRadius: autoDepositTapRadius(radius, config.width, config.particleCount)
-  };
-}
-
-function sigmaForTrailRadius(radius: number, volumeSize: number): number {
-  return Math.max(0.00075, radius * 0.34);
-}
-
-function autoDepositTapRadius(radius: number, volumeSize: number, particleCount: number): number {
-  const voxelSize = 2 / Math.max(1, volumeSize);
-  return clamp(Math.ceil(radius / voxelSize), 1, maxDepositTapRadius(particleCount));
-}
-
-function maxDepositTapRadius(particleCount: number): number {
-  if (particleCount >= 262144) return 1;
-  if (particleCount >= 65536) return 2;
-  if (particleCount >= 16384) return 3;
-  return 6;
-}
-
-function maxSupportedTrailRadius(config: Pick<LiveGpu3dConfig, "width" | "particleCount">): number {
-  const voxelSize = 2 / Math.max(1, config.width);
-  return Math.max(minTrailRadius, Math.min(maxTrailRadiusCap, (maxDepositTapRadius(config.particleCount) + 0.5) * voxelSize));
 }
 
 function recommendedVolumeSize(particleCount: number, current: number): number {

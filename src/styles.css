@@ -459,6 +459,20 @@ button.active {
   font-variant-numeric: tabular-nums;
 }
 
+.control-row input.slider-number-input {
+  color: #f5d996;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  padding: 6px 4px;
+}
+
+.slider-limit-note {
+  margin: -2px 0 8px;
+  color: #f0b7a4;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
 .slider-modulation-body {
   display: grid;
   gap: 5px;
