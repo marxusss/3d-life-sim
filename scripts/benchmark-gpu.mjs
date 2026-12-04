@@ -530,6 +530,21 @@ try {
       !regionsTwo || regionsTwo.metabolismStats?.foodUnits !== 2.5*u ||
       !regionsReplay || JSON.stringify(regionsTwo.metabolismStats) !== JSON.stringify(regionsReplay.metabolismStats) ||
       [regionsOnly, regionsCombined, regionsReversed, regionsDisabled, regionsTwo, regionsReplay].some(p => p.activeAfter !== 0 || p.fieldDensitySum !== 0)) throw new Error("Spatial food region, rotated geometry, net accounting or replay regression");
+  const labSettings = { seed: 42, ticks: 12, sampleEvery: 3, mutationA: 0, mutationB: 1, magnitude: 1, initialFood: 1, replenishment: 0.1 };
+  const lab = await page.evaluate(s => window.__lifesimEvolutionProbe(s), labSettings);
+  const controlLab = await page.evaluate(s => window.__lifesimEvolutionProbe(s), { ...labSettings, mutationB: 0 });
+  report.evolutionLab = { lab, controlLab };
+  console.log("EVOLUTION_LAB " + JSON.stringify(report.evolutionLab));
+  await save();
+  const { a, b } = lab.comparison;
+  if (!lab.liveWorldPreserved || !controlLab.liveWorldPreserved ||
+      JSON.stringify(a.samples[0]) !== JSON.stringify(b.samples[0]) ||
+      a.samples[0].population !== 16 || a.samples.at(-1).tick !== 12 ||
+      a.samples.at(-1).population <= 16 || b.samples.at(-1).descendants <= 0 ||
+      JSON.stringify(a.samples) === JSON.stringify(b.samples) ||
+      JSON.stringify(controlLab.comparison.a.samples) !== JSON.stringify(controlLab.comparison.b.samples) ||
+      JSON.stringify(controlLab.comparison.a.samples) !== JSON.stringify(a.samples) ||
+      [a, b].some(trial => trial.samples.some(s => s.histogram.reduce((x,y) => x+y,0) !== s.population))) throw new Error("Isolated evolution laboratory, paired controls or live-world preservation regression");
   report.pageErrors = errors;
   if (errors.length) report.failures.push("Page errors occurred");
   if (report.failures.length) throw new Error(report.failures.join("; "));

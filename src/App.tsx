@@ -125,6 +125,7 @@ declare global {
   interface Window {
     __lifesimTrackState?: () => { active: boolean; members: number; centroid: readonly [number, number, number]; panX: number; panY: number; distance: number };
     __lifesimDiagnostics?: () => Record<string, unknown>;
+    __lifesimEvolutionProbe?: (settings: EvolutionExperiment) => Promise<{ comparison: Awaited<ReturnType<typeof runEvolutionComparison>>; liveWorldPreserved: boolean }>;
     __lifesimCaptureState?: () => Promise<{
       manifest: Record<string, unknown>;
       fieldB64: string;
@@ -3193,6 +3194,25 @@ export function App() {
     setPlaying(false);
     try { return await runEvolutionComparison(settings, smoothedRenderControls(controlsRef.current, cameraRef.current)); }
     finally { playingRef.current = wasPlaying; setPlaying(wasPlaying); renderBusyRef.current = false; }
+  }, [acquireWorldRenderer]);
+
+  useEffect(() => {
+    window.__lifesimEvolutionProbe = async settings => {
+      await acquireWorldRenderer();
+      const wasPlaying = playingRef.current;
+      playingRef.current = false;
+      setPlaying(false);
+      try {
+        const original = liveRendererRef.current;
+        const controls = smoothedRenderControls(controlsRef.current, cameraRef.current);
+        const before = await encodeWorldSnapshot({ state: await original.captureWorld(), controls }).arrayBuffer();
+        const comparison = await runEvolutionComparison(settings, controls);
+        const after = await encodeWorldSnapshot({ state: await original.captureWorld(), controls }).arrayBuffer();
+        const a = new Uint8Array(before), b = new Uint8Array(after);
+        return { comparison, liveWorldPreserved: original === liveRendererRef.current && a.length === b.length && a.every((value, i) => value === b[i]) };
+      } finally { playingRef.current = wasPlaying; setPlaying(wasPlaying); renderBusyRef.current = false; }
+    };
+    return () => { delete window.__lifesimEvolutionProbe; };
   }, [acquireWorldRenderer]);
 
   const inspectMetabolism = useCallback(async () => {

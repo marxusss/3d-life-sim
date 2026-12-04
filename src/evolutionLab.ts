@@ -46,7 +46,7 @@ export async function runEvolutionComparison(input: EvolutionExperiment, control
   const renderer = new RealtimeGpuSim3d();
   try {
     const config = experimentConfig(settings);
-    await renderer.render(canvas, controls, false, false, config);
+    await renderer.render(canvas, { ...controls, rayResolution: 32 }, false, false, config);
     const checkpoint = await renderer.captureWorld();
     seedExperimentWorld(checkpoint);
     const branch = async (mutation: number): Promise<EvolutionTrial> => {
