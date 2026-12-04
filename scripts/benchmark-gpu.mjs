@@ -151,6 +151,57 @@ try {
         console.log("VELOCITY_STRETCH " + JSON.stringify({ round, ...variant, queueWaitMs: sample.samples.map(x => x.queueWaitMs), frameMs: sample.samples.map(x => x.frameMs) }));
       }
     }
+    const reference = { renderLayer: "particles", particleBlendMode: "additive", fastParticleRender: true, particleDensityCutoff: 0, particleDensityNormalize: 0, particleSupportMask: 0, dofEnabled: false, dofDebug: false, ribbonFraction: 0, particleVelocityStretch: false, particleStretch: 0, particleStretchMin: 0, particleSizePx: 2, particleMinPx: 0.5, particleMaxPx: 24, particleGlowCore: 0, particleHotCore: 0, bloomStrength: 0, raySteps: 64, fogRenderScale: 1, densityPassStrength: 0, trailOpacity: 1 };
+    const sweeps = [
+      ["baseline", {}],
+      ["large-particles", { particleSizePx: 12 }],
+      ["glow-core", { particleGlowCore: 1 }],
+      ["hot-core", { particleHotCore: 1 }],
+      ["bloom", { bloomStrength: 1 }],
+      ["depth-of-field", { dofEnabled: true, dofBlur: 4 }],
+      ["density-cutoff", { particleDensityCutoff: 0.1, particleDensityRadius: 0.05 }],
+      ["support-mask", { particleSupportMask: 1 }],
+      ["fog-64-steps", { renderLayer: "both" }],
+      ["fog-256-steps", { renderLayer: "both", raySteps: 256 }],
+      ["fog-half-resolution", { renderLayer: "both", fogRenderScale: 0.5 }],
+      ["screen-density", { renderLayer: "both", densityPassStrength: 1 }]
+    ];
+    report.controlAudit = [];
+    for (let round = 0; round < 2; round++) {
+      for (const [name, patch] of round === 0 ? sweeps : [...sweeps].reverse()) {
+        const controls = { ...reference, ...patch };
+        await stretchPage.evaluate(controls => {
+          window.__lifesimSetSplatPrepass(true);
+          window.__lifesimSetComputeSplat(true);
+          window.__lifesimSetSplatScanline(false);
+          window.__lifesimSetRenderControl(controls);
+        }, controls);
+        await stretchPage.waitForFunction(values => {
+          const d = window.__lifesimDiagnostics();
+          return Object.entries(values).every(([key, value]) => d.controls[key] === value);
+        }, controls);
+        const result = await stretchPage.evaluate(async () => {
+          const read = () => window.__lifesimDiagnostics();
+          let last = read().renderer;
+          const samples = [];
+          let warmup = 0;
+          const start = performance.now();
+          while (samples.length < 20 && performance.now() - start < 30000) {
+            await new Promise(requestAnimationFrame);
+            const d = read().renderer;
+            if (!d || d === last) continue;
+            last = d;
+            if (++warmup <= 5) continue;
+            samples.push({ frameMs: d.frameTimeMs, queueWaitMs: d.timings.gpuQueueWaitMs, cpuFrameMs: d.cpuFrameTimeMs });
+          }
+          return { samples, path: last?.splatPath, particleCount: last?.particleCount, timestep: last?.timestep };
+        });
+        if (result.samples.length !== 20 || result.samples.some(s => !Number.isFinite(s.queueWaitMs) || s.queueWaitMs < 0)) throw new Error("Invalid control audit timing");
+        report.controlAudit.push({ round, name, controls, ...result });
+        await save();
+        console.log("CONTROL_AUDIT " + JSON.stringify({ round, name, ...result }));
+      }
+    }
   } finally {
     await stretchPage.close();
   }
