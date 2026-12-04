@@ -460,6 +460,27 @@ try {
   report.lineage = { founding, offspring, secondGeneration };
   console.log("LIFETIME_LINEAGE " + JSON.stringify(report.lineage));
   await save();
+  const hashActivity = value => {
+    const state = (Math.imul(value, 747796405) + 2891336453) >>> 0;
+    const word = Math.imul((state >>> ((state >>> 28) + 4)) ^ state, 277803737) >>> 0;
+    return ((word >>> 22) ^ word) >>> 0;
+  };
+  const mutationSettings = { ...reproductiveSettings, mutationProbability: 1, mutationMagnitude: 1 };
+  const mutationOptions = { ...birthOptions, config: { ...birthConfig, metabolism: mutationSettings } };
+  const mutated = await probeMaterial([], mutationOptions);
+  const inherited = await probeMaterial([], { ...mutationOptions, settleSteps: 1, snapshotRoundTrip: true });
+  const mutationReplay = await probeMaterial([], { ...mutationOptions, settleSteps: 1 });
+  const mutantFounder = mutated?.metabolismStats?.lifetimes?.find(l => l.generation === 0);
+  const mutantChild = mutated?.metabolismStats?.lifetimes?.find(l => l.generation === 1);
+  const rand = mutantChild ? hashActivity((mutantChild.slotId ^ hashActivity(mutantChild.lifetime) ^ hashActivity(0)) >>> 0) : 0;
+  const expectedActivity = (1024 + hashActivity(rand) % 1025 - 512) / 1024;
+  if (!mutantFounder || !mutantChild || mutantFounder.metabolicActivity !== 1 ||
+      mutantChild.metabolicActivity !== expectedActivity || mutantChild.metabolicActivity === 1 ||
+      mutated.metabolismStats.energyUnits !== 0.75*u || born.metabolismStats.lifetimes.some(l => l.metabolicActivity !== 1) ||
+      !inherited || !mutationReplay || JSON.stringify(inherited.metabolismStats) !== JSON.stringify(mutationReplay.metabolismStats)) throw new Error("Inherited metabolic mutation or snapshot replay regression");
+  report.inheritedActivity = { mutated: mutated.metabolismStats, inherited: inherited.metabolismStats, expectedActivity };
+  console.log("INHERITED_ACTIVITY " + JSON.stringify(report.inheritedActivity));
+  await save();
   report.pageErrors = errors;
   if (errors.length) report.failures.push("Page errors occurred");
   if (report.failures.length) throw new Error(report.failures.join("; "));

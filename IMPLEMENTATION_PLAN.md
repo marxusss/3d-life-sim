@@ -121,3 +121,11 @@ MAXPC run 47401430580 passed 304/304 tests and GPU metabolism, cohort trait, res
 ### Conservative food diffusion
 
 Optional bounded fixed-point food diffusion exchanges equal and opposite integer stock between disjoint adjacent voxel pairs, with alternating parity and axis order on successive ticks. Each axis is a separate GPU pass; no atomics, new resource buffers or per-particle storage. No wrapping across grid faces; diffusion coefficient controls pairwise mixing, not a calibrated physical diffusion coefficient. Zero (default) adds no diffusion dispatches. Added exact conservation, minimum stock/depletion measurements and GPU checkpoint replay regressions. Hardware verification pending.
+
+### Hardware verification — conservative diffusion
+
+MAXPC run 47406710479 passed 308/308 tests and the full GPU suite. The lowest food voxel rose from 0% to 87.5% capacity with no change in total stock (17,179,803,648 units); checkpoint replay matched exactly.
+
+### Inherited metabolic variation
+
+Each lifetime now has a fixed-point activity gene (0.5–1.5×, neutral founder 1×) that scales maximum intake and basal upkeep together. Offspring copy the parent's gene with optional deterministic bounded mutation driven by child slot, lifetime and world tick; zero probability preserves the gene. Mutation does not create energy or change the parent's gene. This introduces a heritable fitness tradeoff in finite-resource environments rather than random changes to a shared cohort. Activity uses 4 bytes per capacity slot with metabolism enabled and no new GPU dispatch; feed/reproduction share the existing passes. Snapshot version 4 retains genes, older snapshots initialize neutral activity. Exposed per-lifetime inspection and mean/min/max activity, adjustable mutation controls. GPU mutation, energy conservation and replay acceptance tests added. Hardware verification pending. Fourier rules are still shared by cohort, and a controlled multi-generation selection experiment is still needed; do not claim demonstrated natural selection yet.
