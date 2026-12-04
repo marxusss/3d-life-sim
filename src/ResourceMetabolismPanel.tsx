@@ -21,13 +21,14 @@ export function ResourceMetabolismPanel({ settings, update, inspect }: Props) {
     <label><input type="checkbox" checked={settings.enabled} onChange={event => { setStats(null); setError(""); update({ ...settings, enabled: event.target.checked }); }} />Enable resource metabolism</label>
     {settings.enabled && <>
       {controls.map(control => <label key={control.key}>{control.label}<input type="range" min={0} max={control.max} step={control.step} value={settings[control.key]} onChange={event => update({ ...settings, [control.key]: Number(event.target.value) })} /><output>{settings[control.key].toFixed(3)}</output></label>)}
+      <label>Food diffusion<input type="range" min={0} max={1} step={0.01} value={settings.diffusion ?? 0} onChange={event => update({ ...settings, diffusion: Number(event.target.value) })} /><output>{(settings.diffusion ?? 0).toFixed(2)}</output></label>
       <label><input type="checkbox" checked={settings.reproduction === true} onChange={event => update({ ...settings, reproduction: event.target.checked })} />Enable energy-funded reproduction</label>
       {settings.reproduction && <>
         <label>Parent energy threshold<input type="range" min={0} max={1} step={0.01} value={settings.reproductionThreshold ?? 0.9} onChange={event => update({ ...settings, reproductionThreshold: Number(event.target.value) })} /><output>{(settings.reproductionThreshold ?? 0.9).toFixed(2)}</output></label>
         <label>Energy transferred to child<input type="range" min={0} max={1} step={0.01} value={settings.offspringEnergy ?? 0.3} onChange={event => update({ ...settings, offspringEnergy: Number(event.target.value) })} /><output>{(settings.offspringEnergy ?? 0.3).toFixed(2)}</output></label>
         <p>Eligible parents share energy with a vacant slot, producing a child of the same cohort. No birth at full capacity. Slot pairing rotates each tick.</p>
       </>}
-      <p>Food stock is finite. Particles in the same voxel share it equally, pay energy costs and deactivate at zero energy. Initial food applies when the resource field is created. Disabling the feature discards the resource and energy state.</p>
+      <p>Food diffusion exchanges stock between adjacent voxels without adding or removing food. Food stock is finite. Particles in the same voxel share it equally, pay energy costs and deactivate at zero energy. Initial food applies when the resource field is created. Disabling the feature discards the resource and energy state.</p>
       <button type="button" disabled={busy} onClick={async () => {
         setBusy(true); setError("");
         try { setStats(await inspect()); }

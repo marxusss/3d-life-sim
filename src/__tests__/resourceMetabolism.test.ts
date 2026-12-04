@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RESOURCE_UNIT, defaultMetabolism, resourceShare, resourceUnits, sanitizeMetabolism, reproductionTransfer, reproductionPair } from "../resourceMetabolism";
+import { RESOURCE_UNIT, defaultMetabolism, resourceShare, resourceUnits, sanitizeMetabolism, reproductionTransfer, reproductionPair, diffuseResourcePair } from "../resourceMetabolism";
 
 describe("fixed-point metabolism", () => {
   it("is disabled by default and clamps invalid settings", () => {
@@ -19,6 +19,17 @@ describe("fixed-point metabolism", () => {
       expect(pairs.flat().every(i => i >= 0 && i < count)).toBe(true);
     }
     expect(reproductionPair(0, 8, 0)).not.toEqual(reproductionPair(0, 8, 1));
+  });
+  it("diffuses food without losing units or exceeding capacity", () => {
+    expect(diffuseResourcePair(0, RESOURCE_UNIT, 1)).toEqual([RESOURCE_UNIT / 2, RESOURCE_UNIT / 2]);
+    expect(diffuseResourcePair(RESOURCE_UNIT, 0, 0.5)).toEqual([RESOURCE_UNIT * 0.75, RESOURCE_UNIT * 0.25]);
+    for (const a of [0, 1, 12345, RESOURCE_UNIT]) for (const b of [0, 7, 34567, RESOURCE_UNIT]) for (const rate of [0, 0.3, 1]) {
+      const [x, y] = diffuseResourcePair(a, b, rate);
+      expect(x + y).toBe(a + b);
+      expect(Math.abs(x - y)).toBeLessThanOrEqual(Math.abs(a - b));
+      expect(Math.min(x,y)).toBeGreaterThanOrEqual(0);
+      expect(Math.max(x,y)).toBeLessThanOrEqual(RESOURCE_UNIT);
+    }
   });
   it("preserves exact integer budgets under contention", () => {
     for (const occupants of [1, 3, 127, 8192]) {
