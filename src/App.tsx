@@ -189,7 +189,6 @@ declare global {
   }
 }
 
-const deterministicSeed = 3405691582;
 const hmrRecoveryStorageKey = "3d-life-sim:hmr-recovery:v1";
 type DisplayMode = "live";
 type SavedSettingsPreset = {
@@ -2947,6 +2946,42 @@ export function App() {
     }
   };
 
+  const selectedCustomPreset = customPresets.find((item) => item.id === selectedSettingsId);
+
+  const updatePreset = () => {
+    if (!selectedCustomPreset) return;
+    const preset = buildSavedSettingsPreset(
+      selectedCustomPreset.name,
+      selectedPresetId,
+      displayMode,
+      controls,
+      liveConfig,
+      currentSavedUi,
+      currentSavedAudio,
+      selectedCustomPreset
+    );
+    try {
+      window.localStorage.setItem(customPresetPrefix + preset.id, JSON.stringify(preset));
+      setCustomPresets(loadCustomPresets());
+      setPresetMessage(`Updated ${preset.name} in this browser.`);
+    } catch {
+      setPresetMessage("Browser storage is unavailable. Use Save JSON to keep this preset.");
+    }
+  };
+
+  const deletePreset = () => {
+    if (!selectedCustomPreset) return;
+    if (!window.confirm(`Delete preset "${selectedCustomPreset.name}"?`)) return;
+    try {
+      window.localStorage.removeItem(customPresetPrefix + selectedCustomPreset.id);
+      setCustomPresets(loadCustomPresets());
+      setSelectedSettingsId("");
+      setPresetMessage(`Deleted ${selectedCustomPreset.name}.`);
+    } catch {
+      setPresetMessage("Browser storage is unavailable.");
+    }
+  };
+
   // On first load, apply the boot saved-settings preset (full apply, so MIDI/audio mappings load
   // too): `?settings=<name|id>` selects explicitly (legacy names such as AR11 still work),
   // otherwise the curated Default preset. Skipped for automation/profiling
@@ -3381,10 +3416,18 @@ export function App() {
               timelineRef.current = { ...timelineRef.current, currentFrame: 0 };
               timelineDispatch({ type: "scrub", frame: 0 });
               requestLiveReset();
+              playingRef.current = true;
+              setPlaying(true);
             }}>Restart</button>
             <button data-testid="save-settings" onClick={saveCurrentSettings}>Save JSON</button>
             <button data-testid="import-settings" onClick={openSettingsJson}>Load JSON</button>
           </div>
+          {selectedCustomPreset ? (
+            <div className="settings-actions preset-actions">
+              <button type="button" data-testid="update-preset" title="Overwrite this preset with the current settings" onClick={updatePreset}>Save changes</button>
+              <button type="button" data-testid="delete-preset" title="Delete this preset from this browser" onClick={deletePreset}>Delete preset</button>
+            </div>
+          ) : null}
           <form className="preset-create" onSubmit={(event) => { event.preventDefault(); addPreset(); }}>
             <input aria-label="Preset name" placeholder="Preset name" value={newPresetName} maxLength={maxPresetNameLength}
               onChange={(event) => { setNewPresetName(event.target.value); setPresetMessage(""); }} />
@@ -3400,7 +3443,7 @@ export function App() {
             onChange={importSettingsJson}
           />
         </ControlGroup>
-        <NumberField label="Seed" value={deterministicSeed} readOnly testId="seed-input" />
+        <NumberField label="Seed" value={liveConfig.seed} readOnly testId="seed-input" />
         <ControlGroup title="Particles">
           <NumberField
             label="Particles"

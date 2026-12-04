@@ -32,13 +32,33 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
+      // Tests that need a working WebGPU device run in the chromium-webgpu project below;
+      // headless Chromium only creates a device with --enable-gpu, which makes the large
+      // desktop presets unusably slow in software rendering.
+      testIgnore: /playback-webgpu\.spec\.ts/,
       use: {
         ...devices["Desktop Chrome"],
         launchOptions: {
           args: [
             "--enable-unsafe-webgpu",
-            // CI runners have no GPU; SwiftShader provides a software WebGPU adapter.
             ...(process.env.CI ? ["--use-webgpu-adapter=swiftshader"] : []),
+            "--use-fake-device-for-media-stream",
+            "--use-fake-ui-for-media-stream"
+          ]
+        }
+      }
+    },
+    {
+      name: "chromium-webgpu",
+      testMatch: /playback-webgpu\.spec\.ts/,
+      use: {
+        ...devices["Desktop Chrome"],
+        launchOptions: {
+          args: [
+            "--enable-unsafe-webgpu",
+            // SwiftShader keeps the simulation test deterministic on GPU-less runners.
+            "--enable-gpu",
+            "--use-webgpu-adapter=swiftshader",
             "--use-fake-device-for-media-stream",
             "--use-fake-ui-for-media-stream"
           ]

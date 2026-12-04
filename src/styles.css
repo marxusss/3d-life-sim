@@ -270,6 +270,10 @@ button.active {
   font-size: 12px;
 }
 
+.preset-actions {
+  margin-top: 8px;
+}
+
 .preset-create {
   display: flex;
   gap: 8px;
