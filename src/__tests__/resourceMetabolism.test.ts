@@ -1,11 +1,17 @@
 import { sanitizeWorldForces } from "../worldForces";
 import { describe, expect, it } from "vitest";
-import { RESOURCE_UNIT, defaultMetabolism, resourceShare, resourceUnits, sanitizeMetabolism, reproductionTransfer, reproductionPair, diffuseResourcePair, ACTIVITY_UNIT, MIN_ACTIVITY, MAX_ACTIVITY, activityScaledUnits, mutateActivity, packFoodRegions, FOOD_REGION_BYTES, ACTIVITY_BINS, activityBin, replenishmentAtTick } from "../resourceMetabolism";
+import { RESOURCE_UNIT, defaultMetabolism, resourceShare, resourceUnits, sanitizeMetabolism, reproductionTransfer, reproductionPair, diffuseResourcePair, ACTIVITY_UNIT, MIN_ACTIVITY, MAX_ACTIVITY, activityScaledUnits, mutateActivity, packFoodRegions, FOOD_REGION_BYTES, ACTIVITY_BINS, activityBin, replenishmentAtTick, metabolicMotionEnabled } from "../resourceMetabolism";
 
 describe("fixed-point metabolism", () => {
   it("is disabled by default and clamps invalid settings", () => {
     expect(sanitizeMetabolism(undefined)).toEqual(defaultMetabolism);
     expect(sanitizeMetabolism({ enabled: true, initialFood: -2, intake: 3, movementCost: 5, basalCost: NaN })).toMatchObject({ enabled: true, initialFood: 0, intake: 1, movementCost: 4, basalCost: defaultMetabolism.basalCost });
+  });
+  it("enables motion gating only for nonzero thresholds and reduced motion", () => {
+    expect(metabolicMotionEnabled(defaultMetabolism)).toBe(false);
+    expect(metabolicMotionEnabled(sanitizeMetabolism({ enabled: true, dormancyThreshold: 0.25, dormancyMotionRate: 0 }))).toBe(true);
+    expect(metabolicMotionEnabled(sanitizeMetabolism({ enabled: true, dormancyThreshold: 0.25, dormancyMotionRate: 1 }))).toBe(false);
+    expect(sanitizeMetabolism({ dormancyThreshold: 2, dormancyMotionRate: -1, dormancyBasalRate: 2 })).toMatchObject({ dormancyThreshold: 1, dormancyMotionRate: 0, dormancyBasalRate: 1 });
   });
   it("makes global food cycles periodic and disabled by default", () => {
     const settings = sanitizeMetabolism({ replenishment: 0.125, replenishmentCycleAmplitude: 1, replenishmentCyclePeriod: 4 });
