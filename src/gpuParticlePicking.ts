@@ -27,7 +27,7 @@ struct Params {
   particle_id: u32,
   groups: u32,
   count: u32,
-  pad0: u32,
+  lookup_only: u32,
   pad1: u32,
 }
 @group(0) @binding(0) var<storage, read> current: array<Particle>;
@@ -72,12 +72,16 @@ fn scan(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation_ind
     let cohort = u32(floor(current[i].pos_cohort.w));
     if ((params.cohort == 0u || cohort + 1u == params.cohort) &&
         (params.particle_id == 0u || ids[i] + 1u == params.particle_id)) {
+      if (params.lookup_only == 1u) {
+        candidate = vec2u(bitcast<u32>(1.0), i);
+      } else {
       let delta = displayed_position(i) - params.origin.xyz;
       let t = dot(delta, params.direction.xyz);
       let perpendicular = delta - t * params.direction.xyz;
       let radius = t * params.origin.w;
       if (t > 0.0 && dot(perpendicular, perpendicular) <= radius * radius) {
         candidate = vec2u(bitcast<u32>(t), i);
+      }
       }
     }
   }
@@ -137,8 +141,8 @@ function getPipelines(device: GPUDevice): Promise<[GPUComputePipeline, GPUComput
   return pending;
 }
 
-export async function pickGpuParticle(device: GPUDevice, chunks: PickChunk[], ray: Ray, cone: number, lerp: number, cohort: number | null, particleId: number | null, snapDistance: number): Promise<ParticlePick | null> {
-  if (!chunks.length) return null;
+export async function pickGpuParticle(device: GPUDevice, chunks: PickChunk[], ray: Ray, cone: number, lerp: number, cohort: number | null, particleId: number | null, snapDistance: number, lookupOnly = false): Promise<ParticlePick | null> {
+  if (!chunks.length || (lookupOnly && particleId === null)) return null;
   const [scan, finish] = await getPipelines(device);
   const allocated: GPUBuffer[] = [];
   const allocate = (size: number, usage: GPUBufferUsageFlags) => {
@@ -160,7 +164,7 @@ export async function pickGpuParticle(device: GPUDevice, chunks: PickChunk[], ra
       f.set(ray.direction, 4); f[8] = lerp; f[9] = snapDistance;
       u[10] = cohort === null ? 0 : cohort + 1;
       u[11] = particleId === null ? 0 : particleId + 1;
-      u[12] = groups; u[13] = chunk.count;
+      u[12] = groups; u[13] = chunk.count; u[14] = lookupOnly ? 1 : 0;
       const uniform = allocate(params.byteLength, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
       device.queue.writeBuffer(uniform, 0, params);
       const candidates = allocate(groups * 8, GPUBufferUsage.STORAGE);
