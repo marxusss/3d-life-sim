@@ -290,7 +290,12 @@ fn calculate_bond_impulses(@builtin(global_invocation_id) gid: vec3u) {
     direction[axis] = select(-1.0, 1.0, activity_hash(parent_id ^ child) % 2u == 0u);
   }
   let limit = min(0.02, f32(1000000000u / max(1u, params.count)) / BOND_SCALE);
-  let amount = clamp((distance - params.bond.y) * params.bond.x * params.elapsed, -limit, limit);
+  var pair_rate = 1.0;
+  let threshold = u32(round(params.dormancy.x * f32(CAPACITY)));
+  if (threshold > 0u && (energy_by_id[parent_id] <= threshold || energy_by_id[child + params.identity_offset] <= threshold)) {
+    pair_rate = params.dormancy.y;
+  }
+  let amount = clamp((distance - params.bond.y) * params.bond.x * params.elapsed * pair_rate, -limit, limit);
   let impulse = vec3i(round(direction * amount * BOND_SCALE));
   for (var axis = 0u; axis < 3u; axis++) {
     atomicAdd(&bond_impulses[child * 3u + axis], impulse[axis]);
@@ -472,7 +477,7 @@ export class ResourceMetabolism {
       const particles = [binding(0, chunk.current), binding(2, chunk.ids)];
       const positions = binding(10, scratch[index].positions);
       const impulses = binding(11, scratch[index].impulses);
-      const entries = [[...common, ...particles, positions], [...common, binding(7, this.lineage[index]), positions, impulses], [...common, ...particles, impulses]];
+      const entries = [[...common, ...particles, positions], [...common, binding(3, this.energy), binding(7, this.lineage[index]), positions, impulses], [...common, ...particles, impulses]];
       const groups = this.bondPipelines.map((pipeline, i) => this.device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: entries[i] }));
       cached.push({ current: chunk.current, ids: chunk.ids, groups });
       return groups;
