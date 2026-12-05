@@ -90,7 +90,7 @@ export function validateWorldState(state: WorldState): void {
       const lineage=state.metabolism.lineage;
       if(!((state.config.metabolism.contactBondStrength??0)>0)||!lineage||contacts.length!==state.config.particleCount*CONTACT_WORDS)throw new Error('Invalid contact bond snapshot dimensions');
       for(let i=0;i<contacts.length;i+=CONTACT_WORDS){
-        const partner=contacts[i+1];
+        const partner: number = contacts[i + 1];
         if(!partner)continue;
         const j=(partner-1)*CONTACT_WORDS;
         if(j===i||j>=contacts.length||contacts[i]!==lineage[i]||contacts[i+2]!==lineage[j]||!state.metabolism.energy[i/CONTACT_WORDS]||!state.metabolism.energy[j/CONTACT_WORDS]||contacts[j]!==contacts[i+2]||contacts[j+1]!==i/CONTACT_WORDS+1||contacts[j+2]!==contacts[i])throw new Error('Invalid reciprocal contact bond');
