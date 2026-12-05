@@ -197,3 +197,12 @@ At stretch 6 the candidate reduced measured median queue wait by 21.6%; strict v
 ### Manual checkpoint branches
 
 Explicit binary checkpoints retain parent links and the latest chosen redo child in an in-session history. Restore, undo, redo, and selection of an earlier divergent branch use the same actual-world restore function as loading a binary world file; restored worlds pause. Export any stored checkpoint independently, start an independent root, or clear history. Capture and restore are serialized with the renderer; no per-frame GPU work. History is capped at 32 checkpoints and 512 MiB of encoded blobs, refuses overflow without eviction, and does not use localStorage. Captures are manual (not automatic per-edit transactions), unsaved live changes are not recovered, and in-session history does not survive a reload unless individual checkpoints were exported. GPU UI acceptance and unit tests added. Hardware verification pending.
+
+
+### Hardware verification — checkpoint history
+
+MAXPC RTX 5090 run 47472093626, exact source 01d94e6af0a13a80e7c235afa2f8bb3ce15bcf7e: 325/325 unit tests, production build and full GPU benchmark passed. The UI captured root tick 0, child tick 3, restored exact root and child particle/field bytes with undo/redo, then retained both children after branching from the root. No automatic edit history or persistence of the branch graph is implied.
+
+### Scanline rendering equivalence experiment
+
+Added an independent HDR scene readback comparison on the real GPU, using seeded sparse and dense synthetic worlds at two viewport sizes and four stretch values. Baseline render, scanline candidate, and repeated baseline use identical world, camera and controls. Measure nonzero reference pixel count, repeat-reference differences, differing RGB pixels, maximum absolute error and RMSE. A blank or nondeterministic baseline invalidates the experiment. Any image difference is recorded, not silently accepted. The candidate remains disabled by default; even a finite suite of exact results does not establish equivalence for every workload. Verification pending.
