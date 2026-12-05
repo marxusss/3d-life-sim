@@ -4,7 +4,9 @@ export const WORLD_FORCE_WORDS = 16;
 export const WORLD_FORCE_COUNT_WORD = 75;
 export const WORLD_SOLID_COUNT_WORD = 67;
 export const WORLD_MATERIAL_START_WORD = WORLD_FORCE_START_WORD + MAX_WORLD_FORCES * WORLD_FORCE_WORDS;
-export const WORLD_FORCE_UNIFORM_BYTES = (WORLD_MATERIAL_START_WORD + 8) * 4;
+export const WORLD_FILTER_START_WORD = WORLD_MATERIAL_START_WORD + 8;
+export const WORLD_FORCE_UNIFORM_BYTES = (WORLD_FILTER_START_WORD + MAX_WORLD_FORCES*4)*4;
+export const MAX_PORTAL_COOLDOWN_TICKS = 0xffffff;
 
 export const worldForceKinds = ["attract", "repel", "vortex", "solid-sphere", "solid-box", "permeable", "nutrient", "absorber", "viscosity", "sticky", "cohort-barrier", "portal", "time-region", "emitter", "hazard", "food-source", "food-sink"] as const;
 export type WorldForceKind = typeof worldForceKinds[number];
@@ -21,6 +23,8 @@ export type WorldForce = {
   blockedCohort?: number;
   portalTargetId?: string;
   portalCohort?: number;
+  cohortFilter?: number[];
+  portalCooldownTicks?: number;
   emittedCohort?: number;
 };
 
@@ -54,12 +58,24 @@ export function sanitizeWorldForces(input: unknown): WorldForce[] {
       blockedCohort: Math.floor(bounded(value.blockedCohort, 0, 127, 0)),
       portalTargetId: typeof value.portalTargetId === "string" && value.portalTargetId !== value.id ? value.portalTargetId : undefined,
       portalCohort: Math.floor(bounded(value.portalCohort, -1, 127, -1)),
+      ...(Array.isArray(value.cohortFilter) ? { cohortFilter: [...new Set<number>(value.cohortFilter.filter((n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < 128))].sort((a,b)=>a-b) } : {}),
+      portalCooldownTicks: Math.floor(bounded(value.portalCooldownTicks,0,MAX_PORTAL_COOLDOWN_TICKS,0)),
       emittedCohort: Math.floor(bounded(value.emittedCohort, 0, 127, 0)),
       halfExtents: [bounded(extents[0], 0.02, 2, 0.28), bounded(extents[1], 0.02, 2, 0.28), bounded(extents[2], 0.02, 2, 0.28)],
       rotation: [bounded(rotation[0], -Math.PI, Math.PI, 0), bounded(rotation[1], -Math.PI, Math.PI, 0), bounded(rotation[2], -Math.PI, Math.PI, 0)]
     });
   }
   return result;
+}
+
+export function worldCohortFilter(object: WorldForce): number[] {
+  if (object.cohortFilter !== undefined) return object.cohortFilter;
+  if (object.kind === 'portal') return (object.portalCohort ?? -1) < 0 ? Array.from({length:128},(_,i)=>i) : [Math.floor(bounded(object.portalCohort,0,127,0))];
+  return [Math.floor(bounded(object.blockedCohort,0,127,0))];
+}
+
+export function hasTimedPortals(forces: readonly WorldForce[] | undefined): boolean {
+  return !!forces?.some(source => source.enabled && source.kind === 'portal' && (source.portalCooldownTicks ?? 0) > 0 && forces.some(target => target.enabled && target.kind === 'portal' && target.id !== source.id && target.id === source.portalTargetId));
 }
 
 export function writeWorldForceUniforms(f32: Float32Array, u32: Uint32Array, forces: readonly WorldForce[] | undefined): void {
@@ -71,15 +87,19 @@ export function writeWorldForceUniforms(f32: Float32Array, u32: Uint32Array, for
   let timeCount = 0;
   let emitterCount = 0;
   let hazardCount = 0;
+  u32.fill(0,WORLD_FILTER_START_WORD,WORLD_FILTER_START_WORD+MAX_WORLD_FORCES*4);
   const packed = (forces ?? []).filter(force => force.enabled && force.kind !== "permeable" && !isFoodRegion(force.kind) && (force.kind === "time-region" ? bounded(force.strength, 0, 2, 1) !== 1 : force.strength > 0 || isSolidWorldObject(force) || force.kind === "portal")).slice(0, MAX_WORLD_FORCES);
   for (const force of packed) {
     const base = WORLD_FORCE_START_WORD + count * WORLD_FORCE_WORDS;
     f32.set(force.center, base);
     f32[base + 3] = force.radius;
-    f32[base + 4] = force.kind === "time-region" ? bounded(force.strength, 0, 2, 1) : force.kind === "emitter" || force.kind === "hazard" ? bounded(force.strength, 0, 1, 0) : force.strength;
+    f32[base + 4] = force.kind === 'portal' ? Math.floor(bounded(force.portalCooldownTicks,0,MAX_PORTAL_COOLDOWN_TICKS,0)) : force.kind === "time-region" ? bounded(force.strength, 0, 2, 1) : force.kind === "emitter" || force.kind === "hazard" ? bounded(force.strength, 0, 1, 0) : force.strength;
     u32[base + 5] = worldForceKinds.indexOf(force.kind) + 1;
     u32[base + 6] = isBoxWorldObject(force) ? 1 : 0;
     u32[base + 7] = force.kind === "portal" ? Math.floor(bounded(force.portalCohort, -1, 127, -1)) + 1 : Math.floor(bounded(force.kind === "emitter" ? force.emittedCohort : force.blockedCohort, 0, 127, 0));
+    if (force.kind === 'portal' || force.kind === 'cohort-barrier') for (const cohort of worldCohortFilter(force)) {
+      u32[WORLD_FILTER_START_WORD + count*4 + (cohort >>> 5)] |= 1 << (cohort & 31);
+    }
     f32.set(worldObjectQuaternion(force), base + 8);
     f32.set(force.halfExtents ?? [force.radius, force.radius, force.radius], base + 12);
     if (force.kind === "portal") {
@@ -112,7 +132,7 @@ export function isSolidWorldObject(object: WorldForce): boolean {
 }
 
 export function blocksWorldCohort(object: WorldForce, cohort: number): boolean {
-  return isSolidWorldObject(object) && (object.kind !== "cohort-barrier" || Math.floor(cohort) === Math.floor(bounded(object.blockedCohort, 0, 127, 0)));
+  return isSolidWorldObject(object) && (object.kind !== "cohort-barrier" || worldCohortFilter(object).includes(Math.floor(cohort)));
 }
 
 export function isBoxWorldObject(object: WorldForce): boolean {
