@@ -14,7 +14,9 @@ import {
 import type { RenderControls } from "./renderControls";
 import { inspectionRenderControls } from "./particleInspection";
 import type { ParticlePick } from "./gpuParticlePicking";
-import { decodeWorldSnapshot, encodeWorldSnapshot } from "./worldSnapshot";
+import { decodeWorldSnapshot, encodeWorldSnapshot, type WorldSnapshot } from "./worldSnapshot";
+import { editParticleRegion, regionParticleIndices, type RegionSelection, type RegionEdit } from "./particleRegionEdit";
+import type { WorldCheckpointHistory } from "./worldCheckpointHistory";
 import { WorldSnapshotPanel } from "./WorldSnapshotPanel";
 import { WorldForcePanel } from "./WorldForcePanel";
 import { ResourceMetabolismPanel } from "./ResourceMetabolismPanel";
@@ -3312,8 +3314,7 @@ export function App() {
     await savePerformanceFile("world-checkpoints.lifesim-branches", blob);
   }, []);
 
-  const loadWorld = useCallback(async (file: Blob) => {
-    const snapshot = await decodeWorldSnapshot(file);
+  const restoreWorldUnderLock = useCallback(async (snapshot: WorldSnapshot) => {
     const config = sanitizeLiveConfig(snapshot.state.config);
     if (config.particleCount !== snapshot.state.config.particleCount || config.width !== snapshot.state.config.width ||
         config.height !== snapshot.state.config.height || config.depth !== snapshot.state.config.depth) {
@@ -3322,8 +3323,6 @@ export function App() {
     const controls = sanitizeRenderControls(snapshot.controls);
     const canvas = canvasRef.current;
     if (!canvas) throw new Error("World canvas unavailable");
-    await acquireWorldRenderer();
-    try {
       playingRef.current = false;
       setPlaying(false);
       pendingLiveResetRef.current = false;
@@ -3352,10 +3351,43 @@ export function App() {
       const diagnostics = await liveRendererRef.current.render(canvas, inspectionRenderControls(controls, inspectionModeRef.current), overlayRef.current, false, config, profileGpu);
       liveDiagnosticsRef.current = diagnostics;
       setLiveDiagnostics(diagnostics);
-    } finally {
-      renderBusyRef.current = false;
-    }
-  }, [acquireWorldRenderer, profileGpu, selectInspectionCohort, timelineDispatch]);
+  }, [profileGpu, selectInspectionCohort, timelineDispatch]);
+
+  const loadWorld = useCallback(async (file: Blob) => {
+    const snapshot = await decodeWorldSnapshot(file);
+    await acquireWorldRenderer();
+    try { await restoreWorldUnderLock(snapshot); }
+    finally { renderBusyRef.current = false; }
+  }, [acquireWorldRenderer, restoreWorldUnderLock]);
+
+  const inspectParticleRegion = useCallback(async (selection: RegionSelection) => {
+    await acquireWorldRenderer();
+    try {
+      const state = await liveRendererRef.current.captureWorld();
+      return { count: regionParticleIndices(state,selection).length, tick: state.timestep };
+    } finally { renderBusyRef.current = false; }
+  }, [acquireWorldRenderer]);
+
+  const applyParticleRegionEdit = useCallback(async (selection: RegionSelection, edit: RegionEdit, history: WorldCheckpointHistory) => {
+    await acquireWorldRenderer();
+    try {
+      if (pendingLiveResetRef.current) throw new Error("Complete the pending world reset before editing.");
+      playingRef.current = false;
+      setPlaying(false);
+      const state = await liveRendererRef.current.captureWorld();
+      const controls = smoothedRenderControls(controlsRef.current,cameraRef.current);
+      const before = { blob: encodeWorldSnapshot({ state,controls }), tick: state.timestep };
+      const count = editParticleRegion(state,selection,edit);
+      const after = { blob: encodeWorldSnapshot({ state,controls }), tick: state.timestep };
+      history.requireCapacity([before,after]);
+      try { await restoreWorldUnderLock({ state,controls }); }
+      catch (error) {
+        await restoreWorldUnderLock(await decodeWorldSnapshot(before.blob));
+        throw error;
+      }
+      return { count, checkpoint: history.addPair(before,after).id };
+    } finally { renderBusyRef.current = false; }
+  }, [acquireWorldRenderer, restoreWorldUnderLock]);
 
   const requestLiveReset = useCallback(() => {
     clearPickedParticle();
@@ -4192,7 +4224,7 @@ export function App() {
           <CohortRulePanel cohorts={liveConfig.cohorts} selectedCohort={inspectionCohort} rules={liveConfig.cohortRules ?? []} defaults={liveConfig} update={cohortRules => updateLiveConfig({ cohortRules })} />
         </ControlGroup>
         <ControlGroup title="World snapshots">
-          <WorldSnapshotPanel save={saveWorld} load={loadWorld} capture={captureWorldCheckpoint} exportCheckpoint={exportWorldCheckpoint} exportArchive={exportWorldGraph} />
+          <WorldSnapshotPanel save={saveWorld} load={loadWorld} capture={captureWorldCheckpoint} exportCheckpoint={exportWorldCheckpoint} exportArchive={exportWorldGraph} cohorts={liveConfig.cohorts} brushCenter={() => lastBrushPoint.current} inspectRegion={inspectParticleRegion} editRegion={applyParticleRegionEdit} />
         </ControlGroup>
         <ControlGroup title="Interact">
           <Checkbox label="Inspect Cohorts" checked={inspectionMode} testId="inspection-mode-checkbox" onChange={(enabled) => { inspectionModeRef.current = enabled; setInspectionMode(enabled); if (!enabled) clearPickedParticle(); }} />
