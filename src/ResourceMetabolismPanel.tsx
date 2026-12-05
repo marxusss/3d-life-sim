@@ -39,6 +39,12 @@ export function ResourceMetabolismPanel({ settings, update, inspect, inspectFood
         <p>Inherited metabolic activity scales both maximum food intake and basal energy cost. Mutations change activity within 0.5–1.5×. A zero mutation probability preserves the parental activity.</p>
         <p>Eligible parents share energy with a vacant slot, producing a child of the same cohort. No birth at full capacity. Slot pairing rotates each tick.</p>
       </>}
+      <label>Dormancy energy threshold<input type="range" min={0} max={1} step={0.01} value={settings.dormancyThreshold ?? 0} onChange={event => update({ ...settings, dormancyThreshold: Number(event.target.value) })} /><output>{((settings.dormancyThreshold ?? 0)*100).toFixed(0)}%</output></label>
+      {(settings.dormancyThreshold ?? 0) > 0 && <>
+        <label>Dormant motion rate<input type="range" min={0} max={1} step={0.01} value={settings.dormancyMotionRate ?? 0} onChange={event => update({ ...settings, dormancyMotionRate: Number(event.target.value) })} /><output>{((settings.dormancyMotionRate ?? 0)*100).toFixed(0)}%</output></label>
+        <label>Dormant basal upkeep<input type="range" min={0} max={1} step={0.01} value={settings.dormancyBasalRate ?? 0.1} onChange={event => update({ ...settings, dormancyBasalRate: Number(event.target.value) })} /><output>{((settings.dormancyBasalRate ?? 0.1)*100).toFixed(0)}%</output></label>
+        <p>Low-energy particles slow or stop their motion and reduce upkeep. They continue consuming food and resume normal motion once their stored energy exceeds the threshold.</p>
+      </>}
       <label>Lineage bond strength<input type="range" min={0} max={1} step={0.01} value={settings.bondStrength ?? 0} onChange={event => update({ ...settings, bondStrength: Number(event.target.value) })} /><output>{(settings.bondStrength ?? 0).toFixed(2)}</output></label>
       {(settings.bondStrength ?? 0) > 0 && <>
         <label>Bond rest length<input type="range" min={0} max={1} step={0.005} value={settings.bondRestLength ?? 0.025} onChange={event => { const length = Number(event.target.value); update({ ...settings, bondRestLength: length, bondRange: Math.max(length, settings.bondRange ?? 0.15) }); }} /><output>{(settings.bondRestLength ?? 0.025).toFixed(3)}</output></label>
