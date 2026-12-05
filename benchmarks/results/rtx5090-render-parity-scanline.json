@@ -1,9 +1,9 @@
 {
   "schema": 2,
   "kind": "scanline-render-parity",
-  "sha": "18a27c7b479ebd58837057ebe593250cd3dbf4be",
+  "sha": "5d0af262a65e7139e8f67a823ae068a72a9ee90e",
   "host": "MAXPC",
-  "started": "2026-12-05T21:52:26.296Z",
+  "started": "2026-12-05T21:58:59.100Z",
   "port": 4345,
   "fixtures": [
     {
