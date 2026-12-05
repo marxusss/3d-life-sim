@@ -3,7 +3,7 @@
 // world point and streams it into one extra uniform block per simulation step, where every
 // particle evaluates the same local force in parallel.
 
-export type PointerTool = "orbit" | "attract" | "repel" | "vortex" | "spawn" | "paint-trail" | "erase-trail" | "paint-particles" | "erase-particles";
+export type PointerTool = "orbit" | "attract" | "repel" | "vortex" | "spawn" | "paint-trail" | "erase-trail" | "paint-particles" | "erase-particles" | "paint-pheromone" | "erase-pheromone";
 export type PointerForceTool = Exclude<PointerTool, "orbit">;
 
 export type PointerInteraction = {
@@ -22,7 +22,9 @@ export const pointerTools: [string, string][] = [
   ["paint-trail", "Paint Trail"],
   ["erase-trail", "Erase Trail"],
   ["paint-particles", "Paint Particles"],
-  ["erase-particles", "Erase Particles"]
+  ["erase-particles", "Erase Particles"],
+  ["paint-pheromone", "Paint Pheromone"],
+  ["erase-pheromone", "Erase Pheromone"]
 ];
 
 export const pointerToolModes: Record<PointerForceTool, number> = {
@@ -33,7 +35,9 @@ export const pointerToolModes: Record<PointerForceTool, number> = {
   "paint-trail": 5,
   "erase-trail": 6,
   "paint-particles": 7,
-  "erase-particles": 8
+  "erase-particles": 8,
+  "paint-pheromone": 9,
+  "erase-pheromone": 10
 };
 
 export const pointerToolHints: Record<PointerTool, string> = {
@@ -45,7 +49,9 @@ export const pointerToolHints: Record<PointerTool, string> = {
   "paint-trail": "Drag to add trail density at the brush depth while the simulation plays.",
   "erase-trail": "Drag to remove the local trail field while the simulation plays.",
   "paint-particles": "Drag while playing to activate vacant particle slots in the selected cohort. Erase particles first if the pool is full.",
-  "erase-particles": "Drag while playing to deactivate nearby particles. They stay absent until painted or the world resets."
+  "erase-particles": "Drag while playing to deactivate nearby particles. They stay absent until painted or the world resets.",
+  "paint-pheromone": "Paint the selected custom pheromone channel while playing. Enable custom channels first.",
+  "erase-pheromone": "Erase the selected custom pheromone channel while playing. Enable custom channels first."
 };
 
 export const pointerToolVerb: Record<PointerForceTool, string> = {
@@ -56,7 +62,9 @@ export const pointerToolVerb: Record<PointerForceTool, string> = {
   "paint-trail": "paint trails",
   "erase-trail": "erase trails",
   "paint-particles": "paint particles",
-  "erase-particles": "erase particles"
+  "erase-particles": "erase particles",
+  "paint-pheromone": "paint pheromone",
+  "erase-pheromone": "erase pheromone"
 };
 
 export function pointerToolLabel(tool: PointerTool): string {
