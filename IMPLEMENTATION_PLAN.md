@@ -229,3 +229,15 @@ MAXPC RTX 5090 run 47499829458 at 335c3c84aff13998405f5d2d6e2931e486c9d335 passe
 ### Persistent checkpoint graph and particle region editing
 
 The bounded checkpoint graph exports to a versioned binary archive with every snapshot, parent link, preferred redo path and cursor. Import validates topology, bounds, lengths and every embedded world snapshot before replacing the graph, and restores the selected checkpoint if attached. A spherical selection with optional cohort filtering measures active particles at a specific tick. Translation, duplication into vacant slots and cohort reassignment pause the world, validate every destination and reserve two exact checkpoints before restoring the edited state. Both particle buffers change consistently, fields remain unchanged, and duplicated slots do not copy stored energy or prior lifetime ancestry; the next feeding step creates a new founder. Region actions automatically record before/after checkpoints and use the existing undo/redo UI. This explicit CPU snapshot edit is not a continuous GPU brush, does not move field history, and does not implement automatic undo for all other controls. Verification pending.
+
+### Hardware verification — checkpoint archives and region edits
+
+MAXPC RTX 5090 run 47500427698, exact source bc36d237820f5680cf4e2f95abda2816a9a800fb: 332/332 tests, build and full GPU suite passed. UI graph export/clear/import preserved exact world bytes, branch choices and redo. The measured particle region moved one particle, restored its exact before/after world bytes, duplicated it into a vacancy and changed its cohort without changing fields.
+
+### GPU-native sensor inspection
+
+A lazy diagnostic compute entry point reuses the actual buffer-sensing shader helpers, effective authored/procedural Fourier rule, orientation, cohort sensor traits and local-time rate. It returns four sensor positions, raw density and scaled vector taps, instantaneous rule force and strafe, velocity and all 80 effective rule coefficients in a 512-byte result. Manual measurement and optional pinned samples (up to 8 Hz) display the sampled tick, sensor/velocity overlay and coefficients. This is a pre-integration diagnostic, not a replay of every hazard, collision and additional steering force; it has no cost when unused. Added real GPU and interactive overlay checks. Verification pending.
+
+### Render parity repair
+
+Diagnostic capture now owns the renderer across upload, render and HDR readback, uses the fixture FOV/resolution and snaps time-dependent color crossfades. Unused fixture slots are inactive and the lit-pixel test excludes the clear color. Inconclusive repeat-reference comparisons are recorded separately from application regression failures. The scanline path remains opt-in until valid evidence. Verification pending.
