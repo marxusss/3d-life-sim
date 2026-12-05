@@ -420,6 +420,43 @@ try {
       !replenished || replenished.activeAfter !== 0 || replenished.metabolismStats?.foodUnits !== 64 ** 3 * 0.125 * u ||
       !fedTwoSteps || !restoredFed || JSON.stringify(fedTwoSteps.metabolismStats) !== JSON.stringify(restoredFed.metabolismStats) ||
       JSON.stringify(fedTwoSteps.activePositions) !== JSON.stringify(restoredFed.activePositions)) throw new Error("Resource metabolism or snapshot replay regression");
+  const dormantSettings = { ...starve, initialEnergy: 0.5, basalCost: 0.125, movementCost: 0.5, dormancyThreshold: 0.25, dormancyMotionRate: 0, dormancyBasalRate: 0.5 };
+  const dormantSeeds = [
+    { position: [-0.2,0,0], velocity: [0,0,0.02], cohort: 0, storedEnergy: 0.125 },
+    { position: [0.2,0,0], velocity: [0,0,0.02], cohort: 0, storedEnergy: 0.75 }
+  ];
+  const dormantOptions = { ...foodOptions, seedParticles: dormantSeeds, config: { ...metabolicConfig, metabolism: dormantSettings } };
+  const dormant = await probeMaterial([], dormantOptions);
+  const slowed = await probeMaterial([], { ...dormantOptions, config: { ...dormantOptions.config, metabolism: { ...dormantSettings, dormancyMotionRate: 0.5 } } });
+  const wakeOptions = { ...dormantOptions, config: { ...dormantOptions.config, metabolism: { ...dormantSettings, initialFood: 1, basalCost: 0, movementCost: 0, intake: 0.5 } } };
+  const waking = await probeMaterial([], wakeOptions);
+  const awakened = await probeMaterial([], { ...wakeOptions, settleSteps: 1 });
+  const wakingReplay = await probeMaterial([], { ...wakeOptions, settleSteps: 1, snapshotRoundTrip: true });
+  await setFlags({ ...defaults, texture: false });
+  const bufferDormant = await probeMaterial([], dormantOptions);
+  await setFlags(defaults);
+  const ecologyDormant = await probeMaterial([], { ...dormantOptions, config: { ...dormantOptions.config, speciesForce: 0.1 } });
+  const bondDormant = await probeMaterial([], { ...dormantOptions, seedParticles: [
+    { ...dormantSeeds[0], position: [-0.05,0,0], lifetime: 1 },
+    { ...dormantSeeds[1], position: [0.05,0,0], parentSeedIndex: 0, parentLifetime: 1 }
+  ], config: { ...dormantOptions.config, metabolism: { ...dormantSettings, basalCost: 0, movementCost: 0, bondStrength: 1, bondRestLength: 0.025, bondRange: 0.15 } } });
+  const sorted = p => p?.activePositions?.slice().sort((a,b) => a[0]-b[0]);
+  const near = (value, expected) => Math.abs(value-expected) < 0.00001;
+  const frozen = sorted(dormant), halfMotion = sorted(slowed), firstWake = sorted(waking), secondWake = sorted(awakened), ecologyMotion = sorted(ecologyDormant), dormantBondMotion = sorted(bondDormant);
+  if (!frozen || frozen.length !== 2 || !near(frozen[0][2],0) || !near(frozen[1][2],0.02) || !near(frozen[0][6],0.02) ||
+      dormant.metabolismStats?.lifetimes?.find(l => l.slotId === 0)?.energyUnits !== u/16 ||
+      !halfMotion || !near(halfMotion[0][2],0.01) || !near(halfMotion[1][2],0.02) ||
+      !firstWake || !near(firstWake[0][2],0) || waking.metabolismStats?.lifetimes?.find(l => l.slotId === 0)?.energyUnits !== 0.625*u ||
+      !secondWake || !near(secondWake[0][2],0.02) || !near(secondWake[1][2],0.04) ||
+      JSON.stringify(awakened.activePositions) !== JSON.stringify(wakingReplay?.activePositions) ||
+      JSON.stringify(awakened.metabolismStats) !== JSON.stringify(wakingReplay?.metabolismStats) ||
+      JSON.stringify(dormant.activePositions) !== JSON.stringify(bufferDormant?.activePositions) ||
+      JSON.stringify(dormant.metabolismStats) !== JSON.stringify(bufferDormant?.metabolismStats) ||
+      !ecologyMotion || !near(ecologyMotion[0][2],0) || ecologyMotion[1][2] < 0.01 ||
+      !dormantBondMotion || dormantBondMotion.some(p => !near(p[4],0))) throw new Error("Energy-dependent dormancy, wake, sensing backend, bond interaction or replay regression");
+  report.dormancy = { dormant, slowed, waking, awakened, wakingReplay, bufferDormant, ecologyDormant, bondDormant };
+  console.log("DORMANCY " + JSON.stringify(report.dormancy));
+  await save();
   const cycleOptions = { ...foodOptions, seedParticles: [], config: { ...metabolicConfig, metabolism: { ...starve, replenishment: 0.125, replenishmentCycleAmplitude: 1, replenishmentCyclePeriod: 4 } } };
   const cycleTwo = await probeMaterial([], { ...cycleOptions, steps: 2 });
   const cycleFour = await probeMaterial([], { ...cycleOptions, steps: 2, settleSteps: 2 });
