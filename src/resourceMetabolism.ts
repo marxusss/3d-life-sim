@@ -22,6 +22,9 @@ export type MetabolismConfig = {
   bondRange?: number;
   replenishmentCycleAmplitude?: number;
   replenishmentCyclePeriod?: number;
+  dormancyThreshold?: number;
+  dormancyMotionRate?: number;
+  dormancyBasalRate?: number;
 };
 
 export const LINEAGE_WORDS = 4;
@@ -45,17 +48,21 @@ export function readLifetime(state: MetabolismState, slotId: number): LifetimeRe
 }
 
 export const defaultMetabolism: MetabolismConfig = {
-  enabled: false, initialFood: 1, initialEnergy: 0.5, basalCost: 0.005, movementCost: 0.2, intake: 0.02, replenishment: 0.001, diffusion: 0, reproduction: false, reproductionThreshold: 0.9, offspringEnergy: 0.3, mutationProbability: 0, mutationMagnitude: 0.1, bondStrength: 0, bondRestLength: 0.025, bondRange: 0.15, replenishmentCycleAmplitude: 0, replenishmentCyclePeriod: 120
+  enabled: false, initialFood: 1, initialEnergy: 0.5, basalCost: 0.005, movementCost: 0.2, intake: 0.02, replenishment: 0.001, diffusion: 0, reproduction: false, reproductionThreshold: 0.9, offspringEnergy: 0.3, mutationProbability: 0, mutationMagnitude: 0.1, bondStrength: 0, bondRestLength: 0.025, bondRange: 0.15, replenishmentCycleAmplitude: 0, replenishmentCyclePeriod: 120, dormancyThreshold: 0, dormancyMotionRate: 0, dormancyBasalRate: 0.1
 };
 
 export function sanitizeMetabolism(value: unknown): MetabolismConfig {
   const source = value && typeof value === "object" ? value as Record<string, unknown> : {};
-  const bounded = (key: "initialFood" | "initialEnergy" | "basalCost" | "movementCost" | "intake" | "replenishment" | "diffusion" | "reproductionThreshold" | "offspringEnergy" | "mutationProbability" | "mutationMagnitude" | "bondStrength" | "bondRestLength" | "bondRange" | "replenishmentCycleAmplitude", max = 1) => {
+  const bounded = (key: "initialFood" | "initialEnergy" | "basalCost" | "movementCost" | "intake" | "replenishment" | "diffusion" | "reproductionThreshold" | "offspringEnergy" | "mutationProbability" | "mutationMagnitude" | "bondStrength" | "bondRestLength" | "bondRange" | "replenishmentCycleAmplitude" | "dormancyThreshold" | "dormancyMotionRate" | "dormancyBasalRate", max = 1) => {
     const n = source[key];
     return typeof n === "number" && Number.isFinite(n) ? Math.max(0, Math.min(max, n)) : defaultMetabolism[key]!;
   };
   const period = typeof source.replenishmentCyclePeriod === "number" ? Math.floor(source.replenishmentCyclePeriod) : NaN;
-  return { enabled: source.enabled === true, initialFood: bounded("initialFood"), initialEnergy: bounded("initialEnergy"), basalCost: bounded("basalCost"), movementCost: bounded("movementCost", 4), intake: bounded("intake"), replenishment: bounded("replenishment"), diffusion: bounded("diffusion"), reproduction: source.reproduction === true, reproductionThreshold: bounded("reproductionThreshold"), offspringEnergy: bounded("offspringEnergy"), mutationProbability: bounded("mutationProbability"), mutationMagnitude: bounded("mutationMagnitude"), bondStrength: bounded("bondStrength"), bondRestLength: bounded("bondRestLength"), bondRange: Math.max(bounded("bondRestLength"), bounded("bondRange")), replenishmentCycleAmplitude: bounded("replenishmentCycleAmplitude"), replenishmentCyclePeriod: Number.isSafeInteger(period) && period >= 2 ? period : defaultMetabolism.replenishmentCyclePeriod };
+  return { enabled: source.enabled === true, initialFood: bounded("initialFood"), initialEnergy: bounded("initialEnergy"), basalCost: bounded("basalCost"), movementCost: bounded("movementCost", 4), intake: bounded("intake"), replenishment: bounded("replenishment"), diffusion: bounded("diffusion"), reproduction: source.reproduction === true, reproductionThreshold: bounded("reproductionThreshold"), offspringEnergy: bounded("offspringEnergy"), mutationProbability: bounded("mutationProbability"), mutationMagnitude: bounded("mutationMagnitude"), bondStrength: bounded("bondStrength"), bondRestLength: bounded("bondRestLength"), bondRange: Math.max(bounded("bondRestLength"), bounded("bondRange")), replenishmentCycleAmplitude: bounded("replenishmentCycleAmplitude"), replenishmentCyclePeriod: Number.isSafeInteger(period) && period >= 2 ? period : defaultMetabolism.replenishmentCyclePeriod, dormancyThreshold: bounded("dormancyThreshold"), dormancyMotionRate: bounded("dormancyMotionRate"), dormancyBasalRate: bounded("dormancyBasalRate") };
+}
+
+export function metabolicMotionEnabled(settings: MetabolismConfig): boolean {
+  return settings.enabled && resourceUnits(settings.dormancyThreshold ?? 0) > 0 && (settings.dormancyMotionRate ?? 0) < 1;
 }
 
 export function replenishmentAtTick(settings: MetabolismConfig, tick: number): number {
@@ -132,6 +139,7 @@ struct Params {
   movement_cost: f32, elapsed: f32, birth_threshold: u32, offspring_energy: u32,
   tick: u32, identity_offset: u32, diffusion_units: u32, mutation_settings: u32,
   bond: vec4f,
+  dormancy: vec4f,
 }
 @group(0) @binding(0) var<storage, read_write> agents: array<Particle>;
 @group(0) @binding(1) var<storage, read> old_agents: array<Particle>;
@@ -197,6 +205,8 @@ fn feed_agents(@builtin(global_invocation_id) gid: vec3u) {
   let identity = identities[i];
   if (agents[i].pos_cohort.w < 0.0) { energy_by_id[identity] = 0u; return; }
   var stored = energy_by_id[identity];
+  let previously_living = stored > 0u && old_agents[i].pos_cohort.w >= 0.0;
+  let dormant = previously_living && stored <= u32(round(params.dormancy.x * f32(CAPACITY)));
   if (stored == 0u || old_agents[i].pos_cohort.w < 0.0) {
     stored = params.initial_energy;
     activity_by_id[identity - params.identity_offset] = ACTIVITY_UNIT;
@@ -206,8 +216,14 @@ fn feed_agents(@builtin(global_invocation_id) gid: vec3u) {
   }
   let activity = select(activity_by_id[identity - params.identity_offset], ACTIVITY_UNIT, activity_by_id[identity - params.identity_offset] == 0u);
   activity_by_id[identity - params.identity_offset] = activity;
-  let movement = u32(round(clamp(length(agents[i].vel_id.xyz) * params.movement_cost * params.elapsed, 0.0, 1.0) * f32(CAPACITY)));
-  let drain = min(CAPACITY, activity_scale(params.basal_cost, activity) + movement);
+  var movement_rate = 1.0;
+  var basal = activity_scale(params.basal_cost, activity);
+  if (dormant) {
+    movement_rate = params.dormancy.y;
+    basal = u32(round(f32(basal) * params.dormancy.z));
+  }
+  let movement = u32(round(clamp(length(agents[i].vel_id.xyz) * params.movement_cost * params.elapsed * movement_rate, 0.0, 1.0) * f32(CAPACITY)));
+  let drain = min(CAPACITY, basal + movement);
   let remaining = stored - min(stored, drain);
   let cell = food_cell(agents[i].pos_cohort.xyz);
   let occupants = max(1u, atomicLoad(&voxel_counts[cell * 2u]));
@@ -360,6 +376,7 @@ export class ResourceMetabolism {
   private readonly uniforms: GPUBuffer[];
   private readonly fieldUniform: GPUBuffer;
   private readonly foodRegionUniform: GPUBuffer;
+  private motionUniform?: GPUBuffer;
   private foodSlicePipeline?: Promise<GPUComputePipeline>;
   private foodRegionPipeline!: GPUComputePipeline;
   private foodRegionGroup?: GPUBindGroup;
@@ -386,8 +403,8 @@ export class ResourceMetabolism {
     new Uint32Array(this.food.getMappedRange()).fill(resourceUnits(settings.initialFood));
     this.food.unmap();
     this.counts = device.createBuffer({ size: this.voxelCount * 8, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-    this.uniforms = Array.from({ length: chunks.length }, () => device.createBuffer({ size: 80, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }));
-    this.fieldUniform = device.createBuffer({ size: 80, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.uniforms = Array.from({ length: chunks.length }, () => device.createBuffer({ size: 96, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }));
+    this.fieldUniform = device.createBuffer({ size: 96, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.foodRegionUniform = device.createBuffer({ size: FOOD_REGION_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   }
 
@@ -407,14 +424,24 @@ export class ResourceMetabolism {
   }
 
   private params(count: number, settings: MetabolismConfig, elapsed: number, tick: number, offset = 0): Uint32Array {
-    const data = new Uint32Array(20);
+    const data = new Uint32Array(24);
     data.set([this.dims.width, this.dims.height, this.dims.depth, count, resourceUnits(settings.initialEnergy), resourceUnits(settings.basalCost * elapsed), resourceUnits(settings.intake * elapsed), resourceUnits(replenishmentAtTick(settings, tick) * elapsed)]);
     new Float32Array(data.buffer).set([settings.movementCost, elapsed], 8);
     data.set([resourceUnits(settings.reproductionThreshold ?? 0.9), settings.reproduction ? resourceUnits(settings.offspringEnergy ?? 0.3) : 0, tick >>> 0, offset], 10);
     data[14] = Math.round(resourceUnits((settings.diffusion ?? 0) * elapsed) / 2);
     data[15] = Math.round((settings.mutationProbability ?? 0) * 65535) | (Math.round((settings.mutationMagnitude ?? 0.1) * (MAX_ACTIVITY - MIN_ACTIVITY) / 2) << 16);
     new Float32Array(data.buffer).set([settings.bondStrength ?? 0, settings.bondRestLength ?? 0.025, Math.max(settings.bondRestLength ?? 0.025, settings.bondRange ?? 0.15), 0], 16);
+    new Float32Array(data.buffer).set([resourceUnits(settings.dormancyThreshold ?? 0) / RESOURCE_UNIT, settings.dormancyMotionRate ?? 0, settings.dormancyBasalRate ?? 0.1, 0], 20);
     return data;
+  }
+
+  prepareMotion(settings: MetabolismConfig): { energy: GPUBuffer; settings: GPUBuffer } {
+    this.motionUniform ??= this.device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    const words = new Uint32Array(4);
+    words[0] = resourceUnits(settings.dormancyThreshold ?? 0);
+    new Float32Array(words.buffer)[1] = settings.dormancyMotionRate ?? 0;
+    this.device.queue.writeBuffer(this.motionUniform, 0, words);
+    return { energy: this.energy, settings: this.motionUniform };
   }
 
   private chunkGroups(chunk: Chunk, index: number) {
@@ -602,6 +629,8 @@ export class ResourceMetabolism {
 
   destroy(): void {
     for (const buffer of [this.energy, ...this.lineage, ...this.activity, this.food, this.counts, this.fieldUniform, this.foodRegionUniform, ...this.uniforms]) buffer.destroy();
+    this.motionUniform?.destroy();
+    this.motionUniform = undefined;
     for (const scratch of this.bondScratch ?? []) { scratch.positions.destroy(); scratch.impulses.destroy(); }
     this.bondScratch = undefined;
     this.bondGroups = [];
