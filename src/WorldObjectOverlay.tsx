@@ -173,6 +173,8 @@ export function WorldObjectOverlay(props: Props) {
   if (!view) return null;
   const { width, height, pose } = view;
   const point = (p: Vec3) => projectedEditorPoint(p, pose, width, height);
+  const selectedForce = forces.find(force => force.id === selected);
+  const selectedCenter = selectedForce ? point(selectedForce.center) : null;
   const handle = (event: ReactPointerEvent<SVGElement>, force: WorldForce, mode: Mode, axis: Axis | null) => {
     if (event.button !== 0) return;
     event.preventDefault(); event.stopPropagation();
@@ -213,7 +215,7 @@ export function WorldObjectOverlay(props: Props) {
       });
       return <g key={force.id} opacity={force.enabled ? 1 : 0.4}>
         {rings.map((d,i) => <path key={i} d={d} fill="none" stroke={color} strokeWidth={active ? 1.5 : 1} strokeOpacity={active ? 0.8 : 0.35} />)}
-        <circle className="world-object-handle" data-testid={`world-force-marker-${force.id}`} cx={center[0]} cy={center[1]} r={active ? 10 : 8} fill={color} stroke="#111" strokeWidth={1.5} onPointerDown={event => handle(event, force, "move", null)} />
+        {!active && <circle className="world-object-handle" data-testid={`world-force-marker-${force.id}`} cx={center[0]} cy={center[1]} r={8} fill={color} stroke="#111" strokeWidth={1.5} onPointerDown={event => handle(event, force, "move", null)} />}
         <text x={center[0] + 10} y={center[1] - 10} fill={color} fontSize="12">{force.kind}</text>
         {active && ([0,1,2] as Axis[]).map(i => {
           const end: Point = [...force.center];
@@ -230,5 +232,20 @@ export function WorldObjectOverlay(props: Props) {
       </g>;
     })}
     <text x={width / 2} y={height - 24} textAnchor="middle" fill="#ddd" fontSize="12">{mode ? `${mode}${axis === null ? "" : " " + "XYZ"[axis]} · Enter confirm · Esc cancel` : "G move · X/Y/Z constrain · S scale · R rotate box · Shift+D duplicate · Delete"}</text>
+    {selectedForce && selectedCenter && <circle
+      className="world-object-handle"
+      data-testid={`world-force-marker-${selectedForce.id}`}
+      cx={selectedCenter[0]}
+      cy={selectedCenter[1]}
+      r={10}
+      fill="#111"
+      fillOpacity={0.8}
+      stroke="#fff"
+      strokeWidth={2}
+      opacity={selectedForce.enabled ? 1 : 0.4}
+      onPointerDown={event => handle(event, selectedForce, "move", null)}
+    >
+      <title>Drag to move in the view plane</title>
+    </circle>}
   </svg>;
 }
