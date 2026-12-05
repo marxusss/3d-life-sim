@@ -363,3 +363,32 @@ tests, production build, and a new standalone GPU verification script
   inspection tests, and the new verification script.
 
 Commits: `70708d5`, `fd31cce`, `a84b5d0` (pushed to main). Report: `reports/round2-inspection.md`.
+
+### Round 2 — Evolution (verified 2026-12-05)
+
+Verified the inherited evolution/ecology candidate stack on `roadmap/wt2-evolution` and completed
+its acceptance coverage. Verified on MAXPC (RTX 5090, Edge headless, real WebGPU):
+
+- Inherited per-lifetime behavioral genomes with adaptive sensor memory (snapshot v6): unit tests
+  plus a real-GPU acceptance test where seeded founders reproduce, descendants carry the founder
+  genome seed, and a v6 snapshot round trip restores the live world.
+- Non-kin contact bonds with the reciprocal impulse solver (snapshot v7): real-GPU acceptance test
+  proves deterministic same-bin formation, reciprocal records through a v7 snapshot round trip,
+  and rupture once the pair leaves the break range. The rupture fixture needs `drag: 1.0`; the
+  authored cockpit drag damps a launch velocity to nothing within one step.
+- Predation and reversible energy specialization: real-GPU acceptance tests prove directional
+  conserved energy transfer from cohort 1 to cohort 0, prey depletion/deactivation, and both
+  differentiation directions including the hysteresis band.
+- Independent pheromone channels: real-GPU acceptance tests prove per-channel persistence decay,
+  per-cohort emission confined to its own channel, and channel independence. Fixed a real defect:
+  the pointer probe's pheromone fixture captured the world before the ecology volume existed, so
+  seeding always threw; the probe now takes one step on the just-reset empty world first.
+- One controlled multigeneration selection experiment with measured evidence:
+  `reports/evolution-evidence/evolution-experiment.json` (paired A/B mutation branches, 16 founders,
+  1024 slots, 32^3 food grid, 60 and 240 ticks, `liveWorldPreserved: true`). Honest reading: both
+  branches plateau near 306/1024 by tick ~160; the mutable branch keeps a small persistent mean
+  activity advantage (~1.004–1.019 vs 1.000) and reaches marginally higher generations earlier.
+  The scene shows weak selection pressure; no strong adaptation is claimed.
+
+Checks run on the rebased tree: `pnpm exec tsc --noEmit` clean, `pnpm test` 348/348,
+`pnpm build` green, and `e2e/evolution-webgpu.spec.ts` 6/6 against the built app on the RTX 5090.
