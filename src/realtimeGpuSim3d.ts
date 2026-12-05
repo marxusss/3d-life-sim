@@ -9,7 +9,7 @@ import { pickGpuParticle, type ParticlePick } from "./gpuParticlePicking";
 import type { Ray } from "./cameraTracking";
 import { referenceRayResolution, resizeCanvasToDisplayResolution } from "./renderTarget";
 import { writePointerUniforms, type PointerInteraction } from "./pointerInteraction";
-import { MAX_WORLD_FORCES, WORLD_FORCE_UNIFORM_BYTES, WORLD_MATERIAL_START_WORD, isSolidWorldObject, writeWorldForceUniforms, type WorldForce } from "./worldForces";
+import { MAX_WORLD_FORCES, WORLD_FORCE_UNIFORM_BYTES, WORLD_MATERIAL_START_WORD, hasTimedPortals, isSolidWorldObject, writeWorldForceUniforms, type WorldForce } from "./worldForces";
 import { requestHighPerformanceWebGpuAdapter } from "./webgpu";
 import { configureHdrWebGpuCanvas, type WebGpuCanvasColor } from "./webgpuCanvas";
 import { maxDepositTapRadius } from "./trailRadius";
@@ -572,8 +572,9 @@ export class RealtimeGpuSim3d {
   private sensorProbePipeline?: GPUComputePipeline;
   private lifetimeEpoch = 0;
   get currentLifetimeEpoch(): number { return this.lifetimeEpoch; }
-  private metabolicMotionPipelines: Partial<Record<"buffer" | "texture" | "ecology", GPUComputePipeline>> = {};
-  private metabolicMotionBindGroups: Partial<Record<"buffer" | "texture" | "ecology", GPUBindGroup[][]>> = {};
+  private metabolicMotionPipelines: Partial<Record<string, GPUComputePipeline>> = {};
+  private portalState?: GPUBuffer;
+  private metabolicMotionBindGroups: Partial<Record<string, GPUBindGroup[][]>> = {};
   private simUniformBuffer?: GPUBuffer;
   private chunkSimUniformBuffers: GPUBuffer[] = [];
   private renderUniformBuffer?: GPUBuffer;
@@ -1787,11 +1788,22 @@ export class RealtimeGpuSim3d {
       this.metabolism = undefined;
       this.metabolicMotionBindGroups = {};
     }
-    if (this.metabolism && metabolicMotionEnabled(metabolismSettings)) {
+    const timedPortals = hasTimedPortals(config.worldForces);
+    if (timedPortals && !this.portalState) {
+      this.portalState = this.device.createBuffer({size:config.particleCount*8,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC|GPUBufferUsage.COPY_DST});
+    } else if (!timedPortals && this.portalState) {
+      this.portalState.destroy();
+      this.portalState = undefined;
+      this.metabolicMotionBindGroups = {};
+    }
+    if (this.portalState && this.metabolism) await this.metabolism.ensurePortalSync();
+    const motion = !!this.metabolism && metabolicMotionEnabled(metabolismSettings);
+    if (motion || timedPortals) {
       const mode = this.metabolicMotionMode(this.ecologyActive());
-      if (!this.metabolicMotionPipelines[mode]) {
-        const code = mode === "ecology" ? makeLiveComputeParticleEcologyShader(false, true) : makeLiveComputeParticleShader(mode === "texture", true);
-        this.metabolicMotionPipelines[mode] = await this.device.createComputePipelineAsync({ layout: "auto", compute: { module: this.device.createShaderModule({ code }), entryPoint: "update_particles" } });
+      const key = this.motionPipelineKey(mode,motion,timedPortals);
+      if (!this.metabolicMotionPipelines[key]) {
+        const code = mode === "ecology" ? makeLiveComputeParticleEcologyShader(false,motion,timedPortals) : makeLiveComputeParticleShader(mode === "texture",motion,timedPortals);
+        this.metabolicMotionPipelines[key] = await this.device.createComputePipelineAsync({ layout: "auto", compute: { module: this.device.createShaderModule({ code }), entryPoint: "update_particles" } });
       }
     }
   }
@@ -1990,6 +2002,8 @@ export class RealtimeGpuSim3d {
     this.ruleBuffer?.destroy();
     this.metabolism?.destroy();
     this.metabolism = undefined;
+    this.portalState?.destroy();
+    this.portalState = undefined;
     this.metabolicMotionBindGroups = {};
     this.ecologyFieldBuffer?.destroy();
     this.ecologyBrushBuffer?.destroy();
@@ -2798,14 +2812,16 @@ export class RealtimeGpuSim3d {
     passStart = performance.now();
     const metabolismSettings = this.metabolism ? sanitizeMetabolism(this.config.metabolism) : undefined;
     const motion = this.metabolism && metabolismSettings && metabolicMotionEnabled(metabolismSettings) ? this.metabolism.prepareMotion(metabolismSettings) : undefined;
-    const mode = motion ? this.metabolicMotionMode(ecologyReady) : "buffer";
-    const motionPipeline = motion ? this.metabolicMotionPipelines[mode] : undefined;
-    if (motion && !motionPipeline) throw new Error("Metabolic motion pipeline unavailable");
+    const variant = !!motion || !!this.portalState;
+    const mode = variant ? this.metabolicMotionMode(ecologyReady) : "buffer";
+    const key = this.motionPipelineKey(mode,!!motion,!!this.portalState);
+    const motionPipeline = variant ? this.metabolicMotionPipelines[key] : undefined;
+    if (variant && !motionPipeline) throw new Error("Particle update variant unavailable");
     const updatePass = encoder.beginComputePass(useTimestamps ? { timestampWrites: this.timestampWrites(4, 5) } : undefined);
     updatePass.setPipeline(motionPipeline ?? (ecologyReady ? this.ecologyParticlePipeline! : (this.usesFieldTextureSensing() ? this.updateTexturePipeline! : this.updatePipeline!)));
     for (let chunkIndex = 0; chunkIndex < this.particleChunks.length; chunkIndex += 1) {
       const chunk = this.particleChunks[chunkIndex];
-      const update = motion && motionPipeline ? this.getMetabolicMotionBindGroup(chunkIndex, mode, motionPipeline, motion) : ecologyReady
+      const update = motionPipeline ? this.getMetabolicMotionBindGroup(chunkIndex, mode, key, motionPipeline, motion) : ecologyReady
         ? this.getEcologyParticleBindGroup(chunkIndex)
         : this.getParticleStepBindGroups(chunkIndex).update;
       updatePass.setBindGroup(0, update);
@@ -2814,6 +2830,7 @@ export class RealtimeGpuSim3d {
     updatePass.end();
     if (this.metabolism && metabolismSettings) {
       this.metabolism.encode(encoder, this.particleChunks.map(chunk => ({ current: chunk.buffers[this.writeIndex], previous: chunk.buffers[this.readIndex], ids: chunk.sortIdBuffer, count: chunk.count, offset: chunk.offset })), metabolismSettings, stepTimeScale, this.timestep, this.config.worldForces);
+      if (this.portalState) this.metabolism.encodePortalSync(encoder,this.portalState);
     }
     timings.particleUpdateEncodeMs = performance.now() - passStart;
     device.queue.writeBuffer(this.simUniformBuffer!, 0, encodeSimUniforms(this.config, this.timestep, stepTimeScale, 0, this.config.particleCount, stepTimeScale, 0, this.pointerInteraction));
@@ -5042,9 +5059,11 @@ export class RealtimeGpuSim3d {
     return ecology ? "ecology" : this.usesFieldTextureSensing() ? "texture" : "buffer";
   }
 
-  private getMetabolicMotionBindGroup(chunkIndex: number, mode: "buffer" | "texture" | "ecology", pipeline: GPUComputePipeline, motion: { energy: GPUBuffer; settings: GPUBuffer }): GPUBindGroup {
+  private motionPipelineKey(mode: string, motion: boolean, portal: boolean): string { return `${mode}:${Number(motion)}:${Number(portal)}`; }
+
+  private getMetabolicMotionBindGroup(chunkIndex: number, mode: "buffer" | "texture" | "ecology", key: string, pipeline: GPUComputePipeline, motion?: { energy: GPUBuffer; settings: GPUBuffer }): GPUBindGroup {
     const chunk = this.particleChunks[chunkIndex];
-    const groups = this.metabolicMotionBindGroups[mode] ?? (this.metabolicMotionBindGroups[mode] = []);
+    const groups = this.metabolicMotionBindGroups[key] ?? (this.metabolicMotionBindGroups[key] = []);
     const byReadIndex = groups[chunkIndex] ?? (groups[chunkIndex] = []);
     const cached = byReadIndex[this.readIndex];
     if (cached) return cached;
@@ -5054,10 +5073,10 @@ export class RealtimeGpuSim3d {
       { binding: 2, resource: { buffer: chunk.buffers[this.writeIndex] } },
       { binding: 3, resource: { buffer: this.chunkSimUniformBuffers[chunkIndex] } },
       { binding: 4, resource: { buffer: this.ruleBuffer! } },
-      { binding: 5, resource: { buffer: chunk.sortIdBuffer } },
-      { binding: 7, resource: { buffer: motion.energy } },
-      { binding: 8, resource: { buffer: motion.settings } }
+      { binding: 5, resource: { buffer: chunk.sortIdBuffer } }
     ];
+    if (motion) entries.push({binding:7,resource:{buffer:motion.energy}},{binding:8,resource:{buffer:motion.settings}});
+    if (this.portalState) entries.push({binding:9,resource:{buffer:this.portalState}});
     if (mode === "ecology") entries.push({ binding: 6, resource: { buffer: this.ecologyFieldBuffer! } });
     byReadIndex[this.readIndex] ??= this.device!.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries });
     return byReadIndex[this.readIndex];
@@ -6488,6 +6507,8 @@ struct SimConfig {
   world_emitter_count: u32,
   world_hazard_count: u32,
   cohort_rules_enabled: u32,
+  world_filter_pad: u32,
+  world_filter_masks: array<vec4u, ${MAX_WORLD_FORCES}>,
 };
 
 struct FourierCenter {
@@ -7009,8 +7030,14 @@ fn object_orientation(object: WorldForce) -> vec4f {
   return select(object.rotation, vec4f(0.0, 0.0, 0.0, 1.0), object.shape == 0u);
 }
 
-fn object_blocks_cohort(object: WorldForce, cohort: f32) -> bool {
-  return object.mode == 4u || object.mode == 5u || (object.mode == 11u && floor(cohort) == f32(object.blocked_cohort));
+fn world_filter_contains(index: u32, cohort: f32, config: SimConfig) -> bool {
+  if (cohort < 0.0 || cohort >= 128.0) { return false; }
+  let c = u32(floor(cohort));
+  return (config.world_filter_masks[index][c >> 5u] & (1u << (c & 31u))) != 0u;
+}
+
+fn object_blocks_cohort(object: WorldForce, cohort: f32, index:u32, config:SimConfig) -> bool {
+  return object.mode == 4u || object.mode == 5u || (object.mode == 11u && world_filter_contains(index,cohort,config));
 }
 
 fn object_local(p: vec3f, object: WorldForce) -> vec3f {
@@ -7021,7 +7048,7 @@ fn object_local(p: vec3f, object: WorldForce) -> vec3f {
 fn point_is_free(p: vec3f, cohort: f32, config: SimConfig) -> bool {
   for (var i = 0u; i < config.world_force_count; i += 1u) {
     let object = config.world_forces[i];
-    if (object_blocks_cohort(object, cohort) && object_sdf(object_local(p, object), object) < 0.0) { return false; }
+    if (object_blocks_cohort(object, cohort, i, config) && object_sdf(object_local(p, object), object) < 0.0) { return false; }
   }
   return true;
 }
@@ -7037,7 +7064,7 @@ fn resolve_world_penetration(position: vec3f, velocity: vec3f, cohort: f32, conf
     var changed = false;
     for (var i = 0u; i < config.world_force_count; i += 1u) {
       let object = config.world_forces[i];
-      if (!object_blocks_cohort(object, cohort)) { continue; }
+      if (!object_blocks_cohort(object, cohort, i, config)) { continue; }
       let local = object_local(p, object);
       let d = object_sdf(local, object);
       if (d >= 0.0) { continue; }
@@ -7056,7 +7083,7 @@ fn collide_world_objects(start: vec3f, finish: vec3f, input_velocity: vec3f, coh
   var hit_index = 0u;
   for (var i = 0u; i < config.world_force_count; i += 1u) {
     let object = config.world_forces[i];
-    if (!object_blocks_cohort(object, cohort)) { continue; }
+    if (!object_blocks_cohort(object, cohort, i, config)) { continue; }
     let a = object_local(start, object);
     if (object_sdf(a, object) < 0.0) { continue; }
     let b = object_local(finish, object);
@@ -7135,13 +7162,14 @@ fn local_particle_time_rate(position: vec3f, config: SimConfig) -> f32 {
   return clamp(rate, 0.0, 2.0);
 }
 
-fn traverse_world_portal(start: vec3f, finish: vec3f, velocity: vec3f, cohort: f32, config: SimConfig) -> ObjectCollision {
+struct PortalTraversal { position:vec3f, velocity:vec3f, valid:bool, cooldown:u32 };
+fn traverse_world_portal(start: vec3f, finish: vec3f, velocity: vec3f, cohort: f32, config: SimConfig) -> PortalTraversal {
   var earliest = 2.0;
-  var result = ObjectCollision(finish, velocity, false);
+  var result = PortalTraversal(finish, velocity, false,0u);
   for (var i = 0u; i < config.world_force_count; i += 1u) {
     let source = config.world_forces[i];
     if (source.mode != 12u || source.half_extents.w < 1.0) { continue; }
-    if (source.blocked_cohort != 0u && source.blocked_cohort != u32(floor(cohort)) + 1u) { continue; }
+    if (!world_filter_contains(i,cohort,config)) { continue; }
     let target_index = u32(source.half_extents.w) - 1u;
     if (target_index >= config.world_force_count || target_index == i) { continue; }
     let destination_portal = config.world_forces[target_index];
@@ -7171,7 +7199,7 @@ fn traverse_world_portal(start: vec3f, finish: vec3f, velocity: vec3f, cohort: f
     let local_velocity = object_rotate(velocity, vec4f(-q.xyz, q.w));
     let exit_velocity = object_rotate(vec3f(-local_velocity.x, local_velocity.y, abs(local_velocity.z)), destination_portal.rotation);
     earliest = t;
-    result = ObjectCollision(exit_position, exit_velocity, true);
+    result = PortalTraversal(exit_position, exit_velocity, true,u32(source.strength));
   }
   return result;
 }
@@ -7497,7 +7525,7 @@ fn visual_lerp_amount(previous: vec3f, current: vec3f, requested_t: f32) -> f32 
 // over the f32 storage buffer, and the same 8 taps via textureLoad on the rgba32float mirror
 // texture (kept in sync by the field-update pass). Same f32 data, same f32 weights - bit-exact
 // results; the texture path just wins on 3D-swizzled cache locality for the clustered taps.
-const makeLiveComputeParticleShader = (useFieldTexture: boolean, metabolicMotion = false): string => /* wgsl */ `
+const makeLiveComputeParticleShader = (useFieldTexture: boolean, metabolicMotion = false, portalCooldown = false): string => /* wgsl */ `
 ${commonComputeShader}
 
 @group(0) @binding(0) var<storage, read> particles_in: array<Particle>;
@@ -7511,6 +7539,7 @@ ${useFieldTexture
 ${metabolicMotion ? `struct MotionSettings { threshold: u32, rate: f32, pad0: u32, pad1: u32 }
 @group(0) @binding(7) var<storage, read> motion_energy: array<u32>;
 @group(0) @binding(8) var<uniform> motion_settings: MotionSettings;` : ""}
+${portalCooldown ? `@group(0) @binding(9) var<storage, read_write> portal_state: array<vec2u>;` : ""}
 ${cohortTraitShader}
 
 ${useFieldTexture
@@ -7572,6 +7601,9 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
   }
   let particle_id = particle_ids[i];
   var particle = particles_in[i];
+  ${portalCooldown ? `let can_portal = portal_state[particle_id].x == 0u;
+  if (particle.pos_cohort.w < 0.0) { portal_state[particle_id] = vec2u(0u); }
+  else if (!can_portal) { portal_state[particle_id].x -= 1u; }` : ""}
   if (particle.pos_cohort.w < 0.0) {
     if (config.pointer_active == 1u && config.pointer_mode == 7u) {
       let rate = clamp(config.pointer_strength * POINTER_SPAWN_RATE, 0.0, 0.4);
@@ -7995,11 +8027,12 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
     particles_out[i] = Particle(vec4f(particle.pos_cohort.xyz, -1.0), vec4f(vec3f(0.0), new_hue));
     return;
   }
-  if (config.world_portal_count > 0u) {
+  if (config.world_portal_count > 0u ${portalCooldown ? "&& can_portal" : ""}) {
     let portal = traverse_world_portal(particle.pos_cohort.xyz, position, velocity, cohort, config);
     if (portal.valid) {
       position = portal.position;
       velocity = portal.velocity;
+      ${portalCooldown ? "portal_state[particle_id].x = portal.cooldown;" : ""}
     }
   }
   if (config.domain_shape == 0u) {
@@ -8156,8 +8189,8 @@ fn ecology_update(@builtin(global_invocation_id) gid: vec3u) {
 
 // Ecology-sensing variant of update_particles: same physics as the buffer-sensing base shader, plus a
 // read-only ecology field at binding 6 and the species/predator/alarm steering injected at the marker.
-const makeLiveComputeParticleEcologyShader = (useFieldTexture: boolean, metabolicMotion = false): string =>
-  makeLiveComputeParticleShader(useFieldTexture, metabolicMotion)
+const makeLiveComputeParticleEcologyShader = (useFieldTexture: boolean, metabolicMotion = false, portalCooldown = false): string =>
+  makeLiveComputeParticleShader(useFieldTexture, metabolicMotion, portalCooldown)
     .replace(
       "@group(0) @binding(5) var<storage, read> particle_ids: array<u32>;",
       `@group(0) @binding(5) var<storage, read> particle_ids: array<u32>;
