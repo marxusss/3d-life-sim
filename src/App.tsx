@@ -17,7 +17,8 @@ import type { ParticlePick } from "./gpuParticlePicking";
 import { decodeWorldSnapshot, encodeWorldSnapshot, type WorldSnapshot } from "./worldSnapshot";
 import { editParticleRegion, regionParticleIndices, type RegionSelection, type RegionEdit } from "./particleRegionEdit";
 import type { WorldCheckpointHistory } from "./worldCheckpointHistory";
-import { WorldSnapshotPanel } from "./WorldSnapshotPanel";
+import { WorldSnapshotPanel, type WorldSnapshotPanelHandle } from "./WorldSnapshotPanel";
+import { worldForceEditCheckpoints } from "./worldForceUndo";
 import { WorldForcePanel } from "./WorldForcePanel";
 import { PheromonePanel } from "./PheromonePanel";
 import { sanitizePheromones } from "./pheromoneChannels";
@@ -1084,6 +1085,7 @@ export function App() {
   const appShellRef = useRef<HTMLElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const liveRendererRef = useRef(new RealtimeGpuSim3d());
+  const worldSnapshotRef = useRef<WorldSnapshotPanelHandle>(null);
   const [inspectionMode, setInspectionMode] = useState(false);
   const inspectionModeRef = useRef(false);
   const [inspectionCohort, setInspectionCohort] = useState<number | null>(null);
@@ -3372,6 +3374,22 @@ export function App() {
     }
   }, [acquireWorldRenderer]);
 
+  const captureWorldForceEdit = useCallback(async (previous: WorldForce[], next: WorldForce[]) => {
+    try {
+      await acquireWorldRenderer();
+      try {
+        const state = await liveRendererRef.current.captureWorld();
+        const controls = smoothedRenderControls(controlsRef.current, cameraRef.current);
+        const { before, after } = worldForceEditCheckpoints(state, controls, previous, next);
+        worldSnapshotRef.current?.addCheckpointPair(before, after);
+      } finally {
+        renderBusyRef.current = false;
+      }
+    } catch {
+      // Best-effort: a failed automatic checkpoint must never block the edit.
+    }
+  }, [acquireWorldRenderer]);
+
   const saveWorld = useCallback(async () => {
     const { blob, tick } = await captureWorldCheckpoint();
     await savePerformanceFile(`world-${tick}.lifesim-world`, blob);
@@ -3533,6 +3551,13 @@ export function App() {
       requestLiveReset();
     }
   }, [requestLiveReset]);
+
+  const updateWorldForces = useCallback((next: WorldForce[]) => {
+    const sanitized = sanitizeWorldForces(next);
+    const previous = liveConfigRef.current.worldForces ?? [];
+    if (sanitized.length !== previous.length) void captureWorldForceEdit(previous, sanitized);
+    updateLiveConfig({ worldForces: sanitized });
+  }, [captureWorldForceEdit, updateLiveConfig]);
 
   const updateParticleBudget = useCallback((particleCount: number) => {
     const count = clampParticleCount(particleCount);
@@ -4145,7 +4170,7 @@ export function App() {
           onAuxClick={(event) => event.preventDefault()}
         />
         {inspectionMode && sensorReading && <ParticleSensorOverlay canvas={canvasRef} camera={cameraRef} reading={sensorReading} />}
-        {worldEditor && <WorldObjectOverlay canvas={canvasRef} camera={cameraRef} forces={liveConfig.worldForces ?? []} selected={liveConfig.worldForces?.some(item => item.id === selectedWorldForce) ? selectedWorldForce : liveConfig.worldForces?.[0]?.id ?? ""} select={setSelectedWorldForce} update={worldForces => updateLiveConfig({ worldForces: sanitizeWorldForces(worldForces) })} />}
+        {worldEditor && <WorldObjectOverlay canvas={canvasRef} camera={cameraRef} forces={liveConfig.worldForces ?? []} selected={liveConfig.worldForces?.some(item => item.id === selectedWorldForce) ? selectedWorldForce : liveConfig.worldForces?.[0]?.id ?? ""} select={setSelectedWorldForce} update={updateWorldForces} />}
         {pointerTool !== "orbit" ? (
           <div className="pointer-tool-hint" data-testid="pointer-tool-hint" role="status">
             <strong>{pointerToolLabel(pointerTool)}</strong>
@@ -4290,13 +4315,13 @@ export function App() {
 
         <ControlGroup title="World forces">
           <Checkbox label="World editor overlay" checked={worldEditor} onChange={setWorldEditor} testId="world-editor-checkbox" />
-          <WorldForcePanel forces={liveConfig.worldForces ?? []} cohorts={liveConfig.cohorts} showEditor={() => setWorldEditor(true)} selected={selectedWorldForce} select={setSelectedWorldForce} update={worldForces => updateLiveConfig({ worldForces: sanitizeWorldForces(worldForces) })} brushCenter={() => lastBrushPoint.current} />
+          <WorldForcePanel forces={liveConfig.worldForces ?? []} cohorts={liveConfig.cohorts} showEditor={() => setWorldEditor(true)} selected={selectedWorldForce} select={setSelectedWorldForce} update={updateWorldForces} brushCenter={() => lastBrushPoint.current} />
         </ControlGroup>
         <ControlGroup title="Cohort genotypes">
           <CohortRulePanel cohorts={liveConfig.cohorts} selectedCohort={inspectionCohort} rules={liveConfig.cohortRules ?? []} defaults={liveConfig} measuredRule={sensorReading} update={cohortRules => updateLiveConfig({ cohortRules })} />
         </ControlGroup>
         <ControlGroup title="World snapshots">
-          <WorldSnapshotPanel save={saveWorld} load={loadWorld} capture={captureWorldCheckpoint} exportCheckpoint={exportWorldCheckpoint} exportArchive={exportWorldGraph} cohorts={liveConfig.cohorts} brushCenter={() => lastBrushPoint.current} inspectRegion={inspectParticleRegion} editRegion={applyParticleRegionEdit} />
+          <WorldSnapshotPanel ref={worldSnapshotRef} save={saveWorld} load={loadWorld} capture={captureWorldCheckpoint} exportCheckpoint={exportWorldCheckpoint} exportArchive={exportWorldGraph} cohorts={liveConfig.cohorts} brushCenter={() => lastBrushPoint.current} inspectRegion={inspectParticleRegion} editRegion={applyParticleRegionEdit} />
         </ControlGroup>
         <ControlGroup title="Interact">
           <Checkbox label="Inspect Cohorts" checked={inspectionMode} testId="inspection-mode-checkbox" onChange={(enabled) => { inspectionModeRef.current = enabled; setInspectionMode(enabled); if (!enabled) clearPickedParticle(); }} />

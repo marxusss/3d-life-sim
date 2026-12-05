@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { forwardRef, useImperativeHandle, useRef, useState } from "react";
 import { WorldCheckpointHistory, type CapturedCheckpoint, type WorldCheckpoint } from "./worldCheckpointHistory";
 import { decodeWorldSnapshot } from "./worldSnapshot";
 import { ParticleRegionPanel } from "./ParticleRegionPanel";
@@ -16,7 +16,11 @@ type Props = {
   editRegion: (selection: RegionSelection, edit: RegionEdit, history: WorldCheckpointHistory) => Promise<{count:number;checkpoint:number}>;
 };
 
-export function WorldSnapshotPanel({ save, load, capture, exportCheckpoint, exportArchive, cohorts, brushCenter, inspectRegion, editRegion }: Props) {
+export type WorldSnapshotPanelHandle = {
+  addCheckpointPair: (before: CapturedCheckpoint, after: CapturedCheckpoint) => void;
+};
+
+export const WorldSnapshotPanel = forwardRef<WorldSnapshotPanelHandle, Props>(function WorldSnapshotPanel({ save, load, capture, exportCheckpoint, exportArchive, cohorts, brushCenter, inspectRegion, editRegion }, ref) {
   const input = useRef<HTMLInputElement>(null);
   const archiveInput = useRef<HTMLInputElement>(null);
   const [history, setHistory] = useState(() => new WorldCheckpointHistory());
@@ -24,6 +28,12 @@ export function WorldSnapshotPanel({ save, load, capture, exportCheckpoint, expo
   const busyRef = useRef(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
+  useImperativeHandle(ref, () => ({
+    addCheckpointPair: (before, after) => {
+      try { setSelectedId(history.addPair(before, after).id); }
+      catch { /* Best-effort: skip this automatic checkpoint when history is full or the pair is invalid. */ }
+    }
+  }), [history]);
   const execute = async (action: () => Promise<void>, success: string) => {
     if (busyRef.current) return;
     busyRef.current = true;
@@ -109,4 +119,4 @@ export function WorldSnapshotPanel({ save, load, capture, exportCheckpoint, expo
     <p>{history.entries.length} checkpoints · {(history.bytes / (1024 * 1024)).toFixed(1)} MiB</p>
     <p role="status" data-testid="world-status">{busy ? "Processing world…" : status}</p>
   </div>;
-}
+});
