@@ -7,6 +7,11 @@ describe("fixed-point metabolism", () => {
     expect(sanitizeMetabolism(undefined)).toEqual(defaultMetabolism);
     expect(sanitizeMetabolism({ enabled: true, initialFood: -2, intake: 3, movementCost: 5, basalCost: NaN })).toMatchObject({ enabled: true, initialFood: 0, intake: 1, movementCost: 4, basalCost: defaultMetabolism.basalCost });
   });
+  it("keeps lineage bonds disabled by default and bounds their geometry", () => {
+    expect(defaultMetabolism.bondStrength).toBe(0);
+    expect(sanitizeMetabolism({ bondStrength: 2, bondRestLength: 0.4, bondRange: 0.1 })).toMatchObject({ bondStrength: 1, bondRestLength: 0.4, bondRange: 0.4 });
+    expect(sanitizeMetabolism({ bondStrength: -1, bondRestLength: -1, bondRange: 3 })).toMatchObject({ bondStrength: 0, bondRestLength: 0, bondRange: 1 });
+  });
   it("maps both activity boundaries into the histogram", () => {
     expect(activityBin(0.5)).toBe(0);
     expect(activityBin(1)).toBe(5);
