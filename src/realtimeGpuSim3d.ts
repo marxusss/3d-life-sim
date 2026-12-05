@@ -1,7 +1,7 @@
 import type { ParticleBlendMode, ParticleColorMode, RenderControls, TrailColorMode } from "./renderControls";
 import { PARTICLE_STRIDE } from "./particleInspection";
 import type { WorldState } from "./worldSnapshot";
-import { ResourceMetabolism, sanitizeMetabolism, type LifetimeRecord, type MetabolismConfig } from "./resourceMetabolism";
+import { ResourceMetabolism, sanitizeMetabolism, metabolicMotionEnabled, type LifetimeRecord, type MetabolismConfig } from "./resourceMetabolism";
 import { summarizeMetabolism, type MetabolismStats } from "./metabolismStatistics";
 import type { FoodSlice, FoodSliceAxis } from "./foodSlice";
 import { pickGpuParticle, type ParticlePick } from "./gpuParticlePicking";
@@ -568,6 +568,8 @@ export class RealtimeGpuSim3d {
   private brushBuffer?: GPUBuffer;
   private ruleBuffer?: GPUBuffer;
   private metabolism?: ResourceMetabolism;
+  private metabolicMotionPipelines: Partial<Record<"buffer" | "texture" | "ecology", GPUComputePipeline>> = {};
+  private metabolicMotionBindGroups: Partial<Record<"buffer" | "texture" | "ecology", GPUBindGroup[][]>> = {};
   private simUniformBuffer?: GPUBuffer;
   private chunkSimUniformBuffers: GPUBuffer[] = [];
   private renderUniformBuffer?: GPUBuffer;
@@ -924,6 +926,8 @@ export class RealtimeGpuSim3d {
     this.depositPipeline = undefined;
     this.visualDepositPipeline = undefined;
     this.updatePipeline = undefined;
+    this.metabolicMotionPipelines = {};
+    this.metabolicMotionBindGroups = {};
     this.ecologyDepositPipeline = undefined;
     this.ecologyUpdatePipeline = undefined;
     this.ecologyParticlePipeline = undefined;
@@ -1775,6 +1779,14 @@ export class RealtimeGpuSim3d {
     } else if (!metabolismSettings.enabled && this.metabolism) {
       this.metabolism.destroy();
       this.metabolism = undefined;
+      this.metabolicMotionBindGroups = {};
+    }
+    if (this.metabolism && metabolicMotionEnabled(metabolismSettings)) {
+      const mode = this.metabolicMotionMode(this.ecologyActive());
+      if (!this.metabolicMotionPipelines[mode]) {
+        const code = mode === "ecology" ? makeLiveComputeParticleEcologyShader(false, true) : makeLiveComputeParticleShader(mode === "texture", true);
+        this.metabolicMotionPipelines[mode] = await this.device.createComputePipelineAsync({ layout: "auto", compute: { module: this.device.createShaderModule({ code }), entryPoint: "update_particles" } });
+      }
     }
   }
 
@@ -1971,6 +1983,7 @@ export class RealtimeGpuSim3d {
     this.ruleBuffer?.destroy();
     this.metabolism?.destroy();
     this.metabolism = undefined;
+    this.metabolicMotionBindGroups = {};
     this.ecologyFieldBuffer?.destroy();
     this.ecologyBrushBuffer?.destroy();
     this.ecologyFieldBuffer = undefined;
@@ -2776,19 +2789,24 @@ export class RealtimeGpuSim3d {
       ecoUpdate.end();
     }
     passStart = performance.now();
+    const metabolismSettings = this.metabolism ? sanitizeMetabolism(this.config.metabolism) : undefined;
+    const motion = this.metabolism && metabolismSettings && metabolicMotionEnabled(metabolismSettings) ? this.metabolism.prepareMotion(metabolismSettings) : undefined;
+    const mode = this.metabolicMotionMode(ecologyReady);
+    const motionPipeline = motion ? this.metabolicMotionPipelines[mode] : undefined;
+    if (motion && !motionPipeline) throw new Error("Metabolic motion pipeline unavailable");
     const updatePass = encoder.beginComputePass(useTimestamps ? { timestampWrites: this.timestampWrites(4, 5) } : undefined);
-    updatePass.setPipeline(ecologyReady ? this.ecologyParticlePipeline! : (this.usesFieldTextureSensing() ? this.updateTexturePipeline! : this.updatePipeline!));
+    updatePass.setPipeline(motionPipeline ?? (ecologyReady ? this.ecologyParticlePipeline! : (this.usesFieldTextureSensing() ? this.updateTexturePipeline! : this.updatePipeline!)));
     for (let chunkIndex = 0; chunkIndex < this.particleChunks.length; chunkIndex += 1) {
       const chunk = this.particleChunks[chunkIndex];
-      const update = ecologyReady
+      const update = motion && motionPipeline ? this.getMetabolicMotionBindGroup(chunkIndex, mode, motionPipeline, motion) : ecologyReady
         ? this.getEcologyParticleBindGroup(chunkIndex)
         : this.getParticleStepBindGroups(chunkIndex).update;
       updatePass.setBindGroup(0, update);
       updatePass.dispatchWorkgroups(Math.ceil(chunk.count / 256));
     }
     updatePass.end();
-    if (this.metabolism) {
-      this.metabolism.encode(encoder, this.particleChunks.map(chunk => ({ current: chunk.buffers[this.writeIndex], previous: chunk.buffers[this.readIndex], ids: chunk.sortIdBuffer, count: chunk.count, offset: chunk.offset })), sanitizeMetabolism(this.config.metabolism), stepTimeScale, this.timestep, this.config.worldForces);
+    if (this.metabolism && metabolismSettings) {
+      this.metabolism.encode(encoder, this.particleChunks.map(chunk => ({ current: chunk.buffers[this.writeIndex], previous: chunk.buffers[this.readIndex], ids: chunk.sortIdBuffer, count: chunk.count, offset: chunk.offset })), metabolismSettings, stepTimeScale, this.timestep, this.config.worldForces);
     }
     timings.particleUpdateEncodeMs = performance.now() - passStart;
     device.queue.writeBuffer(this.simUniformBuffer!, 0, encodeSimUniforms(this.config, this.timestep, stepTimeScale, 0, this.config.particleCount, stepTimeScale, 0, this.pointerInteraction));
@@ -4959,6 +4977,29 @@ export class RealtimeGpuSim3d {
       applyPass.end();
       encoder.copyBufferToBuffer(chunk.sortScratchBuffer, 0, chunk.buffers[prevIndex], 0, particleBytes);
     }
+  }
+
+  private metabolicMotionMode(ecology: boolean): "buffer" | "texture" | "ecology" {
+    return ecology ? "ecology" : this.usesFieldTextureSensing() ? "texture" : "buffer";
+  }
+
+  private getMetabolicMotionBindGroup(chunkIndex: number, mode: "buffer" | "texture" | "ecology", pipeline: GPUComputePipeline, motion: { energy: GPUBuffer; settings: GPUBuffer }): GPUBindGroup {
+    const chunk = this.particleChunks[chunkIndex];
+    const groups = this.metabolicMotionBindGroups[mode] ?? (this.metabolicMotionBindGroups[mode] = []);
+    const byReadIndex = groups[chunkIndex] ?? (groups[chunkIndex] = []);
+    const entries: GPUBindGroupEntry[] = [
+      { binding: 0, resource: { buffer: chunk.buffers[this.readIndex] } },
+      { binding: 1, resource: mode === "texture" ? this.fieldTexture!.createView() : { buffer: this.fieldBuffers[this.readIndex] } },
+      { binding: 2, resource: { buffer: chunk.buffers[this.writeIndex] } },
+      { binding: 3, resource: { buffer: this.chunkSimUniformBuffers[chunkIndex] } },
+      { binding: 4, resource: { buffer: this.ruleBuffer! } },
+      { binding: 5, resource: { buffer: chunk.sortIdBuffer } },
+      { binding: 7, resource: { buffer: motion.energy } },
+      { binding: 8, resource: { buffer: motion.settings } }
+    ];
+    if (mode === "ecology") entries.push({ binding: 6, resource: { buffer: this.ecologyFieldBuffer! } });
+    byReadIndex[this.readIndex] ??= this.device!.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries });
+    return byReadIndex[this.readIndex];
   }
 
   private getParticleStepBindGroups(chunkIndex: number): { deposit: GPUBindGroup; update: GPUBindGroup } {
@@ -7387,7 +7428,7 @@ fn visual_lerp_amount(previous: vec3f, current: vec3f, requested_t: f32) -> f32 
 // over the f32 storage buffer, and the same 8 taps via textureLoad on the rgba32float mirror
 // texture (kept in sync by the field-update pass). Same f32 data, same f32 weights - bit-exact
 // results; the texture path just wins on 3D-swizzled cache locality for the clustered taps.
-const makeLiveComputeParticleShader = (useFieldTexture: boolean): string => /* wgsl */ `
+const makeLiveComputeParticleShader = (useFieldTexture: boolean, metabolicMotion = false): string => /* wgsl */ `
 ${commonComputeShader}
 
 @group(0) @binding(0) var<storage, read> particles_in: array<Particle>;
@@ -7398,6 +7439,9 @@ ${useFieldTexture
 @group(0) @binding(3) var<uniform> config: SimConfig;
 @group(0) @binding(4) var<storage, read> config_rule: array<vec4f>;
 @group(0) @binding(5) var<storage, read> particle_ids: array<u32>;
+${metabolicMotion ? `struct MotionSettings { threshold: u32, rate: f32, pad0: u32, pad1: u32 }
+@group(0) @binding(7) var<storage, read> motion_energy: array<u32>;
+@group(0) @binding(8) var<uniform> motion_settings: MotionSettings;` : ""}
 ${cohortTraitShader}
 
 ${useFieldTexture
@@ -7514,6 +7558,14 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
       return;
     }
   }
+  ${metabolicMotion ? `let stored_energy = motion_energy[particle_id];
+  if (stored_energy > 0u && stored_energy <= motion_settings.threshold) {
+    local_rate *= motion_settings.rate;
+    if (local_rate == 0.0) {
+      particles_out[i] = resolve_world_spawn(particle, config);
+      return;
+    }
+  }` : ""}
   let time_scale = sim_time_scale(config) * local_rate;
   let local_dt = config.dt * local_rate;
   let hazard = config.hazard_rate * time_scale > hash(vec2f(f32(particle_id) / max(1.0, f32(config.particle_count)), f32(config.timestep)));
@@ -8035,8 +8087,8 @@ fn ecology_update(@builtin(global_invocation_id) gid: vec3u) {
 
 // Ecology-sensing variant of update_particles: same physics as the buffer-sensing base shader, plus a
 // read-only ecology field at binding 6 and the species/predator/alarm steering injected at the marker.
-const makeLiveComputeParticleEcologyShader = (useFieldTexture: boolean): string =>
-  makeLiveComputeParticleShader(useFieldTexture)
+const makeLiveComputeParticleEcologyShader = (useFieldTexture: boolean, metabolicMotion = false): string =>
+  makeLiveComputeParticleShader(useFieldTexture, metabolicMotion)
     .replace(
       "@group(0) @binding(5) var<storage, read> particle_ids: array<u32>;",
       `@group(0) @binding(5) var<storage, read> particle_ids: array<u32>;
