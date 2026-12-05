@@ -27,6 +27,7 @@ import { ResourceMetabolismPanel } from "./ResourceMetabolismPanel";
 import type { FoodSliceAxis } from "./foodSlice";
 import { EvolutionLabPanel } from "./EvolutionLabPanel";
 import { runEvolutionComparison, type EvolutionExperiment } from "./evolutionLab";
+import { GENOME_WORDS, NEUTRAL_GENES } from "./behavioralGenome";
 import { ACTIVITY_UNIT, LINEAGE_WORDS, MIN_ACTIVITY, MAX_ACTIVITY, RESOURCE_UNIT, sanitizeMetabolism, type LifetimeRecord } from "./resourceMetabolism";
 import { CohortRulePanel } from "./CohortRulePanel";
 import { sanitizeCohortRules } from "./cohortRules";
@@ -254,7 +255,7 @@ declare global {
       measurePheromones?: boolean;
       seedPheromones?: { voxel:[number,number,number]; channels:[number,number,number,number] }[];
       snapshotRoundTrip?: boolean;
-      seedParticles?: { position: [number, number, number]; velocity: [number, number, number]; cohort: number; metabolicActivity?: number; storedEnergy?: number; lifetime?: number; parentSeedIndex?: number; parentLifetime?: number }[];
+      seedParticles?: { position: [number, number, number]; velocity: [number, number, number]; cohort: number; metabolicActivity?: number; storedEnergy?: number; lifetime?: number; parentSeedIndex?: number; parentLifetime?: number; genome?: {seed:number;packed:number;memory?:number} }[];
       config?: Partial<LiveGpu3dConfig>;
       stepConfig?: Partial<LiveGpu3dConfig>;
     }) => Promise<{
@@ -2757,12 +2758,12 @@ export function App() {
           }
           if(options.seedParticles){
           state.particles.fill(0);
-          if (state.metabolism) { state.metabolism.energy.fill(0); state.metabolism.lineage?.fill(0); state.metabolism.activity?.fill(0); }
+          if (state.metabolism) { state.metabolism.energy.fill(0); state.metabolism.lineage?.fill(0); state.metabolism.activity?.fill(0); state.metabolism.genome?.fill(0); }
           for (let k = 3; k < state.particles.length; k += PARTICLE_STRIDE) state.particles[k] = -1;
           for (let i = 0; i < Math.min(options.seedParticles.length, state.ids.length); i++) {
             const item = options.seedParticles[i];
             state.particles.set([...item.position, item.cohort, ...item.velocity, 0], i * PARTICLE_STRIDE);
-            if (item.metabolicActivity !== undefined || item.storedEnergy !== undefined || item.lifetime !== undefined || item.parentSeedIndex !== undefined || item.parentLifetime !== undefined) {
+            if (item.metabolicActivity !== undefined || item.storedEnergy !== undefined || item.lifetime !== undefined || item.parentSeedIndex !== undefined || item.parentLifetime !== undefined || item.genome !== undefined) {
               if (!state.metabolism?.lineage || !state.metabolism.activity) throw new Error("Seeded lifetime requires enabled metabolism");
               const id = state.ids[i];
               const activity = item.metabolicActivity ?? 1;
@@ -2781,6 +2782,12 @@ export function App() {
               } else if (item.parentLifetime !== undefined) throw new Error("Seeded parent serial requires a parent");
               state.metabolism.lineage.set([serial, parent, parentSerial, parent ? 1 : 0], id * LINEAGE_WORDS);
               state.metabolism.activity[id] = Math.max(MIN_ACTIVITY, Math.min(MAX_ACTIVITY, Math.round(activity * ACTIVITY_UNIT)));
+              if(item.genome){
+                if(!state.metabolism.genome||![item.genome.seed,item.genome.packed].every(n=>Number.isInteger(n)&&n>=0&&n<=0xffffffff)||!Number.isFinite(item.genome.memory??0)||(item.genome.memory??0)<0||(item.genome.memory??0)>1)throw new Error("Invalid seeded behavioral genome");
+                const offset=id*GENOME_WORDS;
+                state.metabolism.genome.set([serial,item.genome.seed,item.genome.packed??NEUTRAL_GENES,0],offset);
+                new Float32Array(state.metabolism.genome.buffer,state.metabolism.genome.byteOffset,state.metabolism.genome.length)[offset+3]=item.genome.memory??0;
+              }
             }
           }
           state.previousParticles.set(state.particles);
@@ -4315,7 +4322,7 @@ export function App() {
                   setPinned(true);
                 }}>Pin lifetime</button>}
                 {pinned && <><p data-testid="pinned-lifetime">Pinned lifetime #{pickedLifetime?.slotId}:{pickedLifetime?.lifetime}</p><label><input type="checkbox" data-testid="follow-lifetime" checked={followPinned} onChange={event => { followPinnedRef.current = event.target.checked; setFollowPinned(event.target.checked); lastPinSampleRef.current = 0; }} />Follow pinned lifetime</label><button type="button" onClick={releasePin}>Release pin</button></>}
-                {pickedLifetime?.slotId === pickedParticle.id && <div><p>Lifetime {pickedLifetime.lifetime} · Generation {pickedLifetime.generation}</p><p>Parent: {pickedLifetime.parentSlotId === null ? "Founder" : `#${pickedLifetime.parentSlotId}, lifetime ${pickedLifetime.parentLifetime}`}</p><p>Energy: {(pickedLifetime.energyUnits / RESOURCE_UNIT).toFixed(4)}</p><p>Metabolic activity: {(pickedLifetime.metabolicActivity ?? 1).toFixed(3)}×</p><p>{pinned ? "Live sampled reading; tracking stops when this lifetime ends." : "Last reading; a reused slot can contain a different individual."}</p></div>}
+                {pickedLifetime?.slotId === pickedParticle.id && <div><p>Lifetime {pickedLifetime.lifetime} · Generation {pickedLifetime.generation}</p><p>Parent: {pickedLifetime.parentSlotId === null ? "Founder" : `#${pickedLifetime.parentSlotId}, lifetime ${pickedLifetime.parentLifetime}`}</p><p>Energy: {(pickedLifetime.energyUnits / RESOURCE_UNIT).toFixed(4)}</p><p>Metabolic activity: {(pickedLifetime.metabolicActivity ?? 1).toFixed(3)}×</p>{pickedLifetime.behavioralGenome&&<div data-testid="lifetime-genome"><p>Inherited seed: {pickedLifetime.behavioralGenome.seed}</p><p>Sensor range: {pickedLifetime.behavioralGenome.sensorRange.toFixed(3)}× · Gain: {pickedLifetime.behavioralGenome.sensorGain.toFixed(3)}×</p><p>Emission: {pickedLifetime.behavioralGenome.emission.toFixed(3)}× · Rule variation: {pickedLifetime.behavioralGenome.ruleVariation.toFixed(3)}</p><p>Remembered density: {pickedLifetime.behavioralGenome.sensorMemory.toFixed(3)}</p></div>}<p>{pinned ? "Live sampled reading; tracking stops when this lifetime ends." : "Last reading; a reused slot can contain a different individual."}</p></div>}
               </>}
               <label><input type="checkbox" data-testid="isolate-particle" disabled={pinned} checked={singleParticle} onChange={(event) => {
                 const enabled = event.target.checked;
