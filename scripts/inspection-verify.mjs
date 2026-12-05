@@ -139,13 +139,15 @@ try {
   const zeroRule = Array(80).fill(0);
   const lateralRule = zeroRule.slice(); lateralRule[5] = 1;
   const traitConfig = { cohorts: 4, dt: 1, drag: 1, globalForceMult: 1, axialForce: 1, lateralForce: 1, strafePower: 0, symmetryAxes: 0, absoluteOrientation: 1, energy: 0, restlessness: 0, mips: 0, anisoFollow: 0, flockAlign: 0, flockSeparate: 0, chemotaxis: 0, quorumStrength: 0, quorumArrest: 0, runTumble: 0, speciesForce: 0, predator: 0, alarm: 0, cyclicPursuit: 0, domainShape: 0, cohortRules: [] };
+  const disabledMetabolism = { enabled: false, initialFood: 1, initialEnergy: 0.25, basalCost: 0, movementCost: 0, intake: 1, replenishment: 0 };
   const sensorProbe = await probe({
-    config: { ...traitConfig, globalForceMult: 0, depositMass: 1, sensorDistance: 2, sensorAngle: 0.25, sensorGain: 1, cohortRules: [{ cohort: 0, coefficients: zeroRule, traits: { sensorDistance: 2, sensorGain: 1 } }, { cohort: 1, coefficients: lateralRule, traits: { sensorDistance: 3, sensorGain: 0.5 } }] },
+    config: { ...traitConfig, globalForceMult: 0, depositMass: 1, metabolism: disabledMetabolism, sensorDistance: 2, sensorAngle: 0.25, sensorGain: 1, cohortRules: [{ cohort: 0, coefficients: zeroRule, traits: { sensorDistance: 2, sensorGain: 1 } }, { cohort: 1, coefficients: lateralRule, traits: { sensorDistance: 3, sensorGain: 0.5 } }] },
     seedParticles: [{ position: [0, 0, 0], velocity: [0, 0, 0.02], cohort: 0 }, { position: [0.4, 0, 0], velocity: [0, 0, 0.02], cohort: 1 }], sensorProbes: [0, 1, 2]
   });
   console.log("SENSOR_INSPECTION_RAW " + JSON.stringify(sensorProbe?.sensorReadings));
   const firstSensor = sensorProbe?.sensorReadings?.[0], secondSensor = sensorProbe?.sensorReadings?.[1];
   const distanceOf = (tap, reading) => Math.hypot(...tap.position.map((v, i) => v - reading.position[i]));
+  console.log("SENSOR_FAILDATA " + JSON.stringify(sensorProbe?.sensorReadings?.map(r => r && { id: r.id, pos: r.position, authored: r.authoredRule, scaling: r.sensorScaling, force: r.force, strafe: r.strafe, tapDist: r.taps.map(t => Math.hypot(...t.position.map((v, i) => v - r.position[i]))), densities: r.taps.map(t => t.density), ruleNonzero: r.rule.flatMap(x => [...x.frequency, ...x.amplitude]).some(v => v !== 0) })))
   if (!firstSensor || !secondSensor || sensorProbe.sensorReadings[2] !== null ||
       !firstSensor.authoredRule || !secondSensor.authoredRule ||
       firstSensor.taps.length !== 4 || secondSensor.taps.length !== 4 ||
@@ -168,7 +170,7 @@ try {
       { position: [-0.3, 0, -0.4], velocity: [0, 0, 0.02], cohort: 0, storedEnergy: 0.5, lifetime: 3 },
       { position: [0.4, 0, 0.3], velocity: [0, 0, 0.01], cohort: 1, storedEnergy: 0.125, lifetime: 0xffffffff }
     ],
-    config: { ...foodOptions.config, metabolism: { ...foodOptions.config.metabolism, initialFood: 0, basalCost: 0, movementCost: 0, intake: 0 } },
+    config: { ...foodOptions.config, metabolism: { ...disabledMetabolism, ...foodOptions.config.metabolism, enabled: true, initialFood: 0, basalCost: 0, movementCost: 0, intake: 0 } },
     lifetimeProbes: [{ id: 0, serial: 3 }, { id: 0, serial: 2 }, { id: 1, serial: 0xffffffff }, { id: 2, serial: 1 }]
   };
   const pinProbe = await probe(pinOptions);
