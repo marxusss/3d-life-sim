@@ -19,6 +19,8 @@ export type MetabolismConfig = {
   bondStrength?: number;
   bondRestLength?: number;
   bondRange?: number;
+  replenishmentCycleAmplitude?: number;
+  replenishmentCyclePeriod?: number;
 };
 
 export const LINEAGE_WORDS = 4;
@@ -42,16 +44,25 @@ export function readLifetime(state: MetabolismState, slotId: number): LifetimeRe
 }
 
 export const defaultMetabolism: MetabolismConfig = {
-  enabled: false, initialFood: 1, initialEnergy: 0.5, basalCost: 0.005, movementCost: 0.2, intake: 0.02, replenishment: 0.001, diffusion: 0, reproduction: false, reproductionThreshold: 0.9, offspringEnergy: 0.3, mutationProbability: 0, mutationMagnitude: 0.1, bondStrength: 0, bondRestLength: 0.025, bondRange: 0.15
+  enabled: false, initialFood: 1, initialEnergy: 0.5, basalCost: 0.005, movementCost: 0.2, intake: 0.02, replenishment: 0.001, diffusion: 0, reproduction: false, reproductionThreshold: 0.9, offspringEnergy: 0.3, mutationProbability: 0, mutationMagnitude: 0.1, bondStrength: 0, bondRestLength: 0.025, bondRange: 0.15, replenishmentCycleAmplitude: 0, replenishmentCyclePeriod: 120
 };
 
 export function sanitizeMetabolism(value: unknown): MetabolismConfig {
   const source = value && typeof value === "object" ? value as Record<string, unknown> : {};
-  const bounded = (key: "initialFood" | "initialEnergy" | "basalCost" | "movementCost" | "intake" | "replenishment" | "diffusion" | "reproductionThreshold" | "offspringEnergy" | "mutationProbability" | "mutationMagnitude" | "bondStrength" | "bondRestLength" | "bondRange", max = 1) => {
+  const bounded = (key: "initialFood" | "initialEnergy" | "basalCost" | "movementCost" | "intake" | "replenishment" | "diffusion" | "reproductionThreshold" | "offspringEnergy" | "mutationProbability" | "mutationMagnitude" | "bondStrength" | "bondRestLength" | "bondRange" | "replenishmentCycleAmplitude", max = 1) => {
     const n = source[key];
     return typeof n === "number" && Number.isFinite(n) ? Math.max(0, Math.min(max, n)) : defaultMetabolism[key]!;
   };
-  return { enabled: source.enabled === true, initialFood: bounded("initialFood"), initialEnergy: bounded("initialEnergy"), basalCost: bounded("basalCost"), movementCost: bounded("movementCost", 4), intake: bounded("intake"), replenishment: bounded("replenishment"), diffusion: bounded("diffusion"), reproduction: source.reproduction === true, reproductionThreshold: bounded("reproductionThreshold"), offspringEnergy: bounded("offspringEnergy"), mutationProbability: bounded("mutationProbability"), mutationMagnitude: bounded("mutationMagnitude"), bondStrength: bounded("bondStrength"), bondRestLength: bounded("bondRestLength"), bondRange: Math.max(bounded("bondRestLength"), bounded("bondRange")) };
+  const period = typeof source.replenishmentCyclePeriod === "number" ? Math.floor(source.replenishmentCyclePeriod) : NaN;
+  return { enabled: source.enabled === true, initialFood: bounded("initialFood"), initialEnergy: bounded("initialEnergy"), basalCost: bounded("basalCost"), movementCost: bounded("movementCost", 4), intake: bounded("intake"), replenishment: bounded("replenishment"), diffusion: bounded("diffusion"), reproduction: source.reproduction === true, reproductionThreshold: bounded("reproductionThreshold"), offspringEnergy: bounded("offspringEnergy"), mutationProbability: bounded("mutationProbability"), mutationMagnitude: bounded("mutationMagnitude"), bondStrength: bounded("bondStrength"), bondRestLength: bounded("bondRestLength"), bondRange: Math.max(bounded("bondRestLength"), bounded("bondRange")), replenishmentCycleAmplitude: bounded("replenishmentCycleAmplitude"), replenishmentCyclePeriod: Number.isSafeInteger(period) && period >= 2 ? period : defaultMetabolism.replenishmentCyclePeriod };
+}
+
+export function replenishmentAtTick(settings: MetabolismConfig, tick: number): number {
+  const amplitude = settings.replenishmentCycleAmplitude ?? 0;
+  if (amplitude === 0) return settings.replenishment;
+  const period = settings.replenishmentCyclePeriod ?? 120;
+  const phase = ((tick % period) + period) % period / period;
+  return settings.replenishment * (1 - amplitude * (1 - Math.cos(2 * Math.PI * phase)) / 2);
 }
 
 export function resourceUnits(value: number): number {
@@ -395,7 +406,7 @@ export class ResourceMetabolism {
 
   private params(count: number, settings: MetabolismConfig, elapsed: number, tick: number, offset = 0): Uint32Array {
     const data = new Uint32Array(20);
-    data.set([this.dims.width, this.dims.height, this.dims.depth, count, resourceUnits(settings.initialEnergy), resourceUnits(settings.basalCost * elapsed), resourceUnits(settings.intake * elapsed), resourceUnits(settings.replenishment * elapsed)]);
+    data.set([this.dims.width, this.dims.height, this.dims.depth, count, resourceUnits(settings.initialEnergy), resourceUnits(settings.basalCost * elapsed), resourceUnits(settings.intake * elapsed), resourceUnits(replenishmentAtTick(settings, tick) * elapsed)]);
     new Float32Array(data.buffer).set([settings.movementCost, elapsed], 8);
     data.set([resourceUnits(settings.reproductionThreshold ?? 0.9), settings.reproduction ? resourceUnits(settings.offspringEnergy ?? 0.3) : 0, tick >>> 0, offset], 10);
     data[14] = Math.round(resourceUnits((settings.diffusion ?? 0) * elapsed) / 2);
