@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { MAX_WORLD_FORCES, MAX_PORTAL_COOLDOWN_TICKS, worldCohortFilter, isBoxWorldObject, isSolidWorldObject, isFoodRegion, worldForceKinds, type WorldForce, type WorldForceKind } from "./worldForces";
 
 export function WorldForcePanel({ forces, cohorts, selected, select, update, brushCenter, showEditor }: { forces: WorldForce[]; cohorts: number; selected: string; select: (id: string) => void; update: (next: WorldForce[]) => void; brushCenter: () => [number, number, number] | null; showEditor: () => void }) {
@@ -7,6 +7,7 @@ export function WorldForcePanel({ forces, cohorts, selected, select, update, bru
   const [meshFill,setMeshFill]=useState(true);
   const meshInput=useRef<HTMLInputElement>(null);
   const meshJob=useRef<Worker|null>(null);
+  useEffect(()=>()=>{meshJob.current?.terminate();meshJob.current=null;},[]);
   const latestForces=useRef(forces);
   latestForces.current=forces;
   const importMesh=async(file:File)=>{
@@ -18,9 +19,10 @@ export function WorldForcePanel({ forces, cohorts, selected, select, update, bru
     meshJob.current=worker;
     setMeshBusy(true);
     setPlacementMessage("Converting mesh to collision boxes…");
-    const finish=(message:string)=>{worker.terminate();meshJob.current=null;setMeshBusy(false);setPlacementMessage(message);};
+    const finish=(message:string)=>{if(meshJob.current!==worker)return;worker.terminate();meshJob.current=null;setMeshBusy(false);setPlacementMessage(message);};
     worker.onerror=()=>finish("Mesh conversion worker failed.");
     worker.onmessage=event=>{
+      if(meshJob.current!==worker)return;
       const result=event.data as {error?:string;objects?:WorldForce[];resolution?:number;triangles?:number};
       if(result.error||!result.objects?.length){finish(result.error??"No collision boxes produced.");return;}
       const current=latestForces.current;
