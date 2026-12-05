@@ -1,16 +1,19 @@
 import { useRef, useState } from "react";
 import { WorldCheckpointHistory, type CapturedCheckpoint, type WorldCheckpoint } from "./worldCheckpointHistory";
+import { decodeWorldSnapshot } from "./worldSnapshot";
 
 type Props = {
   save: () => Promise<void>;
   load: (blob: Blob) => Promise<void>;
   capture: () => Promise<CapturedCheckpoint>;
   exportCheckpoint: (blob: Blob, tick: number) => Promise<void>;
+  exportArchive: (blob: Blob) => Promise<void>;
 };
 
-export function WorldSnapshotPanel({ save, load, capture, exportCheckpoint }: Props) {
+export function WorldSnapshotPanel({ save, load, capture, exportCheckpoint, exportArchive }: Props) {
   const input = useRef<HTMLInputElement>(null);
-  const [history] = useState(() => new WorldCheckpointHistory());
+  const archiveInput = useRef<HTMLInputElement>(null);
+  const [history, setHistory] = useState(() => new WorldCheckpointHistory());
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const busyRef = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -54,7 +57,21 @@ export function WorldSnapshotPanel({ save, load, capture, exportCheckpoint }: Pr
       const node = history.add(await capture());
       setSelectedId(node.id);
     }, "Checkpoint captured")}>Capture checkpoint</button>
-    <p>Manual checkpoints retain branches for this session. Capture live changes before restoring another checkpoint.</p>
+    <p>Capture live changes before restoring another checkpoint. Export the checkpoint graph to retain all branches across browser sessions.</p>
+    <button type="button" data-testid="checkpoint-export-graph" disabled={busy || history.entries.length === 0} onClick={() => void execute(() => exportArchive(history.encodeArchive()), "Checkpoint graph exported")}>Export checkpoint graph</button>
+    <button type="button" data-testid="checkpoint-import-graph" disabled={busy} onClick={() => archiveInput.current?.click()}>Import checkpoint graph</button>
+    <input ref={archiveInput} type="file" accept=".lifesim-branches" data-testid="checkpoint-graph-file" hidden onChange={event => {
+      const file = event.currentTarget.files?.[0];
+      event.currentTarget.value = "";
+      if (file) void execute(async () => {
+        const restored = await WorldCheckpointHistory.decodeArchive(file, async (blob,tick) => {
+          if ((await decodeWorldSnapshot(blob)).state.timestep !== tick) throw new Error("Checkpoint tick does not match its snapshot");
+        });
+        if (restored.current) await load(restored.current.blob);
+        setHistory(restored);
+        setSelectedId(restored.current?.id ?? null);
+      }, "Checkpoint graph imported");
+    }} />
     <label>Checkpoint
       <select data-testid="checkpoint-select" disabled={busy || history.entries.length === 0} value={selectedId ?? ""} onChange={event => setSelectedId(event.target.value ? Number(event.target.value) : null)}>
         <option value="">Choose checkpoint</option>
