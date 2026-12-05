@@ -1,3 +1,4 @@
+import { genomeTraitShader, genomeBehaviorShader } from "./behavioralGenome";
 import { packPheromones, pheromoneUniformSource, PHEROMONE_WORDS, type PheromoneConfig } from "./pheromoneChannels";
 import type { ParticleBlendMode, ParticleColorMode, RenderControls, TrailColorMode } from "./renderControls";
 import { PARTICLE_STRIDE } from "./particleInspection";
@@ -571,7 +572,9 @@ export class RealtimeGpuSim3d {
   private brushBuffer?: GPUBuffer;
   private ruleBuffer?: GPUBuffer;
   private metabolism?: ResourceMetabolism;
-  private sensorProbePipeline?: GPUComputePipeline;
+  private sensorProbePipelines: Partial<Record<string,GPUComputePipeline>>={};
+  private genomeDepositPipelines:GPUComputePipeline[]=[];
+  private genomeDepositGroups:GPUBindGroup[][][]=[];
   private lifetimeEpoch = 0;
   get currentLifetimeEpoch(): number { return this.lifetimeEpoch; }
   private metabolicMotionPipelines: Partial<Record<string, GPUComputePipeline>> = {};
@@ -935,7 +938,9 @@ export class RealtimeGpuSim3d {
     this.depositPipeline = undefined;
     this.visualDepositPipeline = undefined;
     this.updatePipeline = undefined;
-    this.sensorProbePipeline = undefined;
+    this.sensorProbePipelines={};
+    this.genomeDepositPipelines=[];
+    this.genomeDepositGroups=[];
     this.metabolicMotionPipelines = {};
     this.metabolicMotionBindGroups = {};
     this.ecologyDepositPipeline = undefined;
@@ -1747,7 +1752,7 @@ export class RealtimeGpuSim3d {
       if (this.float32FilterableSupported) {
         requiredFeatures.push("float32-filterable");
       }
-      const descriptor: GPUDeviceDescriptor = {};
+      const descriptor: GPUDeviceDescriptor = {requiredLimits:{maxStorageBuffersPerShaderStage:Math.min(adapter.limits.maxStorageBuffersPerShaderStage,12)}};
       if (requiredFeatures.length > 0) {
         descriptor.requiredFeatures = requiredFeatures;
       }
@@ -1790,6 +1795,7 @@ export class RealtimeGpuSim3d {
       this.metabolism.destroy();
       this.lifetimeEpoch++;
       this.metabolism = undefined;
+      this.genomeDepositGroups=[];
       this.metabolicMotionBindGroups = {};
     }
     const timedPortals = hasTimedPortals(config.worldForces);
@@ -1801,12 +1807,17 @@ export class RealtimeGpuSim3d {
       this.metabolicMotionBindGroups = {};
     }
     if (this.portalState && this.metabolism) await this.metabolism.ensurePortalSync();
+    if(this.metabolism && await this.metabolism.ensureBehavioralGenomes(metabolismSettings)){this.metabolicMotionBindGroups={};this.genomeDepositGroups=[];}
+    const genomes=!!this.metabolism?.behavioralGenomesActive;
+    if(genomes && !this.genomeDepositPipelines.length){
+      this.genomeDepositPipelines=await Promise.all([liveComputeDepositShader,liveComputeVisualDepositShader].map((code,i)=>this.device!.createComputePipelineAsync({layout:'auto',compute:{module:this.device!.createShaderModule({code:genomeDepositShader(code)}),entryPoint:i?'deposit_visual_particles':'deposit_particles'}})));
+    }
     const motion = !!this.metabolism && metabolicMotionEnabled(metabolismSettings);
-    if (motion || timedPortals) {
+    if (motion || timedPortals || genomes) {
       const mode = this.metabolicMotionMode(this.ecologyActive());
-      const key = this.motionPipelineKey(mode,motion,timedPortals);
+      const key = this.motionPipelineKey(mode,motion,timedPortals,genomes);
       if (!this.metabolicMotionPipelines[key]) {
-        const code = mode === "ecology" ? makeLiveComputeParticleEcologyShader(false,motion,timedPortals) : makeLiveComputeParticleShader(mode === "texture",motion,timedPortals);
+        const code = mode === "ecology" ? makeLiveComputeParticleEcologyShader(false,motion,timedPortals,genomes) : makeLiveComputeParticleShader(mode === "texture",motion,timedPortals,genomes);
         this.metabolicMotionPipelines[key] = await this.device.createComputePipelineAsync({ layout: "auto", compute: { module: this.device.createShaderModule({ code }), entryPoint: "update_particles" } });
       }
     }
@@ -2006,6 +2017,7 @@ export class RealtimeGpuSim3d {
     this.ruleBuffer?.destroy();
     this.metabolism?.destroy();
     this.metabolism = undefined;
+    this.genomeDepositGroups=[];
     this.portalState?.destroy();
     this.portalState = undefined;
     this.metabolicMotionBindGroups = {};
@@ -2780,11 +2792,12 @@ export class RealtimeGpuSim3d {
     }
     passStart = performance.now();
     const depositPass = encoder.beginComputePass(useTimestamps ? { timestampWrites: this.timestampWrites(2, 3) } : undefined);
-    depositPass.setPipeline(this.depositPipeline!);
+    const genomes=!!this.metabolism?.behavioralGenomesActive;
+    depositPass.setPipeline(genomes?this.genomeDepositPipelines[0]:this.depositPipeline!);
     for (let chunkIndex = 0; chunkIndex < this.particleChunks.length; chunkIndex += 1) {
       const chunk = this.particleChunks[chunkIndex];
       const bindGroups = this.getParticleStepBindGroups(chunkIndex);
-      depositPass.setBindGroup(0, bindGroups.deposit);
+      depositPass.setBindGroup(0, genomes?this.getGenomeDepositBindGroup(chunkIndex,false):bindGroups.deposit);
       depositPass.dispatchWorkgroups(Math.ceil(chunk.count / 256));
     }
     depositPass.end();
@@ -2819,9 +2832,9 @@ export class RealtimeGpuSim3d {
     passStart = performance.now();
     const metabolismSettings = this.metabolism ? sanitizeMetabolism(this.config.metabolism) : undefined;
     const motion = this.metabolism && metabolismSettings && metabolicMotionEnabled(metabolismSettings) ? this.metabolism.prepareMotion(metabolismSettings) : undefined;
-    const variant = !!motion || !!this.portalState;
+    const variant = !!motion || !!this.portalState || genomes;
     const mode = variant ? this.metabolicMotionMode(ecologyReady) : "buffer";
-    const key = this.motionPipelineKey(mode,!!motion,!!this.portalState);
+    const key = this.motionPipelineKey(mode,!!motion,!!this.portalState,genomes);
     const motionPipeline = variant ? this.metabolicMotionPipelines[key] : undefined;
     if (variant && !motionPipeline) throw new Error("Particle update variant unavailable");
     const updatePass = encoder.beginComputePass(useTimestamps ? { timestampWrites: this.timestampWrites(4, 5) } : undefined);
@@ -2898,8 +2911,9 @@ export class RealtimeGpuSim3d {
         encodeSimUniforms(this.config, this.timestep, scale, chunk.offset, chunk.count, visualLerpT)
       );
       const depositPass = encoder.beginComputePass();
-      depositPass.setPipeline(this.visualDepositPipeline!);
-      depositPass.setBindGroup(0, this.getVisualDepositBindGroup(chunkIndex));
+      const genomes=!!this.metabolism?.behavioralGenomesActive;
+      depositPass.setPipeline(genomes?this.genomeDepositPipelines[1]:this.visualDepositPipeline!);
+      depositPass.setBindGroup(0, genomes?this.getGenomeDepositBindGroup(chunkIndex,true):this.getVisualDepositBindGroup(chunkIndex));
       depositPass.dispatchWorkgroups(Math.ceil(chunk.count / 256));
       depositPass.end();
     }
@@ -3387,12 +3401,13 @@ export class RealtimeGpuSim3d {
   async inspectParticleSensors(id: number): Promise<ParticleSensorReading | null> {
     const device = this.device;
     if (!device || !Number.isInteger(id) || id < 0 || id >= this.config.particleCount || !this.ruleBuffer || !this.fieldBuffers[this.readIndex]) return null;
-    if (!this.sensorProbePipeline) {
+    const genomes=!!this.metabolism?.behavioralGenomesActive,key=String(genomes);
+    if (!this.sensorProbePipelines[key]) {
       const trait = (key: string) => COHORT_TRAITS.findIndex(item => item.key === key);
-      const source = sensorProbeSource(makeLiveComputeParticleShader(false),trait("sensorAngle"),trait("sensorDistance"),trait("sensorGain"),trait("globalForceMult"));
-      this.sensorProbePipeline = await device.createComputePipelineAsync({ layout:"auto",compute:{module:device.createShaderModule({code:source}),entryPoint:"inspect_particle_sensors"} });
+      const source = sensorProbeSource(makeLiveComputeParticleShader(false,false,false,genomes),trait("sensorAngle"),trait("sensorDistance"),trait("sensorGain"),trait("globalForceMult"),genomes);
+      this.sensorProbePipelines[key] = await device.createComputePipelineAsync({ layout:"auto",compute:{module:device.createShaderModule({code:source}),entryPoint:"inspect_particle_sensors"} });
     }
-    const pipeline = this.sensorProbePipeline;
+    const pipeline = this.sensorProbePipelines[key]!;
     const output = device.createBuffer({size:SENSOR_PROBE_FLOATS*4,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC});
     const target = device.createBuffer({size:16,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
     try {
@@ -3415,7 +3430,8 @@ export class RealtimeGpuSim3d {
           {binding:4,resource:{buffer:this.ruleBuffer}},
           {binding:5,resource:{buffer:chunk.sortIdBuffer}},
           {binding:9,resource:{buffer:output}},
-          {binding:10,resource:{buffer:target}}
+          {binding:10,resource:{buffer:target}},
+          ...(genomes?[{binding:12,resource:{buffer:this.metabolism!.getGenomeBuffer(index)!}},{binding:13,resource:{buffer:this.metabolism!.getGenomeUniform()!}}]:[])
         ]});
         pass.setBindGroup(0,group);
         pass.dispatchWorkgroups(Math.ceil(chunk.count/256));
@@ -5071,7 +5087,7 @@ export class RealtimeGpuSim3d {
     return ecology ? "ecology" : this.usesFieldTextureSensing() ? "texture" : "buffer";
   }
 
-  private motionPipelineKey(mode: string, motion: boolean, portal: boolean): string { return `${mode}:${Number(motion)}:${Number(portal)}`; }
+  private motionPipelineKey(mode: string, motion: boolean, portal: boolean,genomes:boolean): string { return `${mode}:${Number(motion)}:${Number(portal)}:${Number(genomes)}`; }
 
   private getMetabolicMotionBindGroup(chunkIndex: number, mode: "buffer" | "texture" | "ecology", key: string, pipeline: GPUComputePipeline, motion?: { energy: GPUBuffer; settings: GPUBuffer }): GPUBindGroup {
     const chunk = this.particleChunks[chunkIndex];
@@ -5089,9 +5105,21 @@ export class RealtimeGpuSim3d {
     ];
     if (motion) entries.push({binding:7,resource:{buffer:motion.energy}},{binding:8,resource:{buffer:motion.settings}});
     if (this.portalState) entries.push({binding:9,resource:{buffer:this.portalState}});
+    if(this.metabolism?.behavioralGenomesActive)entries.push({binding:12,resource:{buffer:this.metabolism.getGenomeBuffer(chunkIndex)!}},{binding:13,resource:{buffer:this.metabolism.getGenomeUniform()!}});
     if (mode === "ecology") entries.push({binding:6,resource:{buffer:this.ecologyFieldBuffer!}},{binding:11,resource:{buffer:this.pheromoneUniform!}});
     byReadIndex[this.readIndex] ??= this.device!.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries });
     return byReadIndex[this.readIndex];
+  }
+
+  private getGenomeDepositBindGroup(chunkIndex:number,visual:boolean):GPUBindGroup {
+    const mode=Number(visual),chunk=this.particleChunks[chunkIndex];
+    const groups=this.genomeDepositGroups[mode]??(this.genomeDepositGroups[mode]=[]);
+    const byIndex=groups[chunkIndex]??(groups[chunkIndex]=[]);
+    if(byIndex[this.readIndex])return byIndex[this.readIndex];
+    const binding=(binding:number,buffer:GPUBuffer)=>({binding,resource:{buffer}});
+    const entries=[binding(0,chunk.buffers[this.readIndex]),binding(1,this.brushBuffer!),binding(2,this.chunkSimUniformBuffers[chunkIndex]),binding(4,chunk.sortIdBuffer),binding(5,this.ruleBuffer!),binding(12,this.metabolism!.getGenomeBuffer(chunkIndex)!)];
+    if(visual)entries.push(binding(3,chunk.buffers[this.writeIndex]));
+    return byIndex[this.readIndex]=this.device!.createBindGroup({layout:this.genomeDepositPipelines[mode].getBindGroupLayout(0),entries});
   }
 
   private getParticleStepBindGroups(chunkIndex: number): { deposit: GPUBindGroup; update: GPUBindGroup } {
@@ -7485,6 +7513,13 @@ fn deposit_particles(@builtin(global_invocation_id) gid: vec3u, @builtin(local_i
 }
 `;
 
+const genomeDepositShader=(code:string):string=>code.replace(
+  "@group(0) @binding(5) var<storage, read> config_rule: array<vec4f>;",
+  `@group(0) @binding(5) var<storage, read> config_rule: array<vec4f>;
+@group(0) @binding(12) var<storage,read> behavioral_genomes:array<vec4u>;
+${genomeTraitShader}`
+).replace(" * deposit_scale(config) * pulse;"," * deposit_scale(config) * pulse * genome_trait(behavioral_genomes[particle_id-config.particle_offset],2u);");
+
 const liveComputeVisualDepositShader = liveComputeDepositShader
   .replace(
     "@group(0) @binding(2) var<uniform> config: SimConfig;",
@@ -7546,7 +7581,7 @@ fn visual_lerp_amount(previous: vec3f, current: vec3f, requested_t: f32) -> f32 
 // over the f32 storage buffer, and the same 8 taps via textureLoad on the rgba32float mirror
 // texture (kept in sync by the field-update pass). Same f32 data, same f32 weights - bit-exact
 // results; the texture path just wins on 3D-swizzled cache locality for the clustered taps.
-const makeLiveComputeParticleShader = (useFieldTexture: boolean, metabolicMotion = false, portalCooldown = false): string => /* wgsl */ `
+const makeLiveComputeParticleShader = (useFieldTexture: boolean, metabolicMotion = false, portalCooldown = false, genomes = false): string => /* wgsl */ `
 ${commonComputeShader}
 
 @group(0) @binding(0) var<storage, read> particles_in: array<Particle>;
@@ -7561,6 +7596,9 @@ ${metabolicMotion ? `struct MotionSettings { threshold: u32, rate: f32, pad0: u3
 @group(0) @binding(7) var<storage, read> motion_energy: array<u32>;
 @group(0) @binding(8) var<uniform> motion_settings: MotionSettings;` : ""}
 ${portalCooldown ? `@group(0) @binding(9) var<storage, read_write> portal_state: array<vec2u>;` : ""}
+${genomes?`@group(0) @binding(12) var<storage,read_write> behavioral_genomes:array<vec4u>;
+@group(0) @binding(13) var<uniform> genome_settings:vec4f;
+${genomeBehaviorShader}`:""}
 ${cohortTraitShader}
 
 ${useFieldTexture
@@ -7711,7 +7749,7 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
   let want_field = config.mips > 0.0 || config.aniso_follow > 0.0 || config.flock_align > 0.0 || config.quorum_strength > 0.0 || config.quorum_arrest > 0.0;
   let want_grad = config.flock_separate > 0.0 || abs(config.chemotaxis) > 0.0;
   let want_tumble = config.run_tumble > 0.0;
-  let need_center = config.energy > 0.0 || want_field || want_grad || want_tumble;
+  let need_center = config.energy > 0.0 || want_field || want_grad || want_tumble ${genomes ? '|| true' : ''};
   var center_field = vec4f(0.0);
   if (need_center) {
     center_field = sample_field(particle.pos_cohort.xyz);
@@ -7738,17 +7776,25 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
     }
     rule = mutate_rule(rule, config.mutation_scale * time_scale, config.rule_seed + cohort);
   }
+  ${genomes?`let genome_index=particle_id-config.particle_offset;
+  let genome=behavioral_genomes[genome_index];
+  rule=genome_rule(rule,genome);`:''}
   let frame = build_frame(orientation_axis(particle.pos_cohort.xyz, particle.vel_id.xyz, config));
   let forward = frame[0];
   let left = frame[1];
   let up = frame[2];
   let angle = cohort_trait(rule_offset, ${COHORT_TRAITS.findIndex(t => t.key === "sensorAngle")}u, config.sensor_angle) * PI;
-  let sample_dist = cohort_trait(rule_offset, ${COHORT_TRAITS.findIndex(t => t.key === "sensorDistance")}u, config.sensor_distance) * 0.01;
+  let sample_dist = cohort_trait(rule_offset, ${COHORT_TRAITS.findIndex(t => t.key === "sensorDistance")}u, config.sensor_distance) * 0.01 ${genomes?"* genome_trait(genome,0u)":""};
   let horizontal_left_offset = rotate_sensor(forward, left, angle, sample_dist);
   let horizontal_right_offset = rotate_sensor(forward, left, -angle, sample_dist);
   let vertical_up_offset = rotate_sensor(forward, up, angle, sample_dist);
   let vertical_down_offset = rotate_sensor(forward, up, -angle, sample_dist);
-  let sensor_scaling = 19.4275 * cohort_trait(rule_offset, ${COHORT_TRAITS.findIndex(t => t.key === "sensorGain")}u, config.sensor_gain);
+  let sensor_scaling = 19.4275 * cohort_trait(rule_offset, ${COHORT_TRAITS.findIndex(t => t.key === "sensorGain")}u, config.sensor_gain) ${genomes?"* adapted_sensor_gain(genome,genome_settings.x)":""};
+  ${genomes?`if(genome.x!=0u){
+    let density=max(0.0,center_field.w);
+    let sample=density/(1.0+density);
+    behavioral_genomes[genome_index].w=bitcast<u32>(clamp(mix(sample,bitcast<f32>(genome.w),genome_settings.y),0.0,1.0));
+  }`:""}
   let ltap = sample_field(particle.pos_cohort.xyz + horizontal_left_offset).xyz * sensor_scaling;
   let rtap = sample_field(particle.pos_cohort.xyz + horizontal_right_offset).xyz * sensor_scaling;
   let utap = sample_field(particle.pos_cohort.xyz + vertical_up_offset).xyz * sensor_scaling;
@@ -8236,8 +8282,8 @@ fn ecology_update(@builtin(global_invocation_id) gid: vec3u) {
 
 // Ecology-sensing variant of update_particles: same physics as the buffer-sensing base shader, plus a
 // read-only ecology field at binding 6 and the species/predator/alarm steering injected at the marker.
-const makeLiveComputeParticleEcologyShader = (useFieldTexture: boolean, metabolicMotion = false, portalCooldown = false): string =>
-  makeLiveComputeParticleShader(useFieldTexture, metabolicMotion, portalCooldown)
+const makeLiveComputeParticleEcologyShader = (useFieldTexture: boolean, metabolicMotion = false, portalCooldown = false, genomes = false): string =>
+  makeLiveComputeParticleShader(useFieldTexture, metabolicMotion, portalCooldown, genomes)
     .replace(
       "@group(0) @binding(5) var<storage, read> particle_ids: array<u32>;",
       `@group(0) @binding(5) var<storage, read> particle_ids: array<u32>;
