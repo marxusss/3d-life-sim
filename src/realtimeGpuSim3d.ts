@@ -3,6 +3,7 @@ import { PARTICLE_STRIDE } from "./particleInspection";
 import type { WorldState } from "./worldSnapshot";
 import { ResourceMetabolism, sanitizeMetabolism, type LifetimeRecord, type MetabolismConfig } from "./resourceMetabolism";
 import { summarizeMetabolism, type MetabolismStats } from "./metabolismStatistics";
+import type { FoodSlice, FoodSliceAxis } from "./foodSlice";
 import { pickGpuParticle, type ParticlePick } from "./gpuParticlePicking";
 import type { Ray } from "./cameraTracking";
 import { referenceRayResolution, resizeCanvasToDisplayResolution } from "./renderTarget";
@@ -3323,6 +3324,12 @@ export class RealtimeGpuSim3d {
   }
 
   async inspectLifetime(id: number): Promise<LifetimeRecord | null> { return this.metabolism?.inspectLifetime(id) ?? null; }
+
+  async captureFoodSlice(axis: FoodSliceAxis, fraction: number): Promise<FoodSlice & { tick: number }> {
+    if (!this.metabolism) throw new Error("Resource metabolism is not enabled");
+    const tick = this.timestep;
+    return { ...await this.metabolism.captureFoodSlice(axis, fraction), tick };
+  }
 
   async captureMetabolismStats(includeEnergy = false): Promise<MetabolismStats> {
     if (!this.metabolism) throw new Error("Resource metabolism is not enabled");
