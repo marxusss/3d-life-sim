@@ -5315,6 +5315,14 @@ export class RealtimeGpuSim3d {
   // target, blend = 0); if a change arrives mid-ease we keep the original `from` and just retarget,
   // so swiping through modes glides into the final pick rather than snapping. dt is wall-clock so it
   // stays correct regardless of how often render() runs per frame.
+  snapDiagnosticColorMode(mode: RenderControls["particleColorMode"]): void {
+    const target = particleColorModeToUniform(mode);
+    this.colorBlendFromMode = target;
+    this.colorBlendToMode = target;
+    this.colorBlend = 1;
+    this.colorBlendLastMs = 0;
+  }
+
   private resolveColorBlend(targetMode: number): { from: number; blend: number } {
     const now = performance.now();
     const dt = this.colorBlendLastMs === 0 ? 0 : Math.max(0, now - this.colorBlendLastMs);
