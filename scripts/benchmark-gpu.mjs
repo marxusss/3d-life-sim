@@ -547,7 +547,7 @@ try {
   const timed=await probeMaterial(timedPortals,{steps:1,config:portalConfig,seedParticles:portalSeeds,measurePortals:true});
   const cooled=await probeMaterial(timedPortals,{steps:1,settleSteps:2,config:portalConfig,seedParticles:portalSeeds,measurePortals:true});
   const replayedPortal=await probeMaterial(timedPortals,{steps:1,settleSteps:2,config:portalConfig,seedParticles:portalSeeds,measurePortals:true,snapshotRoundTrip:true});
-  const oppositePortal={id:"second-entry",kind:"portal",enabled:true,center:[0.55,0,0.09],halfExtents:[0.15,0.15,0.02],rotation:[Math.PI,0,0],portalTargetId:"entry",radius:0.15,strength:0};
+  const oppositePortal={id:"second-entry",kind:"portal",enabled:true,center:[0.55,0,0.06],halfExtents:[0.15,0.15,0.02],rotation:[Math.PI,0,0],portalTargetId:"entry",radius:0.15,strength:0};
   const chained=[...timedPortals,oppositePortal];
   const blockedChain=await probeMaterial(chained,{steps:2,config:portalConfig,seedParticles:portalSeeds,measurePortals:true});
   const immediateChain=await probeMaterial([{...chained[0],portalCooldownTicks:0},...chained.slice(1)],{steps:2,config:portalConfig,seedParticles:portalSeeds});
