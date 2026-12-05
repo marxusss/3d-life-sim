@@ -35,6 +35,44 @@ describe("manual world checkpoint branches", () => {
     expect(() => countBound.add(snapshot(1))).toThrow(/full/);
   });
 
+  it("round-trips branch topology, cursor, redo choices and binary checkpoint contents", async () => {
+    const history = new WorldCheckpointHistory(128, 8);
+    const a = history.add({ tick: 1, blob: new Blob(["root"]) });
+    const b = history.add({ tick: 2, blob: new Blob(["first branch"]) });
+    history.select(a.id);
+    const c = history.add({ tick: 3, blob: new Blob(["second branch"]) });
+    history.select(a.id);
+    const seen: [number, string][] = [];
+    const restored = await WorldCheckpointHistory.decodeArchive(history.encodeArchive(), async (blob,tick) => {
+      seen.push([tick, await blob.text()]);
+    }, 128, 8);
+    expect(seen).toEqual([[1,"root"],[2,"first branch"],[3,"second branch"]]);
+    expect(restored.entries.map(({ id,parent,tick }) => ({ id,parent,tick }))).toEqual(history.entries.map(({ id,parent,tick }) => ({ id,parent,tick })));
+    expect(restored.current?.id).toBe(a.id);
+    expect(restored.redoTarget?.id).toBe(c.id);
+    restored.select(b.id);
+    expect(restored.undoTarget?.id).toBe(a.id);
+    expect(restored.add(snapshot(4)).id).toBe(4);
+  });
+
+  it("rejects corrupted archives and invalid payloads without altering the original", async () => {
+    const history = new WorldCheckpointHistory(128,8);
+    history.add(snapshot(1));
+    const archive = history.encodeArchive();
+    const validate = async () => {};
+    await expect(WorldCheckpointHistory.decodeArchive(archive.slice(0,-1),validate,128,8)).rejects.toThrow();
+    await expect(WorldCheckpointHistory.decodeArchive(new Blob([archive,"x"]),validate,128,8)).rejects.toThrow();
+    await expect(WorldCheckpointHistory.decodeArchive(archive,async () => { throw new Error("bad payload"); },128,8)).rejects.toThrow("bad payload");
+    const length = new DataView(await archive.slice(0,4).arrayBuffer()).getUint32(0,true);
+    const meta = JSON.parse(await archive.slice(4,4+length).text());
+    meta.nodes[0].parent = meta.nodes[0].id;
+    const changed = new TextEncoder().encode(JSON.stringify(meta));
+    const prefix = new ArrayBuffer(4);
+    new DataView(prefix).setUint32(0,changed.length,true);
+    await expect(WorldCheckpointHistory.decodeArchive(new Blob([prefix,changed,archive.slice(4+length)]),validate,128,8)).rejects.toThrow("Invalid checkpoint graph");
+    expect(history.entries.length).toBe(1);
+  });
+
   it("detaches independent roots and clears data without reusing IDs", () => {
     const history = new WorldCheckpointHistory();
     const root = history.add(snapshot(3));
