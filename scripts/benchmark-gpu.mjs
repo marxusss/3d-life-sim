@@ -383,6 +383,11 @@ try {
   await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
   const picked = page.getByTestId("picked-particle");
   await picked.getByText("Speed at selection: 0.20000", { exact: true }).waitFor({ timeout: 15000 });
+  await page.getByTestId("measure-particle-sensors").click();
+  await page.getByTestId("particle-sensor-reading").waitFor({timeout:15000});
+  await page.getByTestId("particle-sensor-overlay").waitFor({timeout:15000});
+  await page.getByRole("button",{name:"Hide sensor overlay",exact:true}).click();
+
   await page.getByTestId("isolate-particle").check();
   await page.waitForTimeout(400);
   if (!(await page.getByTestId("isolate-particle").isChecked())) throw new Error("Individual isolation failed");
@@ -504,6 +509,24 @@ try {
   const traitSamples = [0,1,2].map(cohort => traitProbe?.activePositions?.find(p => p[3] === cohort));
   const dragSamples = [0,1,2].map(cohort => dragProbe?.activePositions?.find(p => p[3] === cohort));
   if (!traitProbe || traitProbe.activeAfter !== 3 || traitSamples.some(p => !p) || velocityDelta(traitSamples[0], traitSamples[1]) <= 0.0001 || velocityDelta(traitSamples[1], traitSamples[2]) > 0.00001 || !silent || !emitting || silent.fieldDensitySum !== 0 || !(emitting.fieldDensitySum > 0) || !dragProbe || dragProbe.activeAfter !== 3 || dragSamples.some(p => !p) || Math.abs(dragSamples[0][6] - 0.01) > 0.00001 || Math.abs(dragSamples[1][6] - 0.02) > 0.00001 || velocityDelta(dragSamples[1], dragSamples[2]) > 0.00001) throw new Error("Independent cohort trait regression");
+  const sensorProbe = await probeMaterial([], {
+    config:{...traitConfig,globalForceMult:0,depositMass:1,sensorDistance:2,sensorAngle:0.25,sensorGain:1,cohortRules:[{cohort:0,coefficients:zeroRule,traits:{sensorDistance:2,sensorGain:1}},{cohort:1,coefficients:lateralRule,traits:{sensorDistance:4,sensorGain:0.5}}]},
+    seedParticles:[{position:[0,0,0],velocity:[0,0,0.02],cohort:0},{position:[0.4,0,0],velocity:[0,0,0.02],cohort:1}], sensorProbes:[0,1,2]
+  });
+  const firstSensor=sensorProbe?.sensorReadings?.[0], secondSensor=sensorProbe?.sensorReadings?.[1];
+  const distanceOf=(tap,reading)=>Math.hypot(...tap.position.map((v,i)=>v-reading.position[i]));
+  if (!firstSensor || !secondSensor || sensorProbe.sensorReadings[2]!==null ||
+      !firstSensor.authoredRule || !secondSensor.authoredRule ||
+      firstSensor.taps.length!==4 || secondSensor.taps.length!==4 ||
+      firstSensor.taps.some(t=>Math.abs(distanceOf(t,firstSensor)-0.02)>0.00001) ||
+      secondSensor.taps.some(t=>Math.abs(distanceOf(t,secondSensor)-0.04)>0.00001) ||
+      Math.abs(firstSensor.sensorScaling-19.4275)>0.00001 || Math.abs(secondSensor.sensorScaling-19.4275/2)>0.00001 ||
+      firstSensor.rule.flatMap(r=>[...r.frequency,...r.amplitude]).some(v=>v!==0) ||
+      !secondSensor.rule.flatMap(r=>[...r.frequency,...r.amplitude]).some(v=>v!==0) ||
+      !firstSensor.taps.some(t=>t.density>0) || firstSensor.force.some(v=>v!==0) || secondSensor.force.some(v=>v!==0)) throw new Error("Sensor geometry, authored coefficients, field sampling or vacant ID regression");
+  report.sensorInspection={first:firstSensor,second:secondSensor};
+  console.log("SENSOR_INSPECTION "+JSON.stringify(report.sensorInspection));
+  await save();
   const metabolicConfig = { ...traitConfig, width: 64, height: 64, depth: 64, globalForceMult: 0, cohortRules: [{ cohort: 0, coefficients: zeroRule }], metabolism: { enabled: true, initialFood: 1, initialEnergy: 0.25, basalCost: 0, movementCost: 0, intake: 1, replenishment: 0 } };
   const fedSeeds = [0, 1].map(() => ({ position: [0,0,0], velocity: [0,0,0.001], cohort: 0 }));
   const foodOptions = { config: metabolicConfig, seedParticles: fedSeeds, initialPopulationFraction: 0, steps: 1, measureMetabolism: true };
