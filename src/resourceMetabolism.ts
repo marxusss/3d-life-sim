@@ -1,3 +1,4 @@
+import { CONTACT_GRID_SIDE, CONTACT_WORDS, contactBondShader, readContactBond, type ContactBond } from "./contactBonds";
 import { decodeBehavioralGenome, GENOME_WORDS, NEUTRAL_GENES, type BehavioralGenome } from "./behavioralGenome";
 import { foodSliceGeometry, packFoodSlice, foodSliceShader, type FoodSlice, type FoodSliceAxis } from "./foodSlice";
 import { MAX_WORLD_FORCES, isBoxWorldObject, isFoodRegion, worldObjectQuaternion, type WorldForce } from "./worldForces";
@@ -31,6 +32,10 @@ export type MetabolismConfig = {
   genomeMutationMagnitude?: number;
   sensorAdaptation?: number;
   sensorMemoryRetention?: number;
+  contactBondStrength?: number;
+  contactFormationRange?: number;
+  contactRestLength?: number;
+  contactBreakRange?: number;
 };
 
 export const LINEAGE_WORDS = 4;
@@ -41,8 +46,8 @@ export const ACTIVITY_BINS = 10;
 export function activityBin(activity: number): number {
   return Math.min(ACTIVITY_BINS - 1, Math.max(0, Math.floor((activity - 0.5) * ACTIVITY_BINS)));
 }
-export type MetabolismState = { energy: Uint32Array; food: Uint32Array; lineage?: Uint32Array; activity?: Uint32Array; genome?: Uint32Array };
-export type LifetimeRecord = { slotId: number; lifetime: number; parentSlotId: number | null; parentLifetime: number | null; generation: number; energyUnits: number; metabolicActivity?: number; behavioralGenome?: BehavioralGenome };
+export type MetabolismState = { energy: Uint32Array; food: Uint32Array; lineage?: Uint32Array; activity?: Uint32Array; genome?: Uint32Array; contacts?: Uint32Array };
+export type LifetimeRecord = { slotId: number; lifetime: number; parentSlotId: number | null; parentLifetime: number | null; generation: number; energyUnits: number; metabolicActivity?: number; behavioralGenome?: BehavioralGenome; contactBond?: ContactBond };
 
 export function readLifetime(state: MetabolismState, slotId: number): LifetimeRecord | null {
   if (!state.lineage || !Number.isInteger(slotId) || slotId < 0 || slotId >= state.energy.length) return null;
@@ -50,21 +55,21 @@ export function readLifetime(state: MetabolismState, slotId: number): LifetimeRe
   const lifetime = state.lineage[offset];
   if (!lifetime || !state.energy[slotId]) return null;
   const parent = state.lineage[offset + 1];
-  return { slotId, lifetime, parentSlotId: parent ? parent - 1 : null, parentLifetime: parent ? state.lineage[offset + 2] : null, generation: state.lineage[offset + 3], energyUnits: state.energy[slotId], ...(state.activity ? { metabolicActivity: (state.activity[slotId] || ACTIVITY_UNIT) / ACTIVITY_UNIT } : {}), ...(state.genome && state.genome[offset] === lifetime ? {behavioralGenome:decodeBehavioralGenome(state.genome,offset)!}: {}) };
+  return { slotId, lifetime, parentSlotId: parent ? parent - 1 : null, parentLifetime: parent ? state.lineage[offset + 2] : null, generation: state.lineage[offset + 3], energyUnits: state.energy[slotId], ...(state.activity ? { metabolicActivity: (state.activity[slotId] || ACTIVITY_UNIT) / ACTIVITY_UNIT } : {}), ...(state.genome && state.genome[offset] === lifetime ? {behavioralGenome:decodeBehavioralGenome(state.genome,offset)!}: {}),...(readContactBond(state.contacts,slotId,lifetime)?{contactBond:readContactBond(state.contacts,slotId,lifetime)!}:{}) };
 }
 
 export const defaultMetabolism: MetabolismConfig = {
-  enabled: false, initialFood: 1, initialEnergy: 0.5, basalCost: 0.005, movementCost: 0.2, intake: 0.02, replenishment: 0.001, diffusion: 0, reproduction: false, reproductionThreshold: 0.9, offspringEnergy: 0.3, mutationProbability: 0, mutationMagnitude: 0.1, bondStrength: 0, bondRestLength: 0.025, bondRange: 0.15, replenishmentCycleAmplitude: 0, replenishmentCyclePeriod: 120, dormancyThreshold: 0, dormancyMotionRate: 0, dormancyBasalRate: 0.1, behavioralGenomes:false,genomeMutationProbability:0,genomeMutationMagnitude:0.1,sensorAdaptation:0,sensorMemoryRetention:0.8
+  enabled: false, initialFood: 1, initialEnergy: 0.5, basalCost: 0.005, movementCost: 0.2, intake: 0.02, replenishment: 0.001, diffusion: 0, reproduction: false, reproductionThreshold: 0.9, offspringEnergy: 0.3, mutationProbability: 0, mutationMagnitude: 0.1, bondStrength: 0, bondRestLength: 0.025, bondRange: 0.15, replenishmentCycleAmplitude: 0, replenishmentCyclePeriod: 120, dormancyThreshold: 0, dormancyMotionRate: 0, dormancyBasalRate: 0.1, behavioralGenomes:false,genomeMutationProbability:0,genomeMutationMagnitude:0.1,sensorAdaptation:0,sensorMemoryRetention:0.8,contactBondStrength:0,contactFormationRange:0.06,contactRestLength:0.03,contactBreakRange:0.12
 };
 
 export function sanitizeMetabolism(value: unknown): MetabolismConfig {
   const source = value && typeof value === "object" ? value as Record<string, unknown> : {};
-  const bounded = (key: "initialFood" | "initialEnergy" | "basalCost" | "movementCost" | "intake" | "replenishment" | "diffusion" | "reproductionThreshold" | "offspringEnergy" | "mutationProbability" | "mutationMagnitude" | "bondStrength" | "bondRestLength" | "bondRange" | "replenishmentCycleAmplitude" | "dormancyThreshold" | "dormancyMotionRate" | "dormancyBasalRate" | "genomeMutationProbability" | "genomeMutationMagnitude" | "sensorAdaptation" | "sensorMemoryRetention", max = 1) => {
+  const bounded = (key: "initialFood" | "initialEnergy" | "basalCost" | "movementCost" | "intake" | "replenishment" | "diffusion" | "reproductionThreshold" | "offspringEnergy" | "mutationProbability" | "mutationMagnitude" | "bondStrength" | "bondRestLength" | "bondRange" | "replenishmentCycleAmplitude" | "dormancyThreshold" | "dormancyMotionRate" | "dormancyBasalRate" | "genomeMutationProbability" | "genomeMutationMagnitude" | "sensorAdaptation" | "sensorMemoryRetention" | "contactBondStrength" | "contactFormationRange" | "contactRestLength" | "contactBreakRange", max = 1) => {
     const n = source[key];
     return typeof n === "number" && Number.isFinite(n) ? Math.max(0, Math.min(max, n)) : defaultMetabolism[key]!;
   };
   const period = typeof source.replenishmentCyclePeriod === "number" ? Math.floor(source.replenishmentCyclePeriod) : NaN;
-  return { enabled: source.enabled === true, initialFood: bounded("initialFood"), initialEnergy: bounded("initialEnergy"), basalCost: bounded("basalCost"), movementCost: bounded("movementCost", 4), intake: bounded("intake"), replenishment: bounded("replenishment"), diffusion: bounded("diffusion"), reproduction: source.reproduction === true, reproductionThreshold: bounded("reproductionThreshold"), offspringEnergy: bounded("offspringEnergy"), mutationProbability: bounded("mutationProbability"), mutationMagnitude: bounded("mutationMagnitude"), bondStrength: bounded("bondStrength"), bondRestLength: bounded("bondRestLength"), bondRange: Math.max(bounded("bondRestLength"), bounded("bondRange")), replenishmentCycleAmplitude: bounded("replenishmentCycleAmplitude"), replenishmentCyclePeriod: Number.isSafeInteger(period) && period >= 2 ? period : defaultMetabolism.replenishmentCyclePeriod, dormancyThreshold: bounded("dormancyThreshold"), dormancyMotionRate: bounded("dormancyMotionRate"), dormancyBasalRate: bounded("dormancyBasalRate"),behavioralGenomes:source.behavioralGenomes===true,genomeMutationProbability:bounded("genomeMutationProbability"),genomeMutationMagnitude:bounded("genomeMutationMagnitude"),sensorAdaptation:bounded("sensorAdaptation"),sensorMemoryRetention:bounded("sensorMemoryRetention") };
+  return { enabled: source.enabled === true, initialFood: bounded("initialFood"), initialEnergy: bounded("initialEnergy"), basalCost: bounded("basalCost"), movementCost: bounded("movementCost", 4), intake: bounded("intake"), replenishment: bounded("replenishment"), diffusion: bounded("diffusion"), reproduction: source.reproduction === true, reproductionThreshold: bounded("reproductionThreshold"), offspringEnergy: bounded("offspringEnergy"), mutationProbability: bounded("mutationProbability"), mutationMagnitude: bounded("mutationMagnitude"), bondStrength: bounded("bondStrength"), bondRestLength: bounded("bondRestLength"), bondRange: Math.max(bounded("bondRestLength"), bounded("bondRange")), replenishmentCycleAmplitude: bounded("replenishmentCycleAmplitude"), replenishmentCyclePeriod: Number.isSafeInteger(period) && period >= 2 ? period : defaultMetabolism.replenishmentCyclePeriod, dormancyThreshold: bounded("dormancyThreshold"), dormancyMotionRate: bounded("dormancyMotionRate"), dormancyBasalRate: bounded("dormancyBasalRate"),behavioralGenomes:source.behavioralGenomes===true,genomeMutationProbability:bounded("genomeMutationProbability"),genomeMutationMagnitude:bounded("genomeMutationMagnitude"),sensorAdaptation:bounded("sensorAdaptation"),sensorMemoryRetention:bounded("sensorMemoryRetention"),contactBondStrength:bounded("contactBondStrength"),contactFormationRange:bounded("contactFormationRange"),contactRestLength:bounded("contactRestLength"),contactBreakRange:Math.max(bounded("contactFormationRange"),bounded("contactRestLength"),bounded("contactBreakRange")) };
 }
 
 export function metabolicMotionEnabled(settings: MetabolismConfig): boolean {
@@ -147,6 +152,7 @@ struct Params {
   bond: vec4f,
   dormancy: vec4f,
   genome_settings: vec4f,
+  contact:vec4f,
 }
 @group(0) @binding(0) var<storage, read_write> agents: array<Particle>;
 @group(0) @binding(1) var<storage, read> old_agents: array<Particle>;
@@ -450,6 +456,10 @@ export class ResourceMetabolism {
   private portalSyncBuffer?: GPUBuffer;
   private portalSyncGroups: GPUBindGroup[] = [];
   private bondPipelines: GPUComputePipeline[] = [];
+  private contactBuffers?:GPUBuffer[];
+  private contactGrid?:GPUBuffer;
+  private contactPipelines:GPUComputePipeline[]=[];
+  private contactGroups:GPUBindGroup[][]=[];
   private bondScratch?: { positions: GPUBuffer; impulses: GPUBuffer }[];
   private bondGroups: { current: GPUBuffer; ids: GPUBuffer; groups: GPUBindGroup[] }[][] = [];
   private diffusionPipelines: GPUComputePipeline[] = [];
@@ -468,8 +478,8 @@ export class ResourceMetabolism {
     new Uint32Array(this.food.getMappedRange()).fill(resourceUnits(settings.initialFood));
     this.food.unmap();
     this.counts = device.createBuffer({ size: this.voxelCount * 8, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-    this.uniforms = Array.from({ length: chunks.length }, () => device.createBuffer({ size: 112, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }));
-    this.fieldUniform = device.createBuffer({ size: 112, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.uniforms = Array.from({ length: chunks.length }, () => device.createBuffer({ size: 128, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }));
+    this.fieldUniform = device.createBuffer({ size: 128, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.foodRegionUniform = device.createBuffer({ size: FOOD_REGION_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   }
 
@@ -489,7 +499,7 @@ export class ResourceMetabolism {
   }
 
   private params(count: number, settings: MetabolismConfig, elapsed: number, tick: number, offset = 0): Uint32Array {
-    const data = new Uint32Array(28);
+    const data = new Uint32Array(32);
     data.set([this.dims.width, this.dims.height, this.dims.depth, count, resourceUnits(settings.initialEnergy), resourceUnits(settings.basalCost * elapsed), resourceUnits(settings.intake * elapsed), resourceUnits(replenishmentAtTick(settings, tick) * elapsed)]);
     new Float32Array(data.buffer).set([settings.movementCost, elapsed], 8);
     data.set([resourceUnits(settings.reproductionThreshold ?? 0.9), settings.reproduction ? resourceUnits(settings.offspringEnergy ?? 0.3) : 0, tick >>> 0, offset], 10);
@@ -498,6 +508,7 @@ export class ResourceMetabolism {
     new Float32Array(data.buffer).set([settings.bondStrength ?? 0, settings.bondRestLength ?? 0.025, Math.max(settings.bondRestLength ?? 0.025, settings.bondRange ?? 0.15), 0], 16);
     new Float32Array(data.buffer).set([resourceUnits(settings.dormancyThreshold ?? 0) / RESOURCE_UNIT, settings.dormancyMotionRate ?? 0, settings.dormancyBasalRate ?? 0.1, 0], 20);
     new Float32Array(data.buffer).set([settings.genomeMutationProbability??0,settings.genomeMutationMagnitude??0.1,settings.sensorAdaptation??0,settings.sensorMemoryRetention??0.8],24);
+    new Float32Array(data.buffer).set([settings.contactFormationRange??0.06,settings.contactRestLength??0.03,settings.contactBreakRange??0.12,settings.contactBondStrength??0],28);
     return data;
   }
 
@@ -575,7 +586,43 @@ export class ResourceMetabolism {
     return entry;
   }
 
-  private encodeBonds(encoder: GPUCommandEncoder, chunks: Chunk[]): void {
+  async ensureContactBonds(settings:MetabolismConfig):Promise<void>{
+    if(!(settings.contactBondStrength!>0)){
+      this.releaseContacts();return;
+    }
+    if(this.contactBuffers)return;
+    this.contactBuffers=this.chunks.map(chunk=>this.device.createBuffer({size:chunk.count*CONTACT_WORDS*4,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC|GPUBufferUsage.COPY_DST}));
+    this.contactGrid=this.device.createBuffer({size:CONTACT_GRID_SIDE**3*8,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST});
+    try{
+      const module=this.device.createShaderModule({code:shader+contactBondShader});
+      this.contactPipelines=await Promise.all(["validate_contacts","claim_contact_first","claim_contact_second","form_contacts","contact_impulses"].map(entryPoint=>this.device.createComputePipelineAsync({layout:"auto",compute:{module,entryPoint}})));
+    }catch(error){this.releaseContacts();throw error;}
+  }
+
+  private releaseContacts():void{
+    for(const b of this.contactBuffers??[])b.destroy();
+    this.contactGrid?.destroy();this.contactBuffers=undefined;this.contactGrid=undefined;this.contactGroups=[];
+  }
+
+  private encodeContactBonds(encoder:GPUCommandEncoder):void{
+    if(!this.contactBuffers||!this.bondScratch||!this.contactGrid)return;
+    const bind=(binding:number,buffer:GPUBuffer)=>({binding,resource:{buffer}});
+    for(const [i,chunk] of this.chunks.entries()){
+      encoder.clearBuffer(this.contactGrid);
+      if(!this.contactGroups[i]){
+        const base=[bind(6,this.uniforms[i]),bind(7,this.lineage[i]),bind(10,this.bondScratch[i].positions),bind(14,this.contactBuffers[i])];
+        const grid=bind(15,this.contactGrid);
+        const entries=[base,[...base,grid],[...base,grid],[...base,grid],[...base,bind(3,this.energy),bind(11,this.bondScratch[i].impulses)]];
+        this.contactGroups[i]=this.contactPipelines.map((pipeline,j)=>this.device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:entries[j]}));
+      }
+      for(const [j,pipeline] of this.contactPipelines.entries()){
+        const pass=encoder.beginComputePass({label:["Validate contact bonds","Claim first contact","Claim second contact","Form contact bonds","Accumulate contact impulses"][j]});
+        pass.setPipeline(pipeline);pass.setBindGroup(0,this.contactGroups[i][j]);pass.dispatchWorkgroups(Math.ceil(chunk.count/256));pass.end();
+      }
+    }
+  }
+
+  private encodeBonds(encoder: GPUCommandEncoder, chunks: Chunk[],lineageEnabled:boolean): void {
     const scratch = this.bondScratch ?? (this.bondScratch = this.chunks.map(chunk => ({
       positions: this.device.createBuffer({ size: chunk.count * 16, usage: GPUBufferUsage.STORAGE }),
       impulses: this.device.createBuffer({ size: chunk.count * 12, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
@@ -596,6 +643,8 @@ export class ResourceMetabolism {
       return groups;
     });
     for (let stage = 0; stage < this.bondPipelines.length; stage++) {
+      if(stage===1&&!lineageEnabled)continue;
+      if(stage===2&&this.contactBuffers)this.encodeContactBonds(encoder);
       const pass = encoder.beginComputePass({ label: ["gather lifetime positions", "accumulate elastic impulses", "apply elastic impulses"][stage] });
       pass.setPipeline(this.bondPipelines[stage]);
       for (const [i, chunk] of chunks.entries()) {
@@ -656,7 +705,7 @@ export class ResourceMetabolism {
       }
       birth.end();
     }
-    if ((settings.bondStrength ?? 0) > 0) this.encodeBonds(encoder, chunks);
+    if ((settings.bondStrength ?? 0) > 0||this.contactBuffers) this.encodeBonds(encoder,chunks,(settings.bondStrength??0)>0);
     this.replenishGroup ??= this.device.createBindGroup({ layout: this.replenishPipeline.getBindGroupLayout(0), entries: [
       { binding: 4, resource: { buffer: this.food } }, { binding: 5, resource: { buffer: this.counts } }, { binding: 6, resource: { buffer: this.fieldUniform } }
     ] });
@@ -739,8 +788,9 @@ export class ResourceMetabolism {
     if (index < 0) return null;
     const [energy, ancestry, activity] = await Promise.all([this.read(this.energy, id * 4, 4), this.read(this.lineage[index], (id - this.chunks[index].offset) * LINEAGE_WORDS * 4, LINEAGE_WORDS * 4), this.read(this.activity[index], (id - this.chunks[index].offset) * 4, 4)]);
     if (!energy[0] || !ancestry[0]) return null;
+    const contact=this.contactBuffers?await this.read(this.contactBuffers[index],(id-this.chunks[index].offset)*CONTACT_WORDS*4,CONTACT_WORDS*4):undefined;
     const genes=this.genomeBuffers?await this.read(this.genomeBuffers[index],(id-this.chunks[index].offset)*GENOME_WORDS*4,GENOME_WORDS*4):undefined;
-    return { slotId: id, lifetime: ancestry[0], parentSlotId: ancestry[1] ? ancestry[1] - 1 : null, parentLifetime: ancestry[1] ? ancestry[2] : null, generation: ancestry[3], energyUnits: energy[0], metabolicActivity: (activity[0] || ACTIVITY_UNIT) / ACTIVITY_UNIT, ...(genes && genes[0]===ancestry[0]?{behavioralGenome:decodeBehavioralGenome(genes,0)!}:{}) };
+    return { slotId: id, lifetime: ancestry[0], parentSlotId: ancestry[1] ? ancestry[1] - 1 : null, parentLifetime: ancestry[1] ? ancestry[2] : null, generation: ancestry[3], energyUnits: energy[0], metabolicActivity: (activity[0] || ACTIVITY_UNIT) / ACTIVITY_UNIT, ...(genes && genes[0]===ancestry[0]?{behavioralGenome:decodeBehavioralGenome(genes,0)!}:{}),...(readContactBond(contact,0,ancestry[0])?{contactBond:readContactBond(contact,0,ancestry[0])!}:{}) };
   }
 
   async capture(): Promise<MetabolismState> {
@@ -751,7 +801,9 @@ export class ResourceMetabolism {
     for (const [i, buffer] of this.activity.entries()) activity.set(await this.read(buffer), this.chunks[i].offset);
     const genome=this.genomeBuffers?new Uint32Array(this.dims.particleCount*GENOME_WORDS):undefined;
     if(genome)for(const [i,b] of this.genomeBuffers!.entries())genome.set(await this.read(b),this.chunks[i].offset*GENOME_WORDS);
-    return { energy, food, lineage, activity, ...(genome?{genome}:{}) };
+    const contacts=this.contactBuffers?new Uint32Array(this.dims.particleCount*CONTACT_WORDS):undefined;
+    if(contacts)for(const [i,b] of this.contactBuffers!.entries())contacts.set(await this.read(b),this.chunks[i].offset*CONTACT_WORDS);
+    return { energy, food, lineage, activity, ...(genome?{genome}:{}),...(contacts?{contacts}:{}) };
   }
 
   restore(state: MetabolismState): void {
@@ -761,6 +813,10 @@ export class ResourceMetabolism {
     if (state.activity) {
       if (state.activity.length !== this.dims.particleCount) throw new Error("Activity snapshot dimensions do not match");
       for (const [i, chunk] of this.chunks.entries()) this.device.queue.writeBuffer(this.activity[i], 0, new Uint32Array(state.activity.subarray(chunk.offset, chunk.offset + chunk.count)));
+    }
+    if(state.contacts){
+      if(!this.contactBuffers||state.contacts.length!==this.dims.particleCount*CONTACT_WORDS)throw new Error('Contact snapshot dimensions do not match');
+      for(const [i,chunk] of this.chunks.entries())this.device.queue.writeBuffer(this.contactBuffers[i],0,new Uint32Array(state.contacts.subarray(chunk.offset*CONTACT_WORDS,(chunk.offset+chunk.count)*CONTACT_WORDS)));
     }
     if(state.genome){
       if(!this.genomeBuffers||state.genome.length!==this.dims.particleCount*GENOME_WORDS)throw new Error('Genome snapshot dimensions do not match');
@@ -773,6 +829,7 @@ export class ResourceMetabolism {
   }
 
   destroy(): void {
+    this.releaseContacts();
     this.releaseGenomes();
     for (const buffer of [this.energy, ...this.lineage, ...this.activity, this.food, this.counts, this.fieldUniform, this.foodRegionUniform, ...this.uniforms]) buffer.destroy();
     this.motionUniform?.destroy();
