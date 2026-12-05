@@ -800,6 +800,24 @@ try {
   const persisted=await probeMaterial([],{...ruptureOptions,settleSteps:4});
   const ruptured=await probeMaterial([],{...ruptureOptions,settleSteps:8});
   if(!formed?.metabolismStats?.lifetimes?.every(l=>l.contactBond)||!persisted?.metabolismStats?.lifetimes?.every(l=>l.contactBond)||ruptured?.metabolismStats?.lifetimes?.some(l=>l.contactBond))throw new Error("Contact persistence and rupture regression");
+  const encounterSettings={...reproductiveSettings,reproduction:false,predationRate:0.25,predationRange:0.1};
+  const encounterOptions={...birthOptions,config:{...birthConfig,metabolism:encounterSettings},seedParticles:[
+    {position:[0.015,0.02,0.02],velocity:[0,0,0],cohort:0,storedEnergy:0.25},
+    {position:[0.035,0.02,0.02],velocity:[0,0,0],cohort:1,storedEnergy:0.5}
+  ]};
+  const encounter=await probeMaterial([],encounterOptions);
+  const killed=await probeMaterial([],{...encounterOptions,settleSteps:1});
+  const replayEncounter=await probeMaterial([],{...encounterOptions,settleSteps:1,snapshotRoundTrip:true});
+  const separated=await probeMaterial([],{...encounterOptions,seedParticles:[encounterOptions.seedParticles[0],{...encounterOptions.seedParticles[1],position:[0.5,0.02,0.02]}]});
+  const energies=r=>r?.metabolismStats?.lifetimes?.map(l=>l.energyUnits).sort((a,b)=>a-b);
+  if(JSON.stringify(energies(encounter))!==JSON.stringify([16384,32768])||JSON.stringify(energies(killed))!==JSON.stringify([49152])||JSON.stringify(killed?.metabolismStats)!==JSON.stringify(replayEncounter?.metabolismStats)||JSON.stringify(energies(separated))!==JSON.stringify([16384,32768]))throw new Error("Predation transfer, death, range or replay regression");
+  const specialization=await probeMaterial([],{...encounterOptions,config:{...birthConfig,metabolism:{...reproductiveSettings,reproduction:false,differentiationThreshold:0.6,differentiationHysteresis:0.1}},seedParticles:[
+    {...encounterOptions.seedParticles[0],storedEnergy:0.8},
+    {...encounterOptions.seedParticles[1],storedEnergy:0.2}
+  ]});
+  if(specialization?.activePositions?.length!==2||specialization.activePositions[0][3]!==1||specialization.activePositions[1][3]!==0||specialization.metabolismStats?.lifetimes?.some(l=>l.lifetime!==1))throw new Error("Reversible cohort differentiation regression");
+  report.predation={encounter,killed,replay:replayEncounter,separated,specialization};
+  console.log("PREDATION_DIFFERENTIATION "+JSON.stringify(report.predation));
   report.contactBonds={contact,formed,persisted,ruptured,replay:contactReplay};
   console.log("CONTACT_BONDS "+JSON.stringify(report.contactBonds));
   await save();
