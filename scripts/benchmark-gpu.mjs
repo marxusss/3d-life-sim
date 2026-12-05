@@ -585,16 +585,17 @@ try {
   const dragSamples = [0,1,2].map(cohort => dragProbe?.activePositions?.find(p => p[3] === cohort));
   if (!traitProbe || traitProbe.activeAfter !== 3 || traitSamples.some(p => !p) || velocityDelta(traitSamples[0], traitSamples[1]) <= 0.0001 || velocityDelta(traitSamples[1], traitSamples[2]) > 0.00001 || !silent || !emitting || silent.fieldDensitySum !== 0 || !(emitting.fieldDensitySum > 0) || !dragProbe || dragProbe.activeAfter !== 3 || dragSamples.some(p => !p) || Math.abs(dragSamples[0][6] - 0.01) > 0.00001 || Math.abs(dragSamples[1][6] - 0.02) > 0.00001 || velocityDelta(dragSamples[1], dragSamples[2]) > 0.00001) throw new Error("Independent cohort trait regression");
   const sensorProbe = await probeMaterial([], {
-    config:{...traitConfig,globalForceMult:0,depositMass:1,sensorDistance:2,sensorAngle:0.25,sensorGain:1,cohortRules:[{cohort:0,coefficients:zeroRule,traits:{sensorDistance:2,sensorGain:1}},{cohort:1,coefficients:lateralRule,traits:{sensorDistance:4,sensorGain:0.5}}]},
+    config:{...traitConfig,globalForceMult:0,depositMass:1,sensorDistance:2,sensorAngle:0.25,sensorGain:1,cohortRules:[{cohort:0,coefficients:zeroRule,traits:{sensorDistance:2,sensorGain:1}},{cohort:1,coefficients:lateralRule,traits:{sensorDistance:3,sensorGain:0.5}}]},
     seedParticles:[{position:[0,0,0],velocity:[0,0,0.02],cohort:0},{position:[0.4,0,0],velocity:[0,0,0.02],cohort:1}], sensorProbes:[0,1,2]
   });
   const firstSensor=sensorProbe?.sensorReadings?.[0], secondSensor=sensorProbe?.sensorReadings?.[1];
+  console.log("SENSOR_INSPECTION_RAW "+JSON.stringify(sensorProbe?.sensorReadings));
   const distanceOf=(tap,reading)=>Math.hypot(...tap.position.map((v,i)=>v-reading.position[i]));
   if (!firstSensor || !secondSensor || sensorProbe.sensorReadings[2]!==null ||
       !firstSensor.authoredRule || !secondSensor.authoredRule ||
       firstSensor.taps.length!==4 || secondSensor.taps.length!==4 ||
       firstSensor.taps.some(t=>Math.abs(distanceOf(t,firstSensor)-0.02)>0.00001) ||
-      secondSensor.taps.some(t=>Math.abs(distanceOf(t,secondSensor)-0.04)>0.00001) ||
+      secondSensor.taps.some(t=>Math.abs(distanceOf(t,secondSensor)-0.03)>0.00001) ||
       Math.abs(firstSensor.sensorScaling-19.4275)>0.00001 || Math.abs(secondSensor.sensorScaling-19.4275/2)>0.00001 ||
       firstSensor.rule.flatMap(r=>[...r.frequency,...r.amplitude]).some(v=>v!==0) ||
       !secondSensor.rule.flatMap(r=>[...r.frequency,...r.amplitude]).some(v=>v!==0) ||
