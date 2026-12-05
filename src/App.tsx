@@ -3308,6 +3308,10 @@ export function App() {
     await savePerformanceFile(`world-${tick}.lifesim-world`, blob);
   }, []);
 
+  const exportWorldGraph = useCallback(async (blob: Blob) => {
+    await savePerformanceFile("world-checkpoints.lifesim-branches", blob);
+  }, []);
+
   const loadWorld = useCallback(async (file: Blob) => {
     const snapshot = await decodeWorldSnapshot(file);
     const config = sanitizeLiveConfig(snapshot.state.config);
@@ -4188,7 +4192,7 @@ export function App() {
           <CohortRulePanel cohorts={liveConfig.cohorts} selectedCohort={inspectionCohort} rules={liveConfig.cohortRules ?? []} defaults={liveConfig} update={cohortRules => updateLiveConfig({ cohortRules })} />
         </ControlGroup>
         <ControlGroup title="World snapshots">
-          <WorldSnapshotPanel save={saveWorld} load={loadWorld} capture={captureWorldCheckpoint} exportCheckpoint={exportWorldCheckpoint} />
+          <WorldSnapshotPanel save={saveWorld} load={loadWorld} capture={captureWorldCheckpoint} exportCheckpoint={exportWorldCheckpoint} exportArchive={exportWorldGraph} />
         </ControlGroup>
         <ControlGroup title="Interact">
           <Checkbox label="Inspect Cohorts" checked={inspectionMode} testId="inspection-mode-checkbox" onChange={(enabled) => { inspectionModeRef.current = enabled; setInspectionMode(enabled); if (!enabled) clearPickedParticle(); }} />
