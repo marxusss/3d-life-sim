@@ -36,6 +36,10 @@ export type MetabolismConfig = {
   contactFormationRange?: number;
   contactRestLength?: number;
   contactBreakRange?: number;
+  predationRate?: number;
+  predationRange?: number;
+  differentiationThreshold?: number;
+  differentiationHysteresis?: number;
 };
 
 export const LINEAGE_WORDS = 4;
@@ -59,17 +63,17 @@ export function readLifetime(state: MetabolismState, slotId: number): LifetimeRe
 }
 
 export const defaultMetabolism: MetabolismConfig = {
-  enabled: false, initialFood: 1, initialEnergy: 0.5, basalCost: 0.005, movementCost: 0.2, intake: 0.02, replenishment: 0.001, diffusion: 0, reproduction: false, reproductionThreshold: 0.9, offspringEnergy: 0.3, mutationProbability: 0, mutationMagnitude: 0.1, bondStrength: 0, bondRestLength: 0.025, bondRange: 0.15, replenishmentCycleAmplitude: 0, replenishmentCyclePeriod: 120, dormancyThreshold: 0, dormancyMotionRate: 0, dormancyBasalRate: 0.1, behavioralGenomes:false,genomeMutationProbability:0,genomeMutationMagnitude:0.1,sensorAdaptation:0,sensorMemoryRetention:0.8,contactBondStrength:0,contactFormationRange:0.06,contactRestLength:0.03,contactBreakRange:0.12
+  enabled: false, initialFood: 1, initialEnergy: 0.5, basalCost: 0.005, movementCost: 0.2, intake: 0.02, replenishment: 0.001, diffusion: 0, reproduction: false, reproductionThreshold: 0.9, offspringEnergy: 0.3, mutationProbability: 0, mutationMagnitude: 0.1, bondStrength: 0, bondRestLength: 0.025, bondRange: 0.15, replenishmentCycleAmplitude: 0, replenishmentCyclePeriod: 120, dormancyThreshold: 0, dormancyMotionRate: 0, dormancyBasalRate: 0.1, behavioralGenomes:false,genomeMutationProbability:0,genomeMutationMagnitude:0.1,sensorAdaptation:0,sensorMemoryRetention:0.8,contactBondStrength:0,contactFormationRange:0.06,contactRestLength:0.03,contactBreakRange:0.12,predationRate:0,predationRange:0.06,differentiationThreshold:0,differentiationHysteresis:0.1
 };
 
 export function sanitizeMetabolism(value: unknown): MetabolismConfig {
   const source = value && typeof value === "object" ? value as Record<string, unknown> : {};
-  const bounded = (key: "initialFood" | "initialEnergy" | "basalCost" | "movementCost" | "intake" | "replenishment" | "diffusion" | "reproductionThreshold" | "offspringEnergy" | "mutationProbability" | "mutationMagnitude" | "bondStrength" | "bondRestLength" | "bondRange" | "replenishmentCycleAmplitude" | "dormancyThreshold" | "dormancyMotionRate" | "dormancyBasalRate" | "genomeMutationProbability" | "genomeMutationMagnitude" | "sensorAdaptation" | "sensorMemoryRetention" | "contactBondStrength" | "contactFormationRange" | "contactRestLength" | "contactBreakRange", max = 1) => {
+  const bounded = (key: "initialFood" | "initialEnergy" | "basalCost" | "movementCost" | "intake" | "replenishment" | "diffusion" | "reproductionThreshold" | "offspringEnergy" | "mutationProbability" | "mutationMagnitude" | "bondStrength" | "bondRestLength" | "bondRange" | "replenishmentCycleAmplitude" | "dormancyThreshold" | "dormancyMotionRate" | "dormancyBasalRate" | "genomeMutationProbability" | "genomeMutationMagnitude" | "sensorAdaptation" | "sensorMemoryRetention" | "contactBondStrength" | "contactFormationRange" | "contactRestLength" | "contactBreakRange" | "predationRate" | "predationRange" | "differentiationThreshold" | "differentiationHysteresis", max = 1) => {
     const n = source[key];
     return typeof n === "number" && Number.isFinite(n) ? Math.max(0, Math.min(max, n)) : defaultMetabolism[key]!;
   };
   const period = typeof source.replenishmentCyclePeriod === "number" ? Math.floor(source.replenishmentCyclePeriod) : NaN;
-  return { enabled: source.enabled === true, initialFood: bounded("initialFood"), initialEnergy: bounded("initialEnergy"), basalCost: bounded("basalCost"), movementCost: bounded("movementCost", 4), intake: bounded("intake"), replenishment: bounded("replenishment"), diffusion: bounded("diffusion"), reproduction: source.reproduction === true, reproductionThreshold: bounded("reproductionThreshold"), offspringEnergy: bounded("offspringEnergy"), mutationProbability: bounded("mutationProbability"), mutationMagnitude: bounded("mutationMagnitude"), bondStrength: bounded("bondStrength"), bondRestLength: bounded("bondRestLength"), bondRange: Math.max(bounded("bondRestLength"), bounded("bondRange")), replenishmentCycleAmplitude: bounded("replenishmentCycleAmplitude"), replenishmentCyclePeriod: Number.isSafeInteger(period) && period >= 2 ? period : defaultMetabolism.replenishmentCyclePeriod, dormancyThreshold: bounded("dormancyThreshold"), dormancyMotionRate: bounded("dormancyMotionRate"), dormancyBasalRate: bounded("dormancyBasalRate"),behavioralGenomes:source.behavioralGenomes===true,genomeMutationProbability:bounded("genomeMutationProbability"),genomeMutationMagnitude:bounded("genomeMutationMagnitude"),sensorAdaptation:bounded("sensorAdaptation"),sensorMemoryRetention:bounded("sensorMemoryRetention"),contactBondStrength:bounded("contactBondStrength"),contactFormationRange:bounded("contactFormationRange"),contactRestLength:bounded("contactRestLength"),contactBreakRange:Math.max(bounded("contactFormationRange"),bounded("contactRestLength"),bounded("contactBreakRange")) };
+  return { enabled: source.enabled === true, initialFood: bounded("initialFood"), initialEnergy: bounded("initialEnergy"), basalCost: bounded("basalCost"), movementCost: bounded("movementCost", 4), intake: bounded("intake"), replenishment: bounded("replenishment"), diffusion: bounded("diffusion"), reproduction: source.reproduction === true, reproductionThreshold: bounded("reproductionThreshold"), offspringEnergy: bounded("offspringEnergy"), mutationProbability: bounded("mutationProbability"), mutationMagnitude: bounded("mutationMagnitude"), bondStrength: bounded("bondStrength"), bondRestLength: bounded("bondRestLength"), bondRange: Math.max(bounded("bondRestLength"), bounded("bondRange")), replenishmentCycleAmplitude: bounded("replenishmentCycleAmplitude"), replenishmentCyclePeriod: Number.isSafeInteger(period) && period >= 2 ? period : defaultMetabolism.replenishmentCyclePeriod, dormancyThreshold: bounded("dormancyThreshold"), dormancyMotionRate: bounded("dormancyMotionRate"), dormancyBasalRate: bounded("dormancyBasalRate"),behavioralGenomes:source.behavioralGenomes===true,genomeMutationProbability:bounded("genomeMutationProbability"),genomeMutationMagnitude:bounded("genomeMutationMagnitude"),sensorAdaptation:bounded("sensorAdaptation"),sensorMemoryRetention:bounded("sensorMemoryRetention"),contactBondStrength:bounded("contactBondStrength"),contactFormationRange:bounded("contactFormationRange"),contactRestLength:bounded("contactRestLength"),contactBreakRange:Math.max(bounded("contactFormationRange"),bounded("contactRestLength"),bounded("contactBreakRange")),predationRate:bounded("predationRate"),predationRange:bounded("predationRange"),differentiationThreshold:bounded("differentiationThreshold"),differentiationHysteresis:bounded("differentiationHysteresis") };
 }
 
 export function metabolicMotionEnabled(settings: MetabolismConfig): boolean {
@@ -153,6 +157,8 @@ struct Params {
   dormancy: vec4f,
   genome_settings: vec4f,
   contact:vec4f,
+  predation:vec4f,
+  differentiation:vec4f,
 }
 @group(0) @binding(0) var<storage, read_write> agents: array<Particle>;
 @group(0) @binding(1) var<storage, read> old_agents: array<Particle>;
@@ -287,6 +293,12 @@ fn feed_agents(@builtin(global_invocation_id) gid: vec3u) {
   if (share > 0u) { atomicAdd(&voxel_counts[cell * 2u + 1u], share); }
   let next_energy = remaining + share;
   energy_by_id[identity] = next_energy;
+  if(params.differentiation.x>0.0&&params.differentiation.z>=2.0&&next_energy>0u){
+    let cohort=u32(floor(agents[i].pos_cohort.w));
+    let fraction=f32(next_energy)/f32(CAPACITY);
+    if(cohort==0u&&fraction>=params.differentiation.x){agents[i].pos_cohort.w+=1.0;}
+    else if(cohort==1u&&fraction<max(0.0,params.differentiation.x-params.differentiation.y)){agents[i].pos_cohort.w-=1.0;}
+  }
   if (next_energy == 0u) {
     agents[i].pos_cohort.w = -1.0;
     agents[i].vel_id = vec4f(0.0);
@@ -428,6 +440,43 @@ fn diffuse_y(@builtin(global_invocation_id) gid: vec3u) { diffuse_pair(gid.x, 1u
 fn diffuse_z(@builtin(global_invocation_id) gid: vec3u) { diffuse_pair(gid.x, 2u); }
 `;
 
+const predationShader=`
+@group(0) @binding(14) var<storage,read_write> encounter_grid:array<atomic<u32>>;
+fn encounter_side()->u32{return u32(clamp(ceil(2.0/max(0.00001,params.predation.y)),1.0,${CONTACT_GRID_SIDE}.0));}
+fn encounter_cell(pos:vec3f)->u32{
+  let side=encounter_side();
+  let shift=f32(params.tick%2u)*0.5;
+  let p=vec3u(clamp(floor((pos+vec3f(1.0))*0.5*f32(side)+vec3f(shift)),vec3f(0.0),vec3f(f32(side-1u))));
+  return (p.z*side+p.y)*side+p.x;
+}
+@compute @workgroup_size(256)
+fn claim_predators_and_prey(@builtin(global_invocation_id) gid:vec3u){
+  let i=gid.x;
+  if(i>=params.count||agents[i].pos_cohort.w<0.0||energy_by_id[identities[i]]==0u){return;}
+  let cohort=u32(floor(agents[i].pos_cohort.w));
+  if(cohort>1u){return;}
+  atomicMax(&encounter_grid[encounter_cell(agents[i].pos_cohort.xyz)*2u+cohort],i+1u);
+}
+@compute @workgroup_size(256)
+fn transfer_prey_energy(@builtin(global_invocation_id) gid:vec3u){
+  let cell=gid.x;
+  let side=encounter_side();
+  if(cell>=side*side*side){return;}
+  let hunter=atomicLoad(&encounter_grid[cell*2u]);
+  let prey=atomicLoad(&encounter_grid[cell*2u+1u]);
+  if(hunter==0u||prey==0u){return;}
+  let h=hunter-1u;
+  let p=prey-1u;
+  if(distance(agents[h].pos_cohort.xyz,agents[p].pos_cohort.xyz)>params.predation.y){return;}
+  let hid=identities[h];
+  let pid=identities[p];
+  let transfer=min(min(energy_by_id[pid],CAPACITY-energy_by_id[hid]),u32(round(clamp(params.predation.x*params.elapsed,0.0,1.0)*f32(CAPACITY))));
+  energy_by_id[hid]+=transfer;
+  energy_by_id[pid]-=transfer;
+  if(energy_by_id[pid]==0u){agents[p].pos_cohort.w=-1.0;agents[p].vel_id=vec4f(0.0);}
+}
+`;
+
 export class ResourceMetabolism {
   private readonly energy: GPUBuffer;
   private readonly lineage: GPUBuffer[];
@@ -460,6 +509,9 @@ export class ResourceMetabolism {
   private contactGrid?:GPUBuffer;
   private contactPipelines:GPUComputePipeline[]=[];
   private contactGroups:GPUBindGroup[][]=[];
+  private predationGrid?:GPUBuffer;
+  private predationPipelines?:GPUComputePipeline[];
+  private predationGroups:{current:GPUBuffer;ids:GPUBuffer;groups:GPUBindGroup[]}[][]=[];
   private bondScratch?: { positions: GPUBuffer; impulses: GPUBuffer }[];
   private bondGroups: { current: GPUBuffer; ids: GPUBuffer; groups: GPUBindGroup[] }[][] = [];
   private diffusionPipelines: GPUComputePipeline[] = [];
@@ -478,8 +530,8 @@ export class ResourceMetabolism {
     new Uint32Array(this.food.getMappedRange()).fill(resourceUnits(settings.initialFood));
     this.food.unmap();
     this.counts = device.createBuffer({ size: this.voxelCount * 8, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-    this.uniforms = Array.from({ length: chunks.length }, () => device.createBuffer({ size: 128, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }));
-    this.fieldUniform = device.createBuffer({ size: 128, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.uniforms = Array.from({ length: chunks.length }, () => device.createBuffer({ size: 160, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }));
+    this.fieldUniform = device.createBuffer({ size: 160, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.foodRegionUniform = device.createBuffer({ size: FOOD_REGION_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   }
 
@@ -498,8 +550,8 @@ export class ResourceMetabolism {
     }
   }
 
-  private params(count: number, settings: MetabolismConfig, elapsed: number, tick: number, offset = 0): Uint32Array {
-    const data = new Uint32Array(32);
+  private params(count: number, settings: MetabolismConfig, elapsed: number, tick: number, offset = 0, cohorts = 1): Uint32Array {
+    const data = new Uint32Array(40);
     data.set([this.dims.width, this.dims.height, this.dims.depth, count, resourceUnits(settings.initialEnergy), resourceUnits(settings.basalCost * elapsed), resourceUnits(settings.intake * elapsed), resourceUnits(replenishmentAtTick(settings, tick) * elapsed)]);
     new Float32Array(data.buffer).set([settings.movementCost, elapsed], 8);
     data.set([resourceUnits(settings.reproductionThreshold ?? 0.9), settings.reproduction ? resourceUnits(settings.offspringEnergy ?? 0.3) : 0, tick >>> 0, offset], 10);
@@ -509,6 +561,8 @@ export class ResourceMetabolism {
     new Float32Array(data.buffer).set([resourceUnits(settings.dormancyThreshold ?? 0) / RESOURCE_UNIT, settings.dormancyMotionRate ?? 0, settings.dormancyBasalRate ?? 0.1, 0], 20);
     new Float32Array(data.buffer).set([settings.genomeMutationProbability??0,settings.genomeMutationMagnitude??0.1,settings.sensorAdaptation??0,settings.sensorMemoryRetention??0.8],24);
     new Float32Array(data.buffer).set([settings.contactFormationRange??0.06,settings.contactRestLength??0.03,settings.contactBreakRange??0.12,settings.contactBondStrength??0],28);
+    new Float32Array(data.buffer).set([settings.predationRate??0,settings.predationRange??0.06,cohorts,0],32);
+    new Float32Array(data.buffer).set([settings.differentiationThreshold??0,settings.differentiationHysteresis??0.1,cohorts,0],36);
     return data;
   }
 
@@ -599,6 +653,35 @@ export class ResourceMetabolism {
     }catch(error){this.releaseContacts();throw error;}
   }
 
+  async ensurePredation(settings:MetabolismConfig):Promise<void>{
+    if(!(settings.predationRate!>0)){
+      this.predationGrid?.destroy();this.predationGrid=undefined;this.predationGroups=[];return;
+    }
+    if(this.predationGrid)return;
+    this.predationGrid=this.device.createBuffer({size:CONTACT_GRID_SIDE**3*8,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST});
+    try{
+      const module=this.device.createShaderModule({code:shader+predationShader});
+      this.predationPipelines=await Promise.all(["claim_predators_and_prey","transfer_prey_energy"].map(entryPoint=>this.device.createComputePipelineAsync({layout:"auto",compute:{module,entryPoint}})));
+    }catch(error){this.predationGrid.destroy();this.predationGrid=undefined;throw error;}
+  }
+
+  private encodePredation(encoder:GPUCommandEncoder,chunks:Chunk[]):void{
+    if(!this.predationGrid||!this.predationPipelines)return;
+    for(const [i,chunk] of chunks.entries()){
+      encoder.clearBuffer(this.predationGrid);
+      const cache=this.predationGroups[i]??(this.predationGroups[i]=[]);
+      let entry=cache.find(g=>g.current===chunk.current&&g.ids===chunk.ids);
+      if(!entry){
+        const shared=[{binding:0,resource:{buffer:chunk.current}},{binding:2,resource:{buffer:chunk.ids}},{binding:3,resource:{buffer:this.energy}},{binding:6,resource:{buffer:this.uniforms[i]}},{binding:14,resource:{buffer:this.predationGrid}}];
+        entry={current:chunk.current,ids:chunk.ids,groups:this.predationPipelines.map(pipeline=>this.device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:shared}))};cache.push(entry);
+      }
+      for(const [j,pipeline] of this.predationPipelines.entries()){
+        const pass=encoder.beginComputePass({label:j===0?"Claim predator and prey candidates":"Transfer conserved prey energy"});
+        pass.setPipeline(pipeline);pass.setBindGroup(0,entry.groups[j]);pass.dispatchWorkgroups(Math.ceil((j===0?chunk.count:CONTACT_GRID_SIDE**3)/256));pass.end();
+      }
+    }
+  }
+
   private releaseContacts():void{
     for(const b of this.contactBuffers??[])b.destroy();
     this.contactGrid?.destroy();this.contactBuffers=undefined;this.contactGrid=undefined;this.contactGroups=[];
@@ -674,9 +757,9 @@ export class ResourceMetabolism {
     pass.end();
   }
 
-  encode(encoder: GPUCommandEncoder, chunks: Chunk[], settings: MetabolismConfig, elapsed: number, tick: number, forces?: readonly WorldForce[]): void {
+  encode(encoder: GPUCommandEncoder, chunks: Chunk[], settings: MetabolismConfig, elapsed: number, tick: number, forces?: readonly WorldForce[], cohorts = 1): void {
     if (!settings.enabled || elapsed <= 0) return;
-    for (const [i, chunk] of chunks.entries()) this.device.queue.writeBuffer(this.uniforms[i], 0, this.params(chunk.count, settings, elapsed, tick, chunk.offset));
+    for (const [i, chunk] of chunks.entries()) this.device.queue.writeBuffer(this.uniforms[i], 0, this.params(chunk.count, settings, elapsed, tick, chunk.offset, cohorts));
     this.device.queue.writeBuffer(this.fieldUniform, 0, this.params(0, settings, elapsed, tick));
     encoder.clearBuffer(this.counts);
     const groups = chunks.map((chunk, index) => this.chunkGroups(chunk, index));
@@ -694,6 +777,7 @@ export class ResourceMetabolism {
       feed.dispatchWorkgroups(Math.ceil(chunk.count / 256));
     }
     feed.end();
+    if(this.predationGrid&&cohorts>=2)this.encodePredation(encoder,chunks);
     if(this.genomeBuffers)this.encodeGenomeSync(encoder);
     if (settings.reproduction) {
       const birth = encoder.beginComputePass({ label: "energy-funded reproduction" });
@@ -830,6 +914,7 @@ export class ResourceMetabolism {
 
   destroy(): void {
     this.releaseContacts();
+    this.predationGrid?.destroy();this.predationGrid=undefined;this.predationGroups=[];
     this.releaseGenomes();
     for (const buffer of [this.energy, ...this.lineage, ...this.activity, this.food, this.counts, this.fieldUniform, this.foodRegionUniform, ...this.uniforms]) buffer.destroy();
     this.motionUniform?.destroy();
