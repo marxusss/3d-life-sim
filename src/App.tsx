@@ -3051,6 +3051,14 @@ export function App() {
 
     window.__parityReady = false;
     window.__lifesimLoadParityScene = async (spec) => {
+      for (let attempt = 0; renderBusyRef.current && attempt < 120; attempt += 1) {
+        await new Promise<void>(resolve => window.setTimeout(resolve, 16));
+      }
+      if (renderBusyRef.current || replayActiveRef.current) throw new Error("Renderer unavailable for parity capture");
+      renderBusyRef.current = true;
+      try {
+      playingRef.current = false;
+      setPlaying(false);
       const sim = liveRendererRef.current;
       const count = liveConfigRef.current.particleCount;
       // Build the full particle buffer: synthetic in [0..N-1], invisible elsewhere.
@@ -3122,28 +3130,11 @@ export function App() {
       controlsRef.current = nextControls;
       setControls(nextControls);
 
-      // Freeze sim stepping; the render loop will still draw frames.
-      if (playingRef.current) {
-        const btn = document.querySelector('[data-testid="play-toggle"]') as HTMLButtonElement | null;
-        btn?.click();
-      }
-
       const canvas = canvasRef.current;
-      if (canvas) {
-        for (let attempt = 0; renderBusyRef.current && attempt < 30; attempt += 1) {
-          await new Promise<void>(r => window.setTimeout(r, 16));
-        }
-        renderBusyRef.current = true;
-        try {
-          const diagnostics = await liveRendererRef.current.render(canvas, controlsRef.current, overlayRef.current, false, liveConfigRef.current, profileGpu);
-          liveDiagnosticsRef.current = diagnostics;
-          setLiveDiagnostics(diagnostics);
-        } finally {
-          renderBusyRef.current = false;
-        }
-      } else {
-        await new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r())));
-      }
+      if (!canvas) throw new Error("Parity canvas unavailable");
+      const diagnostics = await sim.render(canvas, nextControls, false, false, liveConfigRef.current, profileGpu);
+      liveDiagnosticsRef.current = diagnostics;
+      setLiveDiagnostics(diagnostics);
 
       // Read the persistent HDR scene texture immediately after the deterministic
       // render. This avoids the swap-chain texture lifetime issues that can make
@@ -3174,6 +3165,7 @@ export function App() {
         hdr,
         hdrError
       } as any;
+      } finally { renderBusyRef.current = false; }
     };
     return () => {
       delete window.__lifesimLoadParityScene;
