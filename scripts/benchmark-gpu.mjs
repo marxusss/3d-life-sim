@@ -783,8 +783,8 @@ try {
       !full || full.activeAfter !== 8192 || full.metabolismStats?.energyUnits !== 8192*0.75*u) throw new Error("Energy-funded reproduction or replay regression");
   const contactSettings={...reproductiveSettings,reproduction:false,contactBondStrength:1,contactFormationRange:0.08,contactRestLength:0.02,contactBreakRange:0.1};
   const contactOptions={...birthOptions,config:{...birthConfig,metabolism:contactSettings},seedParticles:[
-    {position:[0.02,0.02,0.02],velocity:[0,0,0.001],cohort:2,storedEnergy:0.5},
-    {position:[0.06,0.02,0.02],velocity:[0,0,0.001],cohort:2,storedEnergy:0.5}
+    {position:[0.05,0.02,0.02],velocity:[0,0,0.001],cohort:2,storedEnergy:0.5},
+    {position:[0.09,0.02,0.02],velocity:[0,0,0.001],cohort:2,storedEnergy:0.5}
   ]};
   const contact=await probeMaterial([],contactOptions);
   const contactReplay=await probeMaterial([],{...contactOptions,settleSteps:1,snapshotRoundTrip:true});
@@ -793,8 +793,8 @@ try {
   const contactVel=contact?.activePositions?.slice().sort((a,b)=>a[0]-b[0]);
   if(!contactLives||contactLives.length!==2||contactLives.some(l=>l.parentSlotId!==null)||contactLives[0].contactBond?.partnerSlotId!==contactLives[1].slotId||contactLives[1].contactBond?.partnerSlotId!==contactLives[0].slotId||!contactVel||contactVel[0][4]<0.019||contactVel[1][4]>-0.019||Math.abs(contactVel[0][4]+contactVel[1][4])>1e-6||JSON.stringify(contactReplay?.metabolismStats)!==JSON.stringify(contactControl?.metabolismStats)||JSON.stringify(contactReplay?.activePositions)!==JSON.stringify(contactControl?.activePositions))throw new Error("Non-kin reciprocal contact or replay regression");
   const ruptureOptions={...contactOptions,config:{...contactOptions.config,metabolism:{...contactSettings,contactBondStrength:0.0001,contactRestLength:0.04,contactBreakRange:0.09}},seedParticles:[
-    {...contactOptions.seedParticles[0],position:[0.025,0.02,0.02],velocity:[-0.005,0,0.001]},
-    {...contactOptions.seedParticles[1],position:[0.055,0.02,0.02],velocity:[0.005,0,0.001]}
+    {...contactOptions.seedParticles[0],position:[0.065,0.02,0.02],velocity:[-0.005,0,0.001]},
+    {...contactOptions.seedParticles[1],position:[0.095,0.02,0.02],velocity:[0.005,0,0.001]}
   ]};
   const formed=await probeMaterial([],ruptureOptions);
   const persisted=await probeMaterial([],{...ruptureOptions,settleSteps:4});
