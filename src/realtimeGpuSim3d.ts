@@ -1808,6 +1808,7 @@ export class RealtimeGpuSim3d {
     }
     if (this.portalState && this.metabolism) await this.metabolism.ensurePortalSync();
     if(this.metabolism && await this.metabolism.ensureBehavioralGenomes(metabolismSettings)){this.metabolicMotionBindGroups={};this.genomeDepositGroups=[];}
+    await this.metabolism?.ensureContactBonds(metabolismSettings);
     const genomes=!!this.metabolism?.behavioralGenomesActive;
     if(genomes && !this.genomeDepositPipelines.length){
       this.genomeDepositPipelines=await Promise.all([liveComputeDepositShader,liveComputeVisualDepositShader].map((code,i)=>this.device!.createComputePipelineAsync({layout:'auto',compute:{module:this.device!.createShaderModule({code:genomeDepositShader(code)}),entryPoint:i?'deposit_visual_particles':'deposit_particles'}})));
