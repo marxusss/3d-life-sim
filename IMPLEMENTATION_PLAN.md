@@ -217,3 +217,7 @@ The roadmap remains open. Verified foundations are not substitutes for these rem
 - Evolution: separate inherited per-lifetime behavioral genomes, adaptive sensors and short-term memory, differentiation, arbitrary contact bond formation and rupture, and additional validated predator/prey and multigeneration experiments.
 
 Retain existing defaults and only advance main after exact source verification. Historical notes marked hardware pending are superseded by later verification sections when those sections explicitly cover the feature.
+
+### Lifetime-aware pin and follow
+
+An inspection selection records the current slot's living lifetime serial under the renderer lock. Pinning binds that serial to a renderer-world epoch, not merely the reusable slot. While pinned, sampled lookups at up to 8 Hz reject dead, replaced, saturated or restored identities, release the pin on world reset or resource subsystem teardown, and optionally center the camera on the current position. Lookup uses the existing GPU reduction in the corresponding particle chunk with identity rather than ray geometry, plus a small lineage readback. No dispatch when unpinned. Individual slot isolation is disabled during pinning to avoid suggesting it is lifetime-filtered in the draw shader. The follow target is sampled, not frame-exact, and lifetime pinning requires resource metabolism. Seeded GPU fixtures test correct identity, stale serial, saturated serial, death and restore epoch. Verification pending.
