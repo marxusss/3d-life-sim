@@ -258,3 +258,23 @@ The editor accepts OBJ, ASCII/binary STL and static embedded GLB 2.0 triangle me
 ### Remaining gates
 
 Latest verified roadmap application source is bc36d237820f5680cf4e2f95abda2816a9a800fb (332/332 tests and GPU suite). Main subsequently received the independent world-gizmo fix 9d76e3f86be113012fb4a673623453ace873fac5. Candidate branches diverge by that independent commit; retain it when integrating and verify the exact combined tree before merging. Further open items include general automatic edit undo, independently controlled pheromone channels, independent inherited behavioral genomes, adaptive sensors and memory, differentiation, contact bonds, further evolution experiments and the remaining performance/native comparison gates. Do not count unverified candidates as completed.
+
+### Independent pheromone channels (candidate)
+
+Four custom channels share the existing ecology buffer when explicitly enabled. Each channel has independent persistence, per-cohort emission and signed attraction/avoidance response. Paint and erase tools act on the selected channel without changing the vector trail or food. Existing legacy ecology rules remain the default. Unit tests and isolated deposit, steering, decay, brush and replay fixtures added; verification pending.
+
+### Inherited lifetime behavior and sensory adaptation (candidate)
+
+Optional sixteen-byte per-lifetime records hold the serial, inherited procedural seed, four packed trait offsets and exponentially retained local density. Offspring inherit the seed and offsets with bounded independently sampled mutation; memory starts empty. The GPU uses the offsets for sensor range, gain, trail emission and variation of the authored/procedural Fourier rule; the inspector uses the same effective rule and exposes the individual record. This is a compact genome relative to the cohort base rule, not an immutable copy of eighty coefficients. Enabled snapshots preserve the genome and memory (version 6). No genome allocation in the disabled case. Unit, inheritance, mutation, adaptation and replay fixtures added; verification pending.
+
+### Non-kin contact bonds (candidate)
+
+Optional deterministic same-bin contact matching admits one reciprocal contact per lifetime within each GPU chunk. Bonds persist outside formation range until rupture distance, death or lifetime replacement; equal-and-opposite fixed-point forces share the lineage spring solver. The contact state is archived in version 7, with reciprocal identity validation. This is bounded approximate contact discovery, not exhaustive cross-chunk neighbor search or arbitrary-valence multicellular topology. Unit and GPU formation, rupture and replay fixtures added; verification pending.
+
+### Predation and energy specialization (candidate)
+
+An opt-in two-pass spatial encounter grid selects at most one hunter/prey pair per bin and chunk, then transfers energy from cohort index 1 to cohort index 0, bounded by prey stock, hunter room and configured rate. No energy is created; depleted prey deactivate before reproduction. A separate opt-in energy threshold and hysteresis reversibly switches between the first two cohort behaviors without changing lineage. Both require at least two cohorts. No predation allocation or dispatch when disabled. Added seeded transfer, death, distance, differentiation and replay fixtures; verification pending. This is controlled local predation and role switching rather than demonstrated open-ended evolution.
+
+### Current verification gate
+
+The old sensor run 47501403821 is queued under a mismatched runner label; corrected integrated sensor run 47502408121 was blocked behind it. The runner workflow requires the MAXPC hostname and RTX 5090. Preserve the independently merged gizmo changes when constructing the combined candidate. General automatic edit history, full representative performance sweeps and native matched comparisons remain open; do not close the roadmap on candidate implementation alone.
