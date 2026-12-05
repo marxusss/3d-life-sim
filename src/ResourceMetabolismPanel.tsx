@@ -22,6 +22,11 @@ export function ResourceMetabolismPanel({ settings, update, inspect }: Props) {
     <label><input type="checkbox" checked={settings.enabled} onChange={event => { setStats(null); setHistory([]); setError(""); update({ ...settings, enabled: event.target.checked }); }} />Enable resource metabolism</label>
     {settings.enabled && <>
       {controls.map(control => <label key={control.key}>{control.label}<input type="range" min={0} max={control.max} step={control.step} value={settings[control.key]} onChange={event => update({ ...settings, [control.key]: Number(event.target.value) })} /><output>{settings[control.key].toFixed(3)}</output></label>)}
+      <label>Replenishment cycle depth<input type="range" min={0} max={1} step={0.01} value={settings.replenishmentCycleAmplitude ?? 0} onChange={event => update({ ...settings, replenishmentCycleAmplitude: Number(event.target.value) })} /><output>{((settings.replenishmentCycleAmplitude ?? 0)*100).toFixed(0)}%</output></label>
+      {(settings.replenishmentCycleAmplitude ?? 0) > 0 && <>
+        <label>Replenishment cycle period (ticks)<input type="number" min={2} step={1} value={settings.replenishmentCyclePeriod ?? 120} onChange={event => { const period = Number(event.target.value); if (Number.isSafeInteger(period) && period >= 2) update({ ...settings, replenishmentCyclePeriod: period }); }} /></label>
+        <p>Global replenishment starts at its configured peak and varies periodically down to the selected trough. Regional sources and sinks remain independent.</p>
+      </>}
       <label>Food diffusion<input type="range" min={0} max={1} step={0.01} value={settings.diffusion ?? 0} onChange={event => update({ ...settings, diffusion: Number(event.target.value) })} /><output>{(settings.diffusion ?? 0).toFixed(2)}</output></label>
       <label><input type="checkbox" checked={settings.reproduction === true} onChange={event => update({ ...settings, reproduction: event.target.checked })} />Enable energy-funded reproduction</label>
       {settings.reproduction && <>
