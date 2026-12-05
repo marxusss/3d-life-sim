@@ -213,6 +213,81 @@ try {
   } finally {
     await stretchPage.close();
   }
+  const parityPage = await browser.newPage({ viewport: { width: 640, height: 480 }, deviceScaleFactor: 1 });
+  report.scanlineParity = [];
+  try {
+    await parityPage.goto(url + "/?skipAppCompute=1&particles=8192&profileGpu=1");
+    await parityPage.waitForFunction(() => window.__lifesimDiagnostics()?.renderer?.renderer === "webgpu-live-3d", null, { timeout: 120000 });
+    await parityPage.evaluate(() => window.__lifesimSetPlaying(false));
+    await parityPage.waitForFunction(() => window.__lifesimDiagnostics()?.playing === false);
+    for (const fixture of [
+      { width: 640, height: 480, count: 64, spread: 0.95, particleSizePx: 2 },
+      { width: 1280, height: 720, count: 4096, spread: 0.30, particleSizePx: 12 }
+    ]) {
+      await parityPage.setViewportSize({ width: fixture.width, height: fixture.height });
+      for (const stretch of [0, 1.4, 3, 6]) {
+        const result = await parityPage.evaluate(async ({ fixture, stretch }) => {
+          let state = 42;
+          const rand = () => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return state / 4294967296; };
+          const particles = Array.from({ length: fixture.count }, (_, i) => {
+            const angle = i * Math.PI * (3 - Math.sqrt(5));
+            return { x: (2*rand()-1)*fixture.spread, y: (2*rand()-1)*fixture.spread, z: (2*rand()-1)*0.4,
+              cohort: i % 4, velocity: [Math.cos(angle)*0.05, Math.sin(angle)*0.05, (2*rand()-1)*0.05] };
+          });
+          const spec = {
+            camera: { yaw: 0, pitch: 0, distance: 3, panX: 0, panY: 0, fov: 60, focusDistance: 1, aperture: 0, dofBlur: 0, dofEnabled: false },
+            particles, seedField: false, inactiveUnused: true,
+            renderControls: { renderLayer: "particles", particleBlendMode: "additive", fastParticleRender: true, particleDensityCutoff: 0, particleDensityNormalize: 0, particleSupportMask: 0, dofEnabled: false, dofDebug: false, ribbonFraction: 0, particleVelocityStretch: stretch > 0, particleStretchMin: stretch, particleStretch: stretch, rayResolution: fixture.height, particleSizePx: fixture.particleSizePx, particleMinPx: 0.5, particleMaxPx: 24, particleGlowCore: 0.4, particleHotCore: 0.3, bloomStrength: 0 }
+          };
+          window.__lifesimSetSplatPrepass(true);
+          window.__lifesimSetComputeSplat(true);
+          const capture = async enabled => {
+            window.__lifesimSetSplatScanline(enabled);
+            const result = await window.__lifesimLoadParityScene(spec);
+            const hdr = result.hdr;
+            if (!hdr || result.hdrError || window.__lifesimDiagnostics()?.renderer?.splatPath !== "compute") throw new Error("Compute HDR capture unavailable: " + result.hdrError);
+            const binary = Uint8Array.from(atob(hdr.pixelsB64), c => c.charCodeAt(0));
+            if (binary.byteLength !== hdr.width * hdr.height * 16) throw new Error("Invalid HDR dimensions");
+            return { width: hdr.width, height: hdr.height, pixels: new Float32Array(binary.buffer) };
+          };
+          const reference = await capture(false);
+          const candidate = await capture(true);
+          const repeated = await capture(false);
+          if (reference.width !== candidate.width || reference.height !== candidate.height ||
+              reference.width !== repeated.width || reference.height !== repeated.height) throw new Error("HDR dimensions changed");
+          let litPixels = 0, differentPixels = 0, repeatDifferentPixels = 0, maxAbsDifference = 0, sumSquare = 0;
+          for (let i = 0; i < reference.pixels.length; i += 4) {
+            let lit = false, different = false, repeatDifferent = false;
+            for (let c = 0; c < 3; c++) {
+              const a = reference.pixels[i+c], b = candidate.pixels[i+c], r = repeated.pixels[i+c];
+              if (![a,b,r].every(Number.isFinite)) throw new Error("Nonfinite HDR sample");
+              lit ||= a > 0.01;
+              different ||= a !== b;
+              repeatDifferent ||= a !== r;
+              const delta = Math.abs(a-b);
+              maxAbsDifference = Math.max(maxAbsDifference,delta);
+              sumSquare += delta*delta;
+            }
+            litPixels += Number(lit);
+            differentPixels += Number(different);
+            repeatDifferentPixels += Number(repeatDifferent);
+          }
+          return { width: reference.width, height: reference.height, litPixels, differentPixels, repeatDifferentPixels, maxAbsDifference, rmse: Math.sqrt(sumSquare/(reference.width*reference.height*3)) };
+        }, { fixture, stretch });
+        if (result.litPixels === 0 || result.repeatDifferentPixels !== 0) throw new Error("HDR reference blank or nondeterministic: " + JSON.stringify(result));
+        const row = { fixture, stretch, ...result, exact: result.differentPixels === 0 };
+        report.scanlineParity.push(row);
+        await save();
+        console.log("SCANLINE_PARITY " + JSON.stringify(row));
+      }
+    }
+  } catch (error) {
+    report.scanlineParityInvalid = String(error);
+    console.log("SCANLINE_PARITY_INVALID " + report.scanlineParityInvalid);
+    await save();
+  } finally {
+    await parityPage.close();
+  }
   for (const ecology of [false, true]) {
     const opts = { particleCount: 8192, steps: 12, config: { width: 32, height: 32, depth: 32, seed: 42, speciesForce: ecology ? 0.5 : 0, predator: 0, alarm: 0, cyclicPursuit: 0 } };
     await setFlags(defaults);
