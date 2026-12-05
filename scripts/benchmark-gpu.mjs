@@ -260,6 +260,48 @@ try {
   report.worldRoundtrip = { exactParticleBytes: true, exactFieldBytes: true, timestep: beforeWorld.manifest.frame };
   console.log("WORLD_ROUNDTRIP " + JSON.stringify(report.worldRoundtrip));
   await save();
+  const checkpointCapture = page.getByTestId("checkpoint-capture");
+  const checkpointSelect = page.getByTestId("checkpoint-select");
+  const worldStatus = page.getByTestId("world-status");
+  const captureCheckpoint = async id => {
+    await checkpointCapture.click();
+    await worldStatus.getByText("Checkpoint captured", { exact: true }).waitFor();
+    if (await checkpointSelect.inputValue() !== String(id)) throw new Error("Unexpected checkpoint ID");
+  };
+  const advanceWorld = async frame => {
+    await page.evaluate(() => window.__lifesimSetPlaying(true));
+    await page.waitForFunction(tick => (window.__lifesimDiagnostics()?.renderer?.timestep ?? 0) > tick + 2, frame);
+    await page.evaluate(() => window.__lifesimSetPlaying(false));
+    await page.waitForFunction(() => window.__lifesimDiagnostics()?.playing === false);
+  };
+  const sameWorld = (a,b) => !!a && !!b && a.fieldB64 === b.fieldB64 && a.particlesB64 === b.particlesB64 && a.manifest.frame === b.manifest.frame;
+  await captureCheckpoint(1);
+  await advanceWorld(afterWorld.manifest.frame);
+  await captureCheckpoint(2);
+  const childWorld = await page.evaluate(() => window.__lifesimCaptureState());
+  await page.getByTestId("checkpoint-undo").click();
+  await worldStatus.getByText("Previous checkpoint restored (paused)", { exact: true }).waitFor();
+  const undone = await page.evaluate(() => window.__lifesimCaptureState());
+  await page.getByTestId("checkpoint-redo").click();
+  await worldStatus.getByText("Next checkpoint restored (paused)", { exact: true }).waitFor();
+  const redone = await page.evaluate(() => window.__lifesimCaptureState());
+  if (!sameWorld(afterWorld, undone) || !sameWorld(childWorld, redone)) throw new Error("Checkpoint undo/redo changed world bytes");
+  await page.getByTestId("checkpoint-undo").click();
+  await worldStatus.getByText("Previous checkpoint restored (paused)", { exact: true }).waitFor();
+  await captureCheckpoint(3);
+  const branchWorld = await page.evaluate(() => window.__lifesimCaptureState());
+  await checkpointSelect.selectOption("2");
+  await page.getByTestId("checkpoint-restore").click();
+  await worldStatus.getByText("Checkpoint restored (paused)", { exact: true }).waitFor();
+  const originalBranch = await page.evaluate(() => window.__lifesimCaptureState());
+  const choices = await checkpointSelect.locator("option").allTextContents();
+  if (!sameWorld(afterWorld, branchWorld) || !sameWorld(childWorld, originalBranch) ||
+      !choices.some(label => label.startsWith("#3") && label.includes("from #1"))) throw new Error("Checkpoint branch lost or changed");
+  await page.getByRole("button", { name: "Clear history", exact: true }).click();
+  await worldStatus.getByText("Checkpoint history cleared", { exact: true }).waitFor();
+  report.checkpointBranches = { exactUndo: true, exactRedo: true, originalBranchRetained: true, choices };
+  console.log("CHECKPOINT_BRANCHES " + JSON.stringify(report.checkpointBranches));
+  await save();
   await page.evaluate(async () => {
     await window.__lifesimLoadParityScene({
       camera: { yaw: 0, pitch: 0, distance: 3, panX: 0, panY: 0, fov: 60, focusDistance: 1, aperture: 0, dofBlur: 0, dofEnabled: false },
