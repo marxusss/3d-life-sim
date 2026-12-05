@@ -5,7 +5,7 @@ import type { WorldState } from "./worldSnapshot";
 import { PARTICLE_STRIDE } from "./particleInspection";
 
 export type EvolutionExperiment = { seed: number; ticks: number; sampleEvery: number; mutationA: number; mutationB: number; magnitude: number; initialFood: number; replenishment: number };
-export type EvolutionSample = { tick: number; population: number; descendants: number; generation: number; meanActivity: number; energy: number; food: number; histogram: number[] };
+export type EvolutionSample = { tick: number; population: number; descendants: number; generation: number; meanActivity: number; energy: number; food: number; histogram: number[]; energyHistogram: number[]; foodHistogram: number[]; recordedStarts: string; recordedEnds: string };
 export type EvolutionTrial = { mutation: number; samples: EvolutionSample[] };
 export type EvolutionComparison = { settings: EvolutionExperiment; a: EvolutionTrial; b: EvolutionTrial };
 
@@ -55,7 +55,7 @@ export async function runEvolutionComparison(input: EvolutionExperiment, control
       const samples: EvolutionSample[] = [];
       const sample = async (tick: number) => {
         const s = await renderer.captureMetabolismStats();
-        samples.push({ tick, population: s.energized, descendants: s.descendants, generation: s.maxGeneration, meanActivity: s.meanActivity, energy: s.energyUnits / RESOURCE_UNIT, food: s.foodUnits / RESOURCE_UNIT, histogram: s.activityHistogram });
+        samples.push({ tick, population: s.energized, descendants: s.descendants, generation: s.maxGeneration, meanActivity: s.meanActivity, energy: s.energyUnits / RESOURCE_UNIT, food: s.foodUnits / RESOURCE_UNIT, histogram: s.activityHistogram, energyHistogram: s.energyHistogram, foodHistogram: s.foodHistogram, recordedStarts: s.recordedStarts, recordedEnds: s.recordedEnds });
       };
       await sample(0);
       for (let tick = 0; tick < settings.ticks;) {
