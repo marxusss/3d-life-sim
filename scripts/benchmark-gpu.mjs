@@ -558,6 +558,28 @@ try {
   await save();
   const xOf=(p,c)=>p?.activePositions?.find(a=>a[3]===c)?.[0];
   if(JSON.stringify(timed?.portalCooldowns)!=="[3,0,3]" || JSON.stringify(cooled?.portalCooldowns)!=="[1,0,1]" || JSON.stringify(cooled)!==JSON.stringify(replayedPortal) || !(xOf(timed,0)>0.4 && xOf(timed,1)<-0.4 && xOf(timed,2)>0.4) || !(xOf(blockedChain,0)>0.4 && xOf(immediateChain,0)<-0.4) || customGateProbe?.activeAfter!==0)throw new Error("Timed portal cooldown, replay or multi-cohort filtering regression");
+  const pheromoneSettings={enabled:true,persistence:[1,0.5,1,0],brushChannel:2,rules:[
+    {cohort:0,emission:[1,0,0,0],response:[0,0,0,0]},
+    {cohort:1,emission:[0,0,0,0],response:[1,0,0,0]},
+    {cohort:2,emission:[0,0,0,0],response:[-1,0,0,0]},
+    {cohort:3,emission:[0,0,0,0],response:[0,1,0,0]}
+  ]};
+  const pheromoneConfig={...portalConfig,width:32,height:32,depth:32,depositMass:0,pheromones:pheromoneSettings};
+  const seeds=[{position:[3/32,1/32,1/32],velocity:[0,0,0.02],cohort:0},...[1,2,3].map(cohort=>({position:[1/32,1/32,1/32],velocity:[0,0,0.02],cohort}))];
+  const pheromoneOptions={steps:1,config:pheromoneConfig,seedParticles:seeds,measurePheromones:true,measureField:true};
+  const custom=await probeMaterial([],pheromoneOptions);
+  const vOf=(p,c)=>p?.activePositions?.find(v=>v[3]===c)?.[4];
+  if(!custom || custom.pheromoneTotals?.[0]!==1311/65536 || custom.pheromoneTotals.slice(1).some(v=>v!==0) || !(vOf(custom,1)>0 && vOf(custom,2)<0) || Math.abs(vOf(custom,3))>1e-7 || custom.fieldDensitySum!==0)throw new Error("Independent pheromone deposit, attraction or avoidance regression");
+  const seededField={...pheromoneOptions,seedParticles:[],seedPheromones:[{voxel:[16,16,16],channels:[1,2,3,4]}]};
+  const decayed=await probeMaterial([],seededField);
+  const decayedReplay=await probeMaterial([],{...seededField,settleSteps:1,snapshotRoundTrip:true});
+  const decayedControl=await probeMaterial([],{...seededField,settleSteps:1});
+  const painted=await probeMaterial([],{...seededField,tool:"paint-pheromone",center:[1/32,1/32,1/32],strength:2,radius:0.02});
+  const erased=await probeMaterial([],{...seededField,tool:"erase-pheromone",center:[1/32,1/32,1/32],strength:2,radius:0.02});
+  if(JSON.stringify(decayed?.pheromoneTotals)!=="[1,1,3,0]" || JSON.stringify(painted?.pheromoneTotals)!=="[1,1,5,0]" || JSON.stringify(erased?.pheromoneTotals)!=="[1,1,1,0]" || JSON.stringify(decayedReplay?.pheromoneTotals)!==JSON.stringify(decayedControl?.pheromoneTotals) || [decayed,painted,erased].some(p=>p.fieldDensitySum!==0))throw new Error("Pheromone persistence, isolated brush or exact replay regression");
+  report.customPheromones={custom,decayed,painted,erased,replay:decayedReplay};
+  console.log("CUSTOM_PHEROMONES "+JSON.stringify(report.customPheromones));
+  await save();
   const timeRegions = [
     { id: "freeze", kind: "time-region", enabled: true, center: [-0.6, 0, 0], radius: 0.1, strength: 0 },
     { id: "slow", kind: "time-region", enabled: true, center: [-0.2, 0, 0], radius: 0.1, strength: 0.5 },
