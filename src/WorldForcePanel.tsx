@@ -1,8 +1,36 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { MAX_WORLD_FORCES, MAX_PORTAL_COOLDOWN_TICKS, worldCohortFilter, isBoxWorldObject, isSolidWorldObject, isFoodRegion, worldForceKinds, type WorldForce, type WorldForceKind } from "./worldForces";
 
 export function WorldForcePanel({ forces, cohorts, selected, select, update, brushCenter, showEditor }: { forces: WorldForce[]; cohorts: number; selected: string; select: (id: string) => void; update: (next: WorldForce[]) => void; brushCenter: () => [number, number, number] | null; showEditor: () => void }) {
   const [placementMessage, setPlacementMessage] = useState("");
+  const [meshBusy,setMeshBusy]=useState(false);
+  const [meshFill,setMeshFill]=useState(true);
+  const meshInput=useRef<HTMLInputElement>(null);
+  const meshJob=useRef<Worker|null>(null);
+  const latestForces=useRef(forces);
+  latestForces.current=forces;
+  const importMesh=async(file:File)=>{
+    if(meshJob.current)return;
+    const capacity=MAX_WORLD_FORCES-latestForces.current.length;
+    if(capacity<1){setPlacementMessage("No free world object slots.");return;}
+    if(file.size>32*1024*1024){setPlacementMessage("Mesh exceeds 32 MiB.");return;}
+    const worker=new Worker(new URL("./meshCollisionWorker.ts",import.meta.url),{type:"module"});
+    meshJob.current=worker;
+    setMeshBusy(true);
+    setPlacementMessage("Converting mesh to collision boxes…");
+    const finish=(message:string)=>{worker.terminate();meshJob.current=null;setMeshBusy(false);setPlacementMessage(message);};
+    worker.onerror=()=>finish("Mesh conversion worker failed.");
+    worker.onmessage=event=>{
+      const result=event.data as {error?:string;objects?:WorldForce[];resolution?:number;triangles?:number};
+      if(result.error||!result.objects?.length){finish(result.error??"No collision boxes produced.");return;}
+      const current=latestForces.current;
+      if(current.length+result.objects.length>MAX_WORLD_FORCES){finish("World object capacity changed. Import again.");return;}
+      const objects=result.objects.map(object=>({...object,id:crypto.randomUUID()}));
+      update([...current,...objects]);select(objects[0].id);showEditor();
+      finish(`Imported ${result.triangles} triangles as ${objects.length} collision boxes (${result.resolution}³ grid).`);
+    };
+    try{const buffer=await file.arrayBuffer();if(meshJob.current===worker)worker.postMessage({name:file.name,buffer,capacity,fill:meshFill},[buffer]);}catch(error){finish(String(error));}
+  };
   const force = forces.find(item => item.id === selected) ?? forces[0];
   const patch = (change: Partial<WorldForce>) => {
     if (force) update(forces.map(item => item.id === force.id ? { ...item, ...change } : item));
@@ -26,6 +54,13 @@ export function WorldForcePanel({ forces, cohorts, selected, select, update, bru
     <div className="settings-actions">
       {worldForceKinds.map(kind => <button type="button" key={kind} data-testid={`add-force-${kind}`} disabled={forces.length >= MAX_WORLD_FORCES} onClick={() => add(kind)}>Add {kind.replaceAll("-", " ")}</button>)}
     </div>
+    <div className="settings-actions">
+      <input ref={meshInput} type="file" accept=".obj,.stl,.glb" hidden onChange={event=>{const file=event.target.files?.[0];event.target.value="";if(file)void importMesh(file);}}/>
+      <button type="button" disabled={meshBusy||forces.length>=MAX_WORLD_FORCES} onClick={()=>meshInput.current?.click()} data-testid="import-mesh">Import mesh collision</button>
+      {meshBusy&&<button type="button" onClick={()=>{meshJob.current?.terminate();meshJob.current=null;setMeshBusy(false);setPlacementMessage("Mesh conversion canceled.");}}>Cancel conversion</button>}
+      <label><input type="checkbox" checked={meshFill} onChange={event=>setMeshFill(event.target.checked)} disabled={meshBusy}/> Fill enclosed cavities</label>
+    </div>
+    <p>OBJ, STL and static embedded GLB meshes are fitted into the world and voxelized into editable solid boxes. This is an approximate collision proxy, not imported render geometry. Resolution is reduced to fit the available object slots.</p>
     <p>{forces.length} / {MAX_WORLD_FORCES} world objects. New objects appear at the origin; move them with the editor handles or position controls.</p>
     {force && <>
       <label>Object <select aria-label="Object" data-testid="world-force-select" value={force.id} onChange={event => { select(event.target.value); setPlacementMessage(""); }}>
@@ -79,7 +114,7 @@ export function WorldForcePanel({ forces, cohorts, selected, select, update, bru
         }}>Duplicate</button>
         <button type="button" data-testid="delete-world-force" onClick={() => { const remaining = forces.filter(item => item.id !== force.id); update(remaining); select(remaining[0]?.id ?? ""); setPlacementMessage(""); }}>Delete</button>
       </div>
-      <p role="status">{placementMessage}</p>
     </>}
+    <p role="status">{placementMessage}</p>
   </div>;
 }
