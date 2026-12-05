@@ -247,6 +247,7 @@ declare global {
       measureMetabolism?: boolean;
       foodSliceProbes?: { axis: FoodSliceAxis; fraction: number }[];
       lifetimeProbes?: { id: number; serial: number; originalEpoch?: boolean }[];
+      sensorProbes?: number[];
       snapshotRoundTrip?: boolean;
       seedParticles?: { position: [number, number, number]; velocity: [number, number, number]; cohort: number; metabolicActivity?: number; storedEnergy?: number; lifetime?: number; parentSeedIndex?: number; parentLifetime?: number }[];
       config?: Partial<LiveGpu3dConfig>;
@@ -274,6 +275,7 @@ declare global {
       metabolismStats?: { energyUnits: number; foodUnits: number; minFoodUnits: number; depletedVoxels: number; energized: number; voxelCount: number; maxGeneration: number; descendants: number; meanActivity: number; minActivity: number; maxActivity: number; nonzeroEnergy?: number[]; lifetimes?: LifetimeRecord[] };
       activePositions?: number[][];
       lifetimeProbes?: ({ particle: ParticlePick; lifetime: LifetimeRecord } | null)[];
+      sensorReadings?: (ParticleSensorReading|null)[];
       foodSlices?: { axis: FoodSliceAxis; index: number; width: number; height: number; depth: number; tick: number; values: number[] }[];
     } | null>;
   }
@@ -2849,6 +2851,7 @@ export function App() {
           fieldDensitySum,
           metabolismStats: options.measureMetabolism ? await sim.captureMetabolismStats(true) : undefined,
           lifetimeProbes: options.lifetimeProbes ? await Promise.all(options.lifetimeProbes.map(({ id, serial, originalEpoch }) => sim.inspectPinnedLifetime(id, serial, originalEpoch ? originalLifetimeEpoch : sim.currentLifetimeEpoch))) : undefined,
+          sensorReadings: options.sensorProbes ? await Promise.all(options.sensorProbes.map(id => sim.inspectParticleSensors(id))) : undefined,
           foodSlices: options.foodSliceProbes ? await Promise.all(options.foodSliceProbes.map(async ({ axis, fraction }) => { const slice = await sim.captureFoodSlice(axis, fraction); return { ...slice, values: Array.from(slice.values) }; })) : undefined,
           activePositions: options.seedParticles ? allIndices.filter(index => afterParticles[index * PARTICLE_STRIDE + 3] >= 0).map(index => Array.from(afterParticles.slice(index * PARTICLE_STRIDE, index * PARTICLE_STRIDE + 7))) : undefined
         };
