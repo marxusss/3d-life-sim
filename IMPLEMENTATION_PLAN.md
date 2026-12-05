@@ -175,3 +175,25 @@ MAXPC RTX 5090 run 47471080025, exact source 8f9e9a2cd410b00468fd936df183dc49fd3
 ### Reversible energy-dependent dormancy
 
 An optional normalized energy threshold scales local particle motion and basal upkeep independently. The simulation uses lazy classic-buffer, texture-sensing and ecology shader variants only when motion gating is active; the disabled default retains the original particle shader and dispatch sequence. Stable IDs index existing energy storage, and no new persistent per-particle state is required. Dormant agents retain their stored velocity, continue world-clock feeding, and wake on the next tick after exceeding the threshold. Movement-cost scaling follows the configured motility rate; it is not a displacement-derived energy accounting model. Initial unmeasured founders receive their energy on the first feed, and manual erase/morph and solid containment still work. Spring impulses are scaled symmetrically by the dormant motion rate when either endpoint is below threshold after feeding. No hysteresis, per-genome dormancy threshold, or dormancy-specific trail emission gating yet. Unit and GPU acceptance tests cover motion, upkeep, waking, the sensing variants, bonds and checkpoint replay. Hardware verification pending.
+
+
+### Hardware verification — reversible dormancy
+
+MAXPC RTX 5090 driver 621.14, run 47471556030, exact source cab6dd6eeea9c55a6bb677e08be0912c99ff9f97: 322/322 tests, production build and full GPU regression suite passed. The low-energy particle moved 0 with zero motility and 0.00999999 with half motility; the energetic control moved 0.01999998. The dormant particle retained 4096/65536 energy after upkeep and woke after food restored it to 40960/65536; next-tick displacement 0.01999998. Buffer and texture paths agreed, ecology gating and symmetric spring scaling passed, and checkpoint replay matched exactly.
+
+### Performance evidence — latest matched control sweep
+
+MAXPC run 47471080025, source 8f9e9a2cd410b00468fd936df183dc49fd36a8b7, 1920×1080, 65,536 particles, paused, two reversed-order rounds of 20 samples each. Median / p95 GPU queue wait in ms:
+
+| Velocity stretch | Compute | Scanline candidate | Prepared raster | Classic raster |
+|---|---:|---:|---:|---:|
+| 0 | 4.00 / 6.50 | 4.05 / 7.40 | 4.30 / 7.00 | 4.00 / 4.50 |
+| 1.4 | 6.65 / 9.00 | 6.55 / 8.50 | 4.00 / 5.80 | 4.00 / 5.40 |
+| 3 | 10.75 / 12.60 | 9.65 / 10.50 | 4.00 / 6.70 | 4.00 / 6.90 |
+| 6 | 17.35 / 19.50 | 13.60 / 14.80 | 4.00 / 6.50 | 5.60 / 7.30 |
+
+At stretch 6 the candidate reduced measured median queue wait by 21.6%; strict visual equivalence is not yet established, so the candidate stays disabled by default. Raster path equivalence is also not established. The one-at-a-time control sweep measured baseline 3.9/5.6 ms, 12-pixel particles versus 2-pixel baseline 44.2/46.7 ms, glow 4.0/5.7, hotness 3.9/6.1, bloom 3.9/6.4, depth of field 3.95/4.2, density cutoff 4.0/6.4 and support mask 4.0/5.8. Fog variants were unavailable in this particle-only UI. These are specific workload observations, not general speedup guarantees. Full evidence remains in the runner report.
+
+### Manual checkpoint branches
+
+Explicit binary checkpoints retain parent links and the latest chosen redo child in an in-session history. Restore, undo, redo, and selection of an earlier divergent branch use the same actual-world restore function as loading a binary world file; restored worlds pause. Export any stored checkpoint independently, start an independent root, or clear history. Capture and restore are serialized with the renderer; no per-frame GPU work. History is capped at 32 checkpoints and 512 MiB of encoded blobs, refuses overflow without eviction, and does not use localStorage. Captures are manual (not automatic per-edit transactions), unsaved live changes are not recovered, and in-session history does not survive a reload unless individual checkpoints were exported. GPU UI acceptance and unit tests added. Hardware verification pending.
