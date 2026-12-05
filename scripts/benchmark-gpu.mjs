@@ -297,8 +297,26 @@ try {
   const choices = await checkpointSelect.locator("option").allTextContents();
   if (!sameWorld(afterWorld, branchWorld) || !sameWorld(childWorld, originalBranch) ||
       !choices.some(label => label.startsWith("#3") && label.includes("from #1"))) throw new Error("Checkpoint branch lost or changed");
+  const [graphDownload] = await Promise.all([page.waitForEvent("download"),page.getByTestId("checkpoint-export-graph").click()]);
+  const graphPath = resolve(dirname(output), "world-branches.lifesim-branches");
+  await graphDownload.saveAs(graphPath);
   await page.getByRole("button", { name: "Clear history", exact: true }).click();
   await worldStatus.getByText("Checkpoint history cleared", { exact: true }).waitFor();
+  await page.getByTestId("checkpoint-graph-file").setInputFiles(graphPath);
+  await worldStatus.getByText("Checkpoint graph imported", { exact: true }).waitFor();
+  const importedWorld = await page.evaluate(() => window.__lifesimCaptureState());
+  const importedChoices = await checkpointSelect.locator("option").allTextContents();
+  if (!sameWorld(childWorld,importedWorld) || JSON.stringify(choices) !== JSON.stringify(importedChoices)) throw new Error("Imported checkpoint graph differs");
+  await page.getByTestId("checkpoint-undo").click();
+  await worldStatus.getByText("Previous checkpoint restored (paused)", { exact: true }).waitFor();
+  await page.getByTestId("checkpoint-redo").click();
+  await worldStatus.getByText("Next checkpoint restored (paused)", { exact: true }).waitFor();
+  if (!sameWorld(childWorld,await page.evaluate(() => window.__lifesimCaptureState()))) throw new Error("Imported graph redo changed world");
+  await rm(graphPath,{force:true});
+  await page.getByRole("button", { name: "Clear history", exact: true }).click();
+  await worldStatus.getByText("Checkpoint history cleared", { exact: true }).waitFor();
+  report.checkpointGraphArchive = { exactWorld: true, exactBranchChoices: true, exactRedo: true };
+  console.log("CHECKPOINT_ARCHIVE " + JSON.stringify(report.checkpointGraphArchive));
   report.checkpointBranches = { exactUndo: true, exactRedo: true, originalBranchRetained: true, choices };
   console.log("CHECKPOINT_BRANCHES " + JSON.stringify(report.checkpointBranches));
   await save();
