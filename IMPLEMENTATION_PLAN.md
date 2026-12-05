@@ -319,3 +319,16 @@ goto to first rendered frame: 11-16 s wall (includes app boot and WebGPU init); 
 
 Open: matched native Vulkan/D3D12 comparison (requires the rest complete; not started), and enabling any
 optimization as a default (explicitly out of scope this round).
+
+### Round 2 — Editor (2026-12-05, world editor completion)
+
+Verified on MAXPC RTX 5090: `tsc --noEmit`, 347/347 unit tests, production build, and the world-editor plus pheromone-paint Playwright specs on a real GPU device.
+
+- Base-test unblocker: the candidate's pheromone paint/erase pointer tools (shader modes 9/10) were already wired through the ecology pass and the cockpit UI, but `pointerInteraction.test.ts` still expected 8 force-tool modes. The fixture now expects `[1..10]` and the `Pointer Tool` control hint was refreshed. The two modes are a finished feature and were kept, not reverted.
+- Bounded mesh collision import (OBJ, ASCII+binary STL, static GLB with nested transforms; cancelable worker; capacity report; panel-unmount cleanup) verified by unit tests and code; the file-upload worker path has no e2e.
+- Timed portal cooldown and arbitrary 128-cohort filter masks (four-word mask) with snapshot persistence verified by uniform/snapshot tests, shader inspection, and the world-editor e2e.
+- Regional mutagen and surface attraction/repulsion materials verified by shader inspection and new uniform-packing tests (`worldMaterials.test.ts`). Measured effective-rule cloning is wired in the evolution-owned `CohortRulePanel` and is not unit-tested here.
+- Checkpoint branch graph with file-export persistence, undo/redo, and automatic region-edit before/after capture verified by unit tests. General automatic edit-level undo beyond region edits remains unimplemented (renderer-config propagation and shared-history ownership); a concrete design is recorded in `reports/round2-editor.md`.
+- Pheromone-channel paint/erase UI and brush channel selector verified by unit tests, shader inspection, and a new real-GPU e2e.
+
+Commits: `8e5a0df` (fixture + hint), `56274c6` (material packing tests), `99aba6c` (pheromone e2e). Report: `reports/round2-editor.md`.
