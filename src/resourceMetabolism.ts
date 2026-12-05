@@ -50,7 +50,7 @@ export function readLifetime(state: MetabolismState, slotId: number): LifetimeRe
   const lifetime = state.lineage[offset];
   if (!lifetime || !state.energy[slotId]) return null;
   const parent = state.lineage[offset + 1];
-  return { slotId, lifetime, parentSlotId: parent ? parent - 1 : null, parentLifetime: parent ? state.lineage[offset + 2] : null, generation: state.lineage[offset + 3], energyUnits: state.energy[slotId], ...(state.activity ? { metabolicActivity: (state.activity[slotId] || ACTIVITY_UNIT) / ACTIVITY_UNIT } : {}), ...(state.genome?.[offset] === lifetime ? {behavioralGenome:decodeBehavioralGenome(state.genome,offset)!}: {}) };
+  return { slotId, lifetime, parentSlotId: parent ? parent - 1 : null, parentLifetime: parent ? state.lineage[offset + 2] : null, generation: state.lineage[offset + 3], energyUnits: state.energy[slotId], ...(state.activity ? { metabolicActivity: (state.activity[slotId] || ACTIVITY_UNIT) / ACTIVITY_UNIT } : {}), ...(state.genome && state.genome[offset] === lifetime ? {behavioralGenome:decodeBehavioralGenome(state.genome,offset)!}: {}) };
 }
 
 export const defaultMetabolism: MetabolismConfig = {
@@ -740,7 +740,7 @@ export class ResourceMetabolism {
     const [energy, ancestry, activity] = await Promise.all([this.read(this.energy, id * 4, 4), this.read(this.lineage[index], (id - this.chunks[index].offset) * LINEAGE_WORDS * 4, LINEAGE_WORDS * 4), this.read(this.activity[index], (id - this.chunks[index].offset) * 4, 4)]);
     if (!energy[0] || !ancestry[0]) return null;
     const genes=this.genomeBuffers?await this.read(this.genomeBuffers[index],(id-this.chunks[index].offset)*GENOME_WORDS*4,GENOME_WORDS*4):undefined;
-    return { slotId: id, lifetime: ancestry[0], parentSlotId: ancestry[1] ? ancestry[1] - 1 : null, parentLifetime: ancestry[1] ? ancestry[2] : null, generation: ancestry[3], energyUnits: energy[0], metabolicActivity: (activity[0] || ACTIVITY_UNIT) / ACTIVITY_UNIT, ...(genes?.[0]===ancestry[0]?{behavioralGenome:decodeBehavioralGenome(genes,0)!}:{}) };
+    return { slotId: id, lifetime: ancestry[0], parentSlotId: ancestry[1] ? ancestry[1] - 1 : null, parentLifetime: ancestry[1] ? ancestry[2] : null, generation: ancestry[3], energyUnits: energy[0], metabolicActivity: (activity[0] || ACTIVITY_UNIT) / ACTIVITY_UNIT, ...(genes && genes[0]===ancestry[0]?{behavioralGenome:decodeBehavioralGenome(genes,0)!}:{}) };
   }
 
   async capture(): Promise<MetabolismState> {
