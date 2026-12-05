@@ -1,3 +1,4 @@
+import { packPheromones, pheromoneUniformSource, PHEROMONE_WORDS, type PheromoneConfig } from "./pheromoneChannels";
 import type { ParticleBlendMode, ParticleColorMode, RenderControls, TrailColorMode } from "./renderControls";
 import { PARTICLE_STRIDE } from "./particleInspection";
 import type { WorldState } from "./worldSnapshot";
@@ -82,6 +83,7 @@ export type LiveGpu3dConfig = {
   gsKill: number;          // Gray-Scott kill rate k
   energy: number;          // per-particle metabolism: drain by motion, refuel from trail, starve -> reset
   energyDrain: number;
+  pheromones?: PheromoneConfig;
   metabolism?: MetabolismConfig;     // metabolism drain rate
 };
 
@@ -702,6 +704,8 @@ export class RealtimeGpuSim3d {
   // Ecology field (species/predator/alarm). Lazily created the first time one of those behaviors is
   // active; fully torn down with the other buffers on reset. Default off => never allocated.
   private ecologyFieldBuffer?: GPUBuffer;
+  private pheromoneUniform?: GPUBuffer;
+  private pheromoneConfigKey = "";
   private ecologyBrushBuffer?: GPUBuffer;
   private ecologyDepositPipeline?: GPUComputePipeline;
   private ecologyUpdatePipeline?: GPUComputePipeline;
@@ -2005,6 +2009,9 @@ export class RealtimeGpuSim3d {
     this.portalState?.destroy();
     this.portalState = undefined;
     this.metabolicMotionBindGroups = {};
+    this.pheromoneUniform?.destroy();
+    this.pheromoneUniform = undefined;
+    this.pheromoneConfigKey = "";
     this.ecologyFieldBuffer?.destroy();
     this.ecologyBrushBuffer?.destroy();
     this.ecologyFieldBuffer = undefined;
@@ -5082,7 +5089,7 @@ export class RealtimeGpuSim3d {
     ];
     if (motion) entries.push({binding:7,resource:{buffer:motion.energy}},{binding:8,resource:{buffer:motion.settings}});
     if (this.portalState) entries.push({binding:9,resource:{buffer:this.portalState}});
-    if (mode === "ecology") entries.push({ binding: 6, resource: { buffer: this.ecologyFieldBuffer! } });
+    if (mode === "ecology") entries.push({binding:6,resource:{buffer:this.ecologyFieldBuffer!}},{binding:11,resource:{buffer:this.pheromoneUniform!}});
     byReadIndex[this.readIndex] ??= this.device!.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries });
     return byReadIndex[this.readIndex];
   }
@@ -5199,7 +5206,7 @@ export class RealtimeGpuSim3d {
   }
 
   private ecologyActive(): boolean {
-    return this.config.speciesForce > 0 || this.config.predator > 0 || this.config.alarm > 0 || this.config.cyclicPursuit > 0;
+    return this.config.pheromones?.enabled === true || this.config.speciesForce > 0 || this.config.predator > 0 || this.config.alarm > 0 || this.config.cyclicPursuit > 0;
   }
 
   // Lazily create the ecology field buffers + pipelines on first activation. Async (pipeline compile)
@@ -5209,6 +5216,12 @@ export class RealtimeGpuSim3d {
     const device = this.device;
     if (!device || !this.ecologyActive()) return;
     const bytes = this.voxelCount() * 4 * Float32Array.BYTES_PER_ELEMENT;
+    this.pheromoneUniform ??= device.createBuffer({size:PHEROMONE_WORDS*4,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+    const key=JSON.stringify(this.config.pheromones??null);
+    if(key!==this.pheromoneConfigKey){
+      device.queue.writeBuffer(this.pheromoneUniform,0,packPheromones(this.config.pheromones));
+      this.pheromoneConfigKey=key;
+    }
     if (!this.ecologyFieldBuffer) {
       this.ecologyFieldBuffer = device.createBuffer({
         size: bytes,
@@ -5271,7 +5284,8 @@ export class RealtimeGpuSim3d {
       entries: [
         { binding: 0, resource: { buffer: chunk.buffers[this.readIndex] } },
         { binding: 1, resource: { buffer: this.ecologyBrushBuffer! } },
-        { binding: 2, resource: { buffer: this.chunkSimUniformBuffers[chunkIndex] } }
+        { binding: 2, resource: { buffer: this.chunkSimUniformBuffers[chunkIndex] } },
+        { binding: 3, resource: { buffer: this.pheromoneUniform! } }
       ]
     });
     return arr[this.readIndex];
@@ -5283,7 +5297,8 @@ export class RealtimeGpuSim3d {
       entries: [
         { binding: 0, resource: { buffer: this.ecologyBrushBuffer! } },
         { binding: 1, resource: { buffer: this.ecologyFieldBuffer! } },
-        { binding: 2, resource: { buffer: this.simUniformBuffer! } }
+        { binding: 2, resource: { buffer: this.simUniformBuffer! } },
+        { binding: 3, resource: { buffer: this.pheromoneUniform! } }
       ]
     });
     return this.ecologyUpdateBindGroup;
@@ -5301,7 +5316,8 @@ export class RealtimeGpuSim3d {
         { binding: 3, resource: { buffer: this.chunkSimUniformBuffers[chunkIndex] } },
         { binding: 4, resource: { buffer: this.ruleBuffer! } },
         { binding: 5, resource: { buffer: chunk.sortIdBuffer } },
-        { binding: 6, resource: { buffer: this.ecologyFieldBuffer! } }
+        { binding: 6, resource: { buffer: this.ecologyFieldBuffer! } },
+        { binding: 11, resource: { buffer: this.pheromoneUniform! } }
       ]
     });
     return arr[this.readIndex];
@@ -8141,6 +8157,8 @@ ${commonComputeShader}
 @group(0) @binding(0) var<storage, read> particles: array<Particle>;
 @group(0) @binding(1) var<storage, read_write> eco_brush: array<atomic<i32>>;
 @group(0) @binding(2) var<uniform> config: SimConfig;
+${pheromoneUniformSource}
+@group(0) @binding(3) var<uniform> pheromones: PheromoneConfig;
 
 @compute @workgroup_size(256)
 fn ecology_deposit(@builtin(global_invocation_id) gid: vec3u) {
@@ -8154,6 +8172,15 @@ fn ecology_deposit(@builtin(global_invocation_id) gid: vec3u) {
   let grid = (particle.pos_cohort.xyz + vec3f(1.0)) * 0.5 * dims - vec3f(0.5);
   let center = vec3i(round(grid));
   let idx = index_xyz(center.x, center.y, center.z, config);
+  if(pheromones.settings.x>0.0){
+    let emission=pheromones.rules[min(127u,u32(floor(particle.pos_cohort.w)))].emission;
+    let safe_limit=f32(2000000000u/max(1u,config.particle_count));
+    for(var c=0u;c<4u;c++){
+      let amount=i32(min(safe_limit,round(emission[c]*0.02*${ECO_BRUSH_SCALE})));
+      if(amount>0){atomicAdd(&eco_brush[idx*4u+c],amount);}
+    }
+    return;
+  }
   let species = u32(floor(particle.pos_cohort.w)) % 3u;
   let amount = i32(config.deposit_mass * 0.02 * ${ECO_BRUSH_SCALE});
   atomicAdd(&eco_brush[idx * 4u + species], amount);
@@ -8170,6 +8197,8 @@ ${commonComputeShader}
 @group(0) @binding(0) var<storage, read> eco_brush: array<i32>;
 @group(0) @binding(1) var<storage, read_write> eco_field: array<vec4f>;
 @group(0) @binding(2) var<uniform> config: SimConfig;
+${pheromoneUniformSource}
+@group(0) @binding(3) var<uniform> pheromones:PheromoneConfig;
 
 @compute @workgroup_size(256)
 fn ecology_update(@builtin(global_invocation_id) gid: vec3u) {
@@ -8187,6 +8216,19 @@ fn ecology_update(@builtin(global_invocation_id) gid: vec3u) {
     f32(eco_brush[flat * 4u + 2u]) / ${ECO_BRUSH_SCALE},
     f32(eco_brush[flat * 4u + 3u]) / ${ECO_BRUSH_SCALE}
   ), vec4f(0.0), vec4f(64.0));
+  if(pheromones.settings.x>0.0){
+    var next=clamp(eco_field[flat]*pheromones.persistence+brush,vec4f(0.0),vec4f(16.0));
+    if(config.pointer_active!=0u && (config.pointer_mode==9u || config.pointer_mode==10u)){
+      let voxel=vec3f(f32(flat%config.width),f32((flat/config.width)%config.height),f32(flat/(config.width*config.height)));
+      let point=(voxel+vec3f(0.5))/vec3f(f32(config.width),f32(config.height),f32(config.depth))*2.0-vec3f(1.0);
+      let falloff=max(0.0,1.0-distance(point,config.pointer_center)/config.pointer_radius);
+      let c=u32(pheromones.settings.y);
+      let amount=falloff*config.pointer_strength*sim_time_scale(config);
+      next[c]=clamp(next[c]+select(-amount,amount,config.pointer_mode==9u),0.0,16.0);
+    }
+    eco_field[flat]=next;
+    return;
+  }
   let decay = 0.9;
   eco_field[flat] = min(eco_field[flat] * decay + brush, vec4f(16.0));
 }
@@ -8200,6 +8242,8 @@ const makeLiveComputeParticleEcologyShader = (useFieldTexture: boolean, metaboli
       "@group(0) @binding(5) var<storage, read> particle_ids: array<u32>;",
       `@group(0) @binding(5) var<storage, read> particle_ids: array<u32>;
 @group(0) @binding(6) var<storage, read> eco_field: array<vec4f>;
+${pheromoneUniformSource}
+@group(0) @binding(11) var<uniform> pheromones:PheromoneConfig;
 
 fn sample_ecology(position_in: vec3f) -> vec4f {
   let position = wrap_domain_vec(position_in);
@@ -8217,7 +8261,7 @@ fn species_affinity(i: u32, j: u32, seed: f32) -> f32 {
     )
     .replace(
       "  // __ECOLOGY_FORCES__ (replaced with species/predator/alarm steering in the ecology shader variant)",
-      `  if (config.species_force > 0.0 || config.predator > 0.0 || config.alarm > 0.0 || config.cyclic_pursuit > 0.0) {
+      `  if (pheromones.settings.x>0.0 || config.species_force > 0.0 || config.predator > 0.0 || config.alarm > 0.0 || config.cyclic_pursuit > 0.0) {
     let epos2 = particle.pos_cohort.xyz;
     let myspec = u32(floor(particle.pos_cohort.w)) % 3u;
     let h2 = 2.0 / max(1.0, f32(config.width));
@@ -8232,6 +8276,11 @@ fn species_affinity(i: u32, j: u32, seed: f32) -> f32 {
     let grad2 = vec3f(exp_p.z - exp_m.z, eyp.z - eym.z, ezp.z - ezm.z);
     let grad_scent = vec3f(exp_p.w - exp_m.w, eyp.w - eym.w, ezp.w - ezm.w);
     let eco_speed = length(velocity);
+    if(pheromones.settings.x>0.0){
+      let weights=pheromones.rules[min(127u,u32(floor(particle.pos_cohort.w)))].response;
+      let response=grad0*weights.x+grad1*weights.y+grad2*weights.z+grad_scent*weights.w;
+      velocity+=response/(1.0+length(response))*max(eco_speed,0.002)*0.4*local_rate;
+    }else{
     if (config.cyclic_pursuit > 0.0 && config.cohorts >= 3u) {
       let gradients = array<vec3f, 3>(grad0, grad1, grad2);
       let chase = gradients[(myspec + 1u) % 3u] - gradients[(myspec + 2u) % 3u];
@@ -8255,6 +8304,7 @@ fn species_affinity(i: u32, j: u32, seed: f32) -> f32 {
     if (config.alarm > 0.0 && myspec != 0u) {
       let al = length(grad_scent);
       if (al > 0.00000001) { velocity = velocity - (grad_scent / al) * eco_speed * config.alarm * 0.4 * local_rate; }
+    }
     }
   }`
     );
