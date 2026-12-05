@@ -1809,6 +1809,7 @@ export class RealtimeGpuSim3d {
     if (this.portalState && this.metabolism) await this.metabolism.ensurePortalSync();
     if(this.metabolism && await this.metabolism.ensureBehavioralGenomes(metabolismSettings)){this.metabolicMotionBindGroups={};this.genomeDepositGroups=[];}
     await this.metabolism?.ensureContactBonds(metabolismSettings);
+    await this.metabolism?.ensurePredation(metabolismSettings);
     const genomes=!!this.metabolism?.behavioralGenomesActive;
     if(genomes && !this.genomeDepositPipelines.length){
       this.genomeDepositPipelines=await Promise.all([liveComputeDepositShader,liveComputeVisualDepositShader].map((code,i)=>this.device!.createComputePipelineAsync({layout:'auto',compute:{module:this.device!.createShaderModule({code:genomeDepositShader(code)}),entryPoint:i?'deposit_visual_particles':'deposit_particles'}})));
@@ -2850,7 +2851,7 @@ export class RealtimeGpuSim3d {
     }
     updatePass.end();
     if (this.metabolism && metabolismSettings) {
-      this.metabolism.encode(encoder, this.particleChunks.map(chunk => ({ current: chunk.buffers[this.writeIndex], previous: chunk.buffers[this.readIndex], ids: chunk.sortIdBuffer, count: chunk.count, offset: chunk.offset })), metabolismSettings, stepTimeScale, this.timestep, this.config.worldForces);
+      this.metabolism.encode(encoder, this.particleChunks.map(chunk => ({ current: chunk.buffers[this.writeIndex], previous: chunk.buffers[this.readIndex], ids: chunk.sortIdBuffer, count: chunk.count, offset: chunk.offset })), metabolismSettings, stepTimeScale, this.timestep, this.config.worldForces, this.config.cohorts);
       if (this.portalState) this.metabolism.encodePortalSync(encoder,this.portalState);
     }
     timings.particleUpdateEncodeMs = performance.now() - passStart;
