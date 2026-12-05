@@ -3449,9 +3449,10 @@ export class RealtimeGpuSim3d {
     const previousField = await this.readBackF32(this.fieldBuffers[this.writeIndex], this.voxelCount() * 4);
     const ecology = this.ecologyFieldBuffer ? await this.readBackF32(this.ecologyFieldBuffer, this.voxelCount() * 4) : null;
     const metabolism = await this.metabolism?.capture();
+    const portalState = this.portalState ? new Uint32Array((await this.readBackF32(this.portalState,count*2)).buffer) : undefined;
     return { config: structuredClone(this.config), timestep: this.timestep, simulationTime: this.simulationTime,
       accumulator: this.simStepAccumulator, renderLerpT: this.renderLerpT, morphStepsRemaining: this.morphStepsRemaining,
-      particles, previousParticles, ids, field, previousField, ecology, ...(metabolism ? { metabolism } : {}) };
+      particles, previousParticles, ids, field, previousField, ecology, ...(metabolism ? { metabolism } : {}), ...(portalState ? { portalState } : {}) };
   }
 
   async restoreWorld(canvas: HTMLCanvasElement, state: WorldState): Promise<void> {
@@ -3478,6 +3479,10 @@ export class RealtimeGpuSim3d {
     if (state.metabolism) {
       if (!this.metabolism) throw new Error("Metabolism snapshot requires enabled metabolism");
       this.metabolism.restore(state.metabolism);
+    }
+    if(state.portalState){
+      if(!this.portalState)throw new Error("Portal snapshot requires enabled timed portals");
+      device.queue.writeBuffer(this.portalState,0,state.portalState);
     }
     this.fieldTextureDirty = true;
     this.timestep = state.timestep;
