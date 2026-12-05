@@ -172,6 +172,7 @@ declare global {
       particles: Array<{ x: number; y: number; z: number; rgb?: [number, number, number]; cohort?: number; velocity?: [number, number, number]; hue?: number; sat?: number; val?: number; alpha?: number }>;
       renderControls?: Partial<RenderControls>;
       seedField?: boolean;
+      inactiveUnused?: boolean;
     }) => Promise<{ canvasWidth: number; canvasHeight: number; particleCount: number; hdr?: { width: number; height: number; pixelsB64: string } | null; hdrError?: string }>;
     __parityReady?: boolean;
     __lifesimReadCanvasHDR?: () => Promise<{ width: number; height: number; pixelsB64: string } | null>;
@@ -3120,6 +3121,7 @@ export function App() {
         const base = i * stride;
         // Push way off-domain so the splat lands outside the view and is invisible.
         buf[base + 0] = 1e6; buf[base + 1] = 1e6; buf[base + 2] = 1e6;
+        if (spec.inactiveUnused) buf[base + 3] = -1;
       }
       sim.clearField();
       if (spec.seedField ?? true) {
