@@ -18,6 +18,7 @@ import { decodeWorldSnapshot, encodeWorldSnapshot } from "./worldSnapshot";
 import { WorldSnapshotPanel } from "./WorldSnapshotPanel";
 import { WorldForcePanel } from "./WorldForcePanel";
 import { ResourceMetabolismPanel } from "./ResourceMetabolismPanel";
+import type { FoodSliceAxis } from "./foodSlice";
 import { EvolutionLabPanel } from "./EvolutionLabPanel";
 import { runEvolutionComparison, type EvolutionExperiment } from "./evolutionLab";
 import { ACTIVITY_UNIT, LINEAGE_WORDS, MIN_ACTIVITY, MAX_ACTIVITY, RESOURCE_UNIT, sanitizeMetabolism, type LifetimeRecord } from "./resourceMetabolism";
@@ -239,6 +240,7 @@ declare global {
       worldForces?: WorldForce[];
       measureField?: boolean;
       measureMetabolism?: boolean;
+      foodSliceProbes?: { axis: FoodSliceAxis; fraction: number }[];
       snapshotRoundTrip?: boolean;
       seedParticles?: { position: [number, number, number]; velocity: [number, number, number]; cohort: number; metabolicActivity?: number; storedEnergy?: number; lifetime?: number; parentSeedIndex?: number; parentLifetime?: number }[];
       config?: Partial<LiveGpu3dConfig>;
@@ -265,6 +267,7 @@ declare global {
       fieldDensitySum: number | null;
       metabolismStats?: { energyUnits: number; foodUnits: number; minFoodUnits: number; depletedVoxels: number; energized: number; voxelCount: number; maxGeneration: number; descendants: number; meanActivity: number; minActivity: number; maxActivity: number; nonzeroEnergy?: number[]; lifetimes?: LifetimeRecord[] };
       activePositions?: number[][];
+      foodSlices?: { axis: FoodSliceAxis; index: number; width: number; height: number; depth: number; tick: number; values: number[] }[];
     } | null>;
   }
 }
@@ -2777,6 +2780,7 @@ export function App() {
           meanActiveSpeed: speedSum / Math.max(1, activeCount(afterParticles)),
           fieldDensitySum,
           metabolismStats: options.measureMetabolism ? await sim.captureMetabolismStats(true) : undefined,
+          foodSlices: options.foodSliceProbes ? await Promise.all(options.foodSliceProbes.map(async ({ axis, fraction }) => { const slice = await sim.captureFoodSlice(axis, fraction); return { ...slice, values: Array.from(slice.values) }; })) : undefined,
           activePositions: options.seedParticles ? allIndices.filter(index => afterParticles[index * PARTICLE_STRIDE + 3] >= 0).map(index => Array.from(afterParticles.slice(index * PARTICLE_STRIDE, index * PARTICLE_STRIDE + 7))) : undefined
         };
       } finally {
@@ -3228,6 +3232,12 @@ export function App() {
   const inspectMetabolism = useCallback(async () => {
     await acquireWorldRenderer();
     try { return await liveRendererRef.current.captureMetabolismStats(); }
+    finally { renderBusyRef.current = false; }
+  }, [acquireWorldRenderer]);
+
+  const inspectFoodSlice = useCallback(async (axis: FoodSliceAxis, fraction: number) => {
+    await acquireWorldRenderer();
+    try { return await liveRendererRef.current.captureFoodSlice(axis, fraction); }
     finally { renderBusyRef.current = false; }
   }, [acquireWorldRenderer]);
 
@@ -4274,7 +4284,7 @@ export function App() {
         </ControlGroup>
 
         <ControlGroup title="Resource metabolism">
-          <ResourceMetabolismPanel settings={sanitizeMetabolism(liveConfig.metabolism)} update={metabolism => updateLiveConfig({ metabolism })} inspect={inspectMetabolism} />
+          <ResourceMetabolismPanel settings={sanitizeMetabolism(liveConfig.metabolism)} update={metabolism => updateLiveConfig({ metabolism })} inspect={inspectMetabolism} inspectFoodSlice={inspectFoodSlice} />
         </ControlGroup>
         <ControlGroup title="Evolution laboratory">
           <EvolutionLabPanel run={runLabComparison} />
