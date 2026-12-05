@@ -242,12 +242,14 @@ test("non-kin contact bonds form, persist in a snapshot v7 round trip and ruptur
   expect(b!.lifetime.contactBond?.partnerLifetime).toBe(11);
 
   // Same pair launched apart: the bond ruptures once the pair leaves the break range.
+  // drag 1.0 keeps the seeded launch velocity alive; the authored cockpit drag would damp it
+  // to nothing within a single step.
   const rupture = await probe(page, {
     strength: 0,
-    steps: 6,
+    steps: 4,
     particleCount: 256,
     initialPopulationFraction: 0,
-    config,
+    config: { ...config, drag: 1.0 },
     seedParticles: [
       { position: [-0.0025, 0, 0], velocity: [-0.3, 0, 0], cohort: 0, lifetime: 11 },
       { position: [0.0025, 0, 0], velocity: [0.3, 0, 0], cohort: 0, lifetime: 12 }
@@ -302,7 +304,14 @@ test("pheromone channels decay independently and cohorts emit only into their ow
 
 test("the isolated evolution lab runs paired branches and leaves the live world untouched", async ({ page }) => {
   test.slow();
-  // The live renderer may still be finishing a frame from an earlier probe; retry until idle.
+  // Wait for the live world's first frame, then retry while the renderer is busy or still
+  // initializing (an earlier probe may have left it mid-frame).
+  await expect
+    .poll(async () => page.evaluate(() => {
+      const diagnostics = (window as unknown as { __lifesimDiagnostics?: () => { frames?: number } }).__lifesimDiagnostics?.();
+      return (diagnostics?.frames ?? 0) > 0;
+    }), { timeout: 60_000 })
+    .toBe(true);
   let result: unknown = null;
   for (let attempt = 0; attempt < 30; attempt += 1) {
     try {
@@ -313,13 +322,15 @@ test("the isolated evolution lab runs paired branches and leaves the live world 
       });
       break;
     } catch (error) {
-      if (!String(error).includes("World renderer is busy")) throw error;
+      const message = String(error);
+      if (!message.includes("World renderer is busy") && !message.includes("World is not initialized")) throw error;
       await page.waitForTimeout(1000);
     }
   }
   expect(result, "evolution probe eventually produced a comparison").not.toBeNull();
-  const comparison = result as { liveWorldPreserved: boolean; a: { mutation: number; samples: unknown[] }; b: { mutation: number; samples: unknown[] }; settings: { ticks: number } };
-  expect(comparison.liveWorldPreserved, "live world bytes unchanged by the lab").toBe(true);
+  const probeResult = result as { liveWorldPreserved: boolean; comparison: { a: { mutation: number; samples: unknown[] }; b: { mutation: number; samples: unknown[] }; settings: { ticks: number } } };
+  expect(probeResult.liveWorldPreserved, "live world bytes unchanged by the lab").toBe(true);
+  const comparison = probeResult.comparison;
   expect(comparison.a.samples).toHaveLength(3);
   expect(comparison.b.samples).toHaveLength(3);
   expect(comparison.a.mutation).toBe(0);
