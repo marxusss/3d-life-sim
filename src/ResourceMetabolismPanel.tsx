@@ -2,7 +2,9 @@ import { useState } from "react";
 import { RESOURCE_UNIT, type MetabolismConfig } from "./resourceMetabolism";
 
 import { appendPopulationSample, type MetabolismStats as Stats } from "./metabolismStatistics";
-type Props = { settings: MetabolismConfig; update: (settings: MetabolismConfig) => void; inspect: () => Promise<Stats> };
+import { FoodSlicePanel } from "./FoodSlicePanel";
+import type { FoodSlice, FoodSliceAxis } from "./foodSlice";
+type Props = { settings: MetabolismConfig; update: (settings: MetabolismConfig) => void; inspect: () => Promise<Stats>; inspectFoodSlice: (axis: FoodSliceAxis, fraction: number) => Promise<FoodSlice & { tick: number }> };
 
 const controls = [
   { key: "initialFood", label: "Initial food per voxel", max: 1, step: 0.01 },
@@ -13,7 +15,7 @@ const controls = [
   { key: "replenishment", label: "Food regenerated per voxel per tick", max: 1, step: 0.001 }
 ] as const;
 
-export function ResourceMetabolismPanel({ settings, update, inspect }: Props) {
+export function ResourceMetabolismPanel({ settings, update, inspect, inspectFoodSlice }: Props) {
   const [stats, setStats] = useState<Stats | null>(null);
   const [history, setHistory] = useState<Stats[]>([]);
   const [busy, setBusy] = useState(false);
@@ -62,6 +64,7 @@ export function ResourceMetabolismPanel({ settings, update, inspect }: Props) {
         {history.length > 1 && <><p>Population across {history.length} sampled ticks</p><svg viewBox="0 0 240 56" role="img" aria-label="Living population history" style={{ width: "100%", height: 56 }}><path d={history.map((sample, i) => `${i === 0 ? "M" : "L"}${240*(sample.tick-history[0].tick)/(history[history.length-1].tick-history[0].tick)} ${56*(1-sample.energized/Math.max(1, ...history.map(s => s.energized)))}`).join(" ")} fill="none" stroke="currentColor" strokeWidth="1.5" /></svg><p>Mean activity across {history.length} manual samples</p><svg viewBox="0 0 240 56" role="img" aria-label="Mean metabolic activity history" style={{ width: "100%", height: 56 }}><path d="M0 28 H240" stroke="currentColor" opacity="0.25" /><path d={history.map((sample, i) => sample.energized ? `${i > 0 && history[i-1].energized ? "L" : "M"}${240*(sample.tick-history[0].tick)/(history[history.length-1].tick-history[0].tick)} ${56*(1.5-sample.meanActivity)}` : "").join(" ")} fill="none" stroke="currentColor" strokeWidth="1.5" /></svg><button type="button" onClick={() => setHistory(stats ? [stats] : [])}>Clear measurement history</button></>}
       </div>}
       {error && <p role="alert">{error}</p>}
+      <FoodSlicePanel inspect={inspectFoodSlice} />
     </>}
   </div>;
 }
