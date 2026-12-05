@@ -541,6 +541,23 @@ try {
   console.log("WORLD_PORTALS " + JSON.stringify(portalProbe));
   await save();
   if (!portalProbe || portalProbe.activeAfter !== 3 || !portalProbe.activePositions?.some(p => p[3] === 0 && p[0] > 0.4 && p[6] > 0) || !portalProbe.activePositions?.some(p => p[3] === 1 && p[0] < -0.4) || !portalProbe.activePositions?.some(p => p[3] === 2 && p[0] < -0.4)) throw new Error("Directional portal regression");
+  const portalConfig={dt:1,drag:1,globalForceMult:0,strafePower:0,energy:0,restlessness:0,mips:0,anisoFollow:0,flockAlign:0,flockSeparate:0,chemotaxis:0,quorumStrength:0,quorumArrest:0,runTumble:0,speciesForce:0,predator:0,alarm:0,cyclicPursuit:0,initialConditions:0,domainShape:0,cohorts:4};
+  const portalSeeds=[0,1,2].map(cohort=>({position:[-0.55,0,0.021],velocity:[0,0,-0.04],cohort}));
+  const timedPortals=[{...portals[0],cohortFilter:[0,2],portalCooldownTicks:3},portals[1]];
+  const timed=await probeMaterial(timedPortals,{steps:1,config:portalConfig,seedParticles:portalSeeds,measurePortals:true});
+  const cooled=await probeMaterial(timedPortals,{steps:1,settleSteps:2,config:portalConfig,seedParticles:portalSeeds,measurePortals:true});
+  const replayedPortal=await probeMaterial(timedPortals,{steps:1,settleSteps:2,config:portalConfig,seedParticles:portalSeeds,measurePortals:true,snapshotRoundTrip:true});
+  const oppositePortal={id:"second-entry",kind:"portal",enabled:true,center:[0.55,0,0.09],halfExtents:[0.15,0.15,0.02],rotation:[Math.PI,0,0],portalTargetId:"entry",radius:0.15,strength:0};
+  const chained=[...timedPortals,oppositePortal];
+  const blockedChain=await probeMaterial(chained,{steps:2,config:portalConfig,seedParticles:portalSeeds,measurePortals:true});
+  const immediateChain=await probeMaterial([{...chained[0],portalCooldownTicks:0},...chained.slice(1)],{steps:2,config:portalConfig,seedParticles:portalSeeds});
+  const customGate=[{...barrier[0],cohortFilter:[0,2]}];
+  const customGateProbe=await probeMaterial(customGate,{tool:"paint-particles",strength:2,radius:0.1,steps:8,initialPopulationFraction:0,paintCohort:2,config:{cohorts:4}});
+  report.timedPortals={timed,cooled,replayedPortal,blockedChain,immediateChain,customGateProbe};
+  console.log("TIMED_PORTALS "+JSON.stringify(report.timedPortals));
+  await save();
+  const xOf=(p,c)=>p?.activePositions?.find(a=>a[3]===c)?.[0];
+  if(JSON.stringify(timed?.portalCooldowns)!=="[3,0,3]" || JSON.stringify(cooled?.portalCooldowns)!=="[1,0,1]" || JSON.stringify(cooled)!==JSON.stringify(replayedPortal) || !(xOf(timed,0)>0.4 && xOf(timed,1)<-0.4 && xOf(timed,2)>0.4) || !(xOf(blockedChain,0)>0.4 && xOf(immediateChain,0)<-0.4) || customGateProbe?.activeAfter!==0)throw new Error("Timed portal cooldown, replay or multi-cohort filtering regression");
   const timeRegions = [
     { id: "freeze", kind: "time-region", enabled: true, center: [-0.6, 0, 0], radius: 0.1, strength: 0 },
     { id: "slow", kind: "time-region", enabled: true, center: [-0.2, 0, 0], radius: 0.1, strength: 0.5 },
