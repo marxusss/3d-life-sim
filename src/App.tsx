@@ -241,6 +241,7 @@ declare global {
       measureField?: boolean;
       measureMetabolism?: boolean;
       foodSliceProbes?: { axis: FoodSliceAxis; fraction: number }[];
+      lifetimeProbes?: { id: number; serial: number; originalEpoch?: boolean }[];
       snapshotRoundTrip?: boolean;
       seedParticles?: { position: [number, number, number]; velocity: [number, number, number]; cohort: number; metabolicActivity?: number; storedEnergy?: number; lifetime?: number; parentSeedIndex?: number; parentLifetime?: number }[];
       config?: Partial<LiveGpu3dConfig>;
@@ -267,6 +268,7 @@ declare global {
       fieldDensitySum: number | null;
       metabolismStats?: { energyUnits: number; foodUnits: number; minFoodUnits: number; depletedVoxels: number; energized: number; voxelCount: number; maxGeneration: number; descendants: number; meanActivity: number; minActivity: number; maxActivity: number; nonzeroEnergy?: number[]; lifetimes?: LifetimeRecord[] };
       activePositions?: number[][];
+      lifetimeProbes?: ({ particle: ParticlePick; lifetime: LifetimeRecord } | null)[];
       foodSlices?: { axis: FoodSliceAxis; index: number; width: number; height: number; depth: number; tick: number; values: number[] }[];
     } | null>;
   }
@@ -2743,6 +2745,7 @@ export function App() {
           state.previousParticles.set(state.particles);
           await sim.restoreWorld(canvas, state);
         }
+        const originalLifetimeEpoch = sim.currentLifetimeEpoch;
         const beforeParticles = await sim.captureParticles(TRACKING_PARTICLE_READBACK_LIMIT);
         if (!beforeParticles) throw new Error("Pointer probe could not capture the baseline particles");
         const sampleCount = Math.floor(beforeParticles.length / PARTICLE_STRIDE);
@@ -2822,6 +2825,7 @@ export function App() {
           meanActiveSpeed: speedSum / Math.max(1, activeCount(afterParticles)),
           fieldDensitySum,
           metabolismStats: options.measureMetabolism ? await sim.captureMetabolismStats(true) : undefined,
+          lifetimeProbes: options.lifetimeProbes ? await Promise.all(options.lifetimeProbes.map(({ id, serial, originalEpoch }) => sim.inspectPinnedLifetime(id, serial, originalEpoch ? originalLifetimeEpoch : sim.currentLifetimeEpoch))) : undefined,
           foodSlices: options.foodSliceProbes ? await Promise.all(options.foodSliceProbes.map(async ({ axis, fraction }) => { const slice = await sim.captureFoodSlice(axis, fraction); return { ...slice, values: Array.from(slice.values) }; })) : undefined,
           activePositions: options.seedParticles ? allIndices.filter(index => afterParticles[index * PARTICLE_STRIDE + 3] >= 0).map(index => Array.from(afterParticles.slice(index * PARTICLE_STRIDE, index * PARTICLE_STRIDE + 7))) : undefined
         };
