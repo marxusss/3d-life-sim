@@ -197,3 +197,23 @@ At stretch 6 the candidate reduced measured median queue wait by 21.6%; strict v
 ### Manual checkpoint branches
 
 Explicit binary checkpoints retain parent links and the latest chosen redo child in an in-session history. Restore, undo, redo, and selection of an earlier divergent branch use the same actual-world restore function as loading a binary world file; restored worlds pause. Export any stored checkpoint independently, start an independent root, or clear history. Capture and restore are serialized with the renderer; no per-frame GPU work. History is capped at 32 checkpoints and 512 MiB of encoded blobs, refuses overflow without eviction, and does not use localStorage. Captures are manual (not automatic per-edit transactions), unsaved live changes are not recovered, and in-session history does not survive a reload unless individual checkpoints were exported. GPU UI acceptance and unit tests added. Hardware verification pending.
+
+
+### Hardware verification — checkpoint history
+
+MAXPC RTX 5090 run 47472093626, exact source 01d94e6af0a13a80e7c235afa2f8bb3ce15bcf7e: 325/325 unit tests, production build and full GPU benchmark passed. The UI captured root tick 0, child tick 3, restored exact root and child particle/field bytes with undo/redo, then retained both children after branching from the root. No automatic edit history or persistence of the branch graph is implied.
+
+### Scanline rendering equivalence experiment — inconclusive
+
+Isolated branch roadmap/scanline-parity, source ab1c46be436e3f5580fddbf1bae9786a13f43a91, MAXPC run 47472423406: 325/325 unit tests and build passed, but the new HDR comparison failed its repeat-reference control. The first 2880×2160 capture differed from both the candidate and repeated unmodified reference by 1,170 pixels. This cannot establish whether the scanline optimization is equivalent. No rendering default was changed and the candidate branch was not merged. Next, isolate a single render plus readback under the renderer lock, hold internal resolution, camera, and accumulation controls fixed, and require repeat-reference equality before comparing candidate images.
+
+### Remaining roadmap scope
+
+The roadmap remains open. Verified foundations are not substitutes for these remaining acceptance criteria:
+
+- Performance: exact rendering equivalence, wider repeated representative scene/zoom/density workloads, combined optimization winners, latency and memory/initialization measurements, and matched native Vulkan/D3D12/CUDA comparisons.
+- Inspection: complete lifetime-aware pin/follow across slot reuse, richer diagnostic overlays and sensor response visualization.
+- World editing: particle/cluster selection, move, duplicate and recolor workflows; general mesh import to bounded collision representations; automatic edit-level undo and persistent branch graph; timed portal cooldown, generalized filtering and independently controlled pheromone channels.
+- Evolution: separate inherited per-lifetime behavioral genomes, adaptive sensors and short-term memory, differentiation, arbitrary contact bond formation and rupture, and additional validated predator/prey and multigeneration experiments.
+
+Retain existing defaults and only advance main after exact source verification. Historical notes marked hardware pending are superseded by later verification sections when those sections explicitly cover the feature.
