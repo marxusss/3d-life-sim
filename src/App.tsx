@@ -3238,6 +3238,8 @@ export function App() {
       const canvas = canvasRef.current;
       if (!canvas) throw new Error("Parity canvas unavailable");
       sim.snapDiagnosticColorMode(nextControls.particleColorMode);
+      // Pin accumulation state: never inherit temporal accumulation from earlier frames.
+      sim.resetAccumulationHistoryForCapture();
       const diagnostics = await sim.render(canvas, nextControls, false, false, liveConfigRef.current, profileGpu);
       liveDiagnosticsRef.current = diagnostics;
       setLiveDiagnostics(diagnostics);

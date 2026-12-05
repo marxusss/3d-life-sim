@@ -5393,6 +5393,17 @@ export class RealtimeGpuSim3d {
     this.colorBlendLastMs = 0;
   }
 
+  // Deterministic diagnostic captures must not inherit temporal accumulation state from earlier
+  // frames. Clears the accumulation history textures (a no-op when they were never created) so a
+  // parity capture always starts from a known accumulation state.
+  resetAccumulationHistoryForCapture(): void {
+    this.accumulationHistoryPrepared = false;
+    if (!this.device || this.accumulationHistoryTextures.length === 0) return;
+    const encoder = this.device.createCommandEncoder();
+    this.clearAccumulationHistory(encoder);
+    this.device.queue.submit([encoder.finish()]);
+  }
+
   private resolveColorBlend(targetMode: number): { from: number; blend: number } {
     const now = performance.now();
     const dt = this.colorBlendLastMs === 0 ? 0 : Math.max(0, now - this.colorBlendLastMs);
