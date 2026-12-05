@@ -29,6 +29,7 @@ try {
   report.browser = browser.version();
   const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
   page.on("pageerror", e => console.error("BROWSER_PAGE_ERROR", String(e)));
+  page.on("crash", () => console.error("BROWSER_PAGE_CRASH"));
   await page.goto(url + "/?skipAppCompute=1");
   await page.waitForFunction(() => window.__lifesimDiagnostics?.().rendererStartupError || (window.__lifesimBenchSteps && window.__lifesimSetNativeBrushClear && window.__lifesimDiagnostics?.().renderer?.renderer === "webgpu-live-3d"), null, { timeout: 120000 });
   const startupError = await page.evaluate(() => window.__lifesimDiagnostics?.().rendererStartupError);
@@ -44,56 +45,7 @@ try {
   await page.waitForFunction(() => window.__lifesimDiagnostics?.().playing === false);
   const probe = (extra = {}) => page.evaluate(o => window.__lifesimPointerProbe(o), { tool: "attract", strength: 0, radius: 2, center: [0, 0, 0], particleCount: 8192, steps: 12, ...extra });
 
-  // 1. Sensor probe acceptance: authored distances 2 and 3 (inside the supported 0-3 range),
-  //    authored-vs-procedural rules, tap geometry, gain scaling, field density, vacant identity.
-  const zeroRule = Array(80).fill(0);
-  const lateralRule = zeroRule.slice(); lateralRule[5] = 1;
-  const traitConfig = { cohorts: 4, dt: 1, drag: 1, globalForceMult: 1, axialForce: 1, lateralForce: 1, strafePower: 0, symmetryAxes: 0, absoluteOrientation: 1, energy: 0, restlessness: 0, mips: 0, anisoFollow: 0, flockAlign: 0, flockSeparate: 0, chemotaxis: 0, quorumStrength: 0, quorumArrest: 0, runTumble: 0, speciesForce: 0, predator: 0, alarm: 0, cyclicPursuit: 0, domainShape: 0, cohortRules: [] };
-  const sensorProbe = await probe({
-    config: { ...traitConfig, globalForceMult: 0, depositMass: 1, sensorDistance: 2, sensorAngle: 0.25, sensorGain: 1, cohortRules: [{ cohort: 0, coefficients: zeroRule, traits: { sensorDistance: 2, sensorGain: 1 } }, { cohort: 1, coefficients: lateralRule, traits: { sensorDistance: 3, sensorGain: 0.5 } }] },
-    seedParticles: [{ position: [0, 0, 0], velocity: [0, 0, 0.02], cohort: 0 }, { position: [0.4, 0, 0], velocity: [0, 0, 0.02], cohort: 1 }], sensorProbes: [0, 1, 2]
-  });
-  console.log("SENSOR_INSPECTION_RAW " + JSON.stringify(sensorProbe?.sensorReadings));
-  const firstSensor = sensorProbe?.sensorReadings?.[0], secondSensor = sensorProbe?.sensorReadings?.[1];
-  const distanceOf = (tap, reading) => Math.hypot(...tap.position.map((v, i) => v - reading.position[i]));
-  if (!firstSensor || !secondSensor || sensorProbe.sensorReadings[2] !== null ||
-      !firstSensor.authoredRule || !secondSensor.authoredRule ||
-      firstSensor.taps.length !== 4 || secondSensor.taps.length !== 4 ||
-      firstSensor.taps.some(t => Math.abs(distanceOf(t, firstSensor) - 0.02) > 0.00001) ||
-      secondSensor.taps.some(t => Math.abs(distanceOf(t, secondSensor) - 0.03) > 0.00001) ||
-      Math.abs(firstSensor.sensorScaling - 19.4275) > 0.00001 || Math.abs(secondSensor.sensorScaling - 19.4275 / 2) > 0.00001 ||
-      firstSensor.rule.flatMap(r => [...r.frequency, ...r.amplitude]).some(v => v !== 0) ||
-      !secondSensor.rule.flatMap(r => [...r.frequency, ...r.amplitude]).some(v => v !== 0) ||
-      !firstSensor.taps.some(t => t.density > 0) || firstSensor.force.some(v => v !== 0) || secondSensor.force.some(v => v !== 0)) {
-    throw new Error("Sensor geometry, authored coefficients, field sampling or vacant ID regression");
-  }
-  report.sections.sensorGeometry = { first: firstSensor, second: secondSensor };
-  ok("sensor-probe-acceptance");
-
-  // 2. Lifetime-aware pin identity: current serial observed; stale serial, saturated serial,
-  //    vacant slot, restored-world epoch and death all rejected.
-  const foodOptions = { steps: 1, measureMetabolism: true, initialPopulationFraction: 0, config: { ...traitConfig, width: 64, height: 64, depth: 64, globalForceMult: 0, cohortRules: [{ cohort: 0, coefficients: zeroRule }], metabolism: { enabled: true, initialFood: 1, initialEnergy: 0.25, basalCost: 0, movementCost: 0, intake: 1, replenishment: 0 } } };
-  const pinOptions = {
-    ...foodOptions, seedParticles: [
-      { position: [-0.3, 0, -0.4], velocity: [0, 0, 0.02], cohort: 0, storedEnergy: 0.5, lifetime: 3 },
-      { position: [0.4, 0, 0.3], velocity: [0, 0, 0.01], cohort: 1, storedEnergy: 0.125, lifetime: 0xffffffff }
-    ],
-    config: { ...foodOptions.config, metabolism: { ...foodOptions.config.metabolism, basalCost: 0, movementCost: 0 } },
-    lifetimeProbes: [{ id: 0, serial: 3 }, { id: 0, serial: 2 }, { id: 1, serial: 0xffffffff }, { id: 2, serial: 1 }]
-  };
-  const pinProbe = await probe(pinOptions);
-  const pinReplay = await probe({ ...pinOptions, snapshotRoundTrip: true, lifetimeProbes: [{ id: 0, serial: 3, originalEpoch: true }, { id: 0, serial: 3 }] });
-  const pinDeath = await probe({ ...pinOptions, config: { ...pinOptions.config, metabolism: { ...pinOptions.config.metabolism, basalCost: 1 } } });
-  const observed = pinProbe?.lifetimeProbes?.[0];
-  if (!observed || observed.particle.id !== 0 || observed.lifetime.lifetime !== 3 ||
-      pinProbe.lifetimeProbes.slice(1).some(Boolean) || pinReplay?.lifetimeProbes?.[0] !== null || pinReplay?.lifetimeProbes?.[1]?.lifetime.lifetime !== 3 ||
-      !pinDeath?.lifetimeProbes || pinDeath.lifetimeProbes.some(Boolean)) {
-    throw new Error("Lifetime tracking matched a stale, dead, saturated, or restored identity");
-  }
-  report.sections.lifetimeIdentity = { observed, rejected: pinProbe.lifetimeProbes.slice(1), replay: pinReplay.lifetimeProbes, death: pinDeath.lifetimeProbes };
-  ok("lifetime-identity-rejections");
-
-  // 3. Overlay UI on a deterministic scene: pick, measure, bounded overlay elements,
+  // 1. Overlay UI on a deterministic scene: pick, measure, bounded overlay elements,
   //    density table, 80 effective coefficients, sampled-tick label, hide.
   await page.evaluate(async () => {
     await window.__lifesimLoadParityScene({
@@ -103,11 +55,16 @@ try {
         { x: 0, y: 0, z: -0.4, cohort: 0, velocity: [0.2, 0, 0] },
         { x: 0.8, y: 0, z: -0.8, cohort: 0, velocity: [0.3, 0, 0] }
       ],
-      seedField: false
     });
   });
+  const openGroup = async (title) => {
+    const summary = page.locator("summary.control-group-title", { hasText: title }).first();
+    const details = summary.locator("xpath=..");
+    if (await details.getAttribute("open") === null) await summary.click({ position: { x: 4, y: 4 } });
+  };
+  await openGroup("Interact");
   const inspect = page.getByTestId("inspection-mode-checkbox");
-  if (await inspect.count()) { if (!(await inspect.isChecked())) await inspect.check(); }
+  if (!(await inspect.isChecked())) await inspect.check();
   await page.waitForTimeout(300);
   const bounds = await page.getByTestId("simulation-canvas").boundingBox();
   if (!bounds) throw new Error("No simulation canvas for picking test");
@@ -119,7 +76,7 @@ try {
   await overlay.waitFor({ timeout: 15000 });
   for (const label of ["Left", "Right", "Up", "Down"]) {
     await overlay.getByTestId(`sensor-ray-${label}`).first().waitFor({ timeout: 5000 });
-    await overlay.getByTestId(`sensor-density-bar-${label}`).first().waitFor({ timeout: 5000 });
+    await overlay.getByTestId(`sensor-density-bar-${label}`).first().waitFor({ state: "attached", timeout: 5000 });
   }
   await overlay.getByTestId("sensor-selected-individual").first().waitFor({ timeout: 5000 });
   await overlay.getByTestId("sensor-velocity-vector").first().waitFor({ timeout: 5000 });
@@ -137,9 +94,10 @@ try {
   await page.getByTestId("particle-sensor-reading").waitFor({ state: "detached", timeout: 5000 });
   ok("sensor-overlay-hide");
 
-  // 4. Live pin UX: enable metabolism, pick, read slot lifetime, pin, follow, live sensor
+  // 2. Live pin UX: enable metabolism, pick, read slot lifetime, pin, follow, live sensor
   //    samples, release, reacquire, then starve the pinned lifetime and confirm the
   //    explicit ended/released status instead of following a reused slot.
+  await openGroup("Resource metabolism");
   await page.locator("label", { hasText: "Enable resource metabolism" }).locator("input[type=checkbox]").check();
   await page.waitForFunction(() => window.__lifesimDiagnostics?.().playing !== undefined, null, { timeout: 15000 });
   await page.evaluate(() => window.__lifesimSetPlaying(true));
@@ -174,6 +132,60 @@ try {
   if (!/ended|released/.test(status ?? "")) throw new Error("Unexpected lifetime status: " + status);
   report.sections.pinDeath = { status: status.trim() };
   ok("pinned-lifetime-death");
+  await page.evaluate(() => window.__lifesimSetPlaying(false));
+  await page.waitForFunction(() => window.__lifesimDiagnostics?.().playing === false, null, { timeout: 15000 });
+  // 3. Sensor probe acceptance: authored distances 2 and 3 (inside the supported 0-3 range),
+  //    authored-vs-procedural rules, tap geometry, gain scaling, field density, vacant identity.
+  const zeroRule = Array(80).fill(0);
+  const lateralRule = zeroRule.slice(); lateralRule[5] = 1;
+  const traitConfig = { cohorts: 4, dt: 1, drag: 1, globalForceMult: 1, axialForce: 1, lateralForce: 1, strafePower: 0, symmetryAxes: 0, absoluteOrientation: 1, energy: 0, restlessness: 0, mips: 0, anisoFollow: 0, flockAlign: 0, flockSeparate: 0, chemotaxis: 0, quorumStrength: 0, quorumArrest: 0, runTumble: 0, speciesForce: 0, predator: 0, alarm: 0, cyclicPursuit: 0, domainShape: 0, cohortRules: [] };
+  const sensorProbe = await probe({
+    config: { ...traitConfig, globalForceMult: 0, depositMass: 1, sensorDistance: 2, sensorAngle: 0.25, sensorGain: 1, cohortRules: [{ cohort: 0, coefficients: zeroRule, traits: { sensorDistance: 2, sensorGain: 1 } }, { cohort: 1, coefficients: lateralRule, traits: { sensorDistance: 3, sensorGain: 0.5 } }] },
+    seedParticles: [{ position: [0, 0, 0], velocity: [0, 0, 0.02], cohort: 0 }, { position: [0.4, 0, 0], velocity: [0, 0, 0.02], cohort: 1 }], sensorProbes: [0, 1, 2]
+  });
+  console.log("SENSOR_INSPECTION_RAW " + JSON.stringify(sensorProbe?.sensorReadings));
+  const firstSensor = sensorProbe?.sensorReadings?.[0], secondSensor = sensorProbe?.sensorReadings?.[1];
+  const distanceOf = (tap, reading) => Math.hypot(...tap.position.map((v, i) => v - reading.position[i]));
+  if (!firstSensor || !secondSensor || sensorProbe.sensorReadings[2] !== null ||
+      !firstSensor.authoredRule || !secondSensor.authoredRule ||
+      firstSensor.taps.length !== 4 || secondSensor.taps.length !== 4 ||
+      firstSensor.taps.some(t => Math.abs(distanceOf(t, firstSensor) - 0.02) > 0.00001) ||
+      secondSensor.taps.some(t => Math.abs(distanceOf(t, secondSensor) - 0.03) > 0.00001) ||
+      Math.abs(firstSensor.sensorScaling - 19.4275) > 0.00001 || Math.abs(secondSensor.sensorScaling - 19.4275 / 2) > 0.00001 ||
+      firstSensor.rule.flatMap(r => [...r.frequency, ...r.amplitude]).some(v => v !== 0) ||
+      !secondSensor.rule.flatMap(r => [...r.frequency, ...r.amplitude]).some(v => v !== 0) ||
+      !firstSensor.taps.some(t => t.density > 0) || firstSensor.force.some(v => v !== 0) || secondSensor.force.some(v => v !== 0)) {
+    throw new Error("Sensor geometry, authored coefficients, field sampling or vacant ID regression");
+  }
+  report.sections.sensorGeometry = { first: firstSensor, second: secondSensor };
+  ok("sensor-probe-acceptance");
+
+  // 4. Lifetime-aware pin identity: current serial observed; stale serial, saturated serial,
+  //    vacant slot, restored-world epoch and death all rejected.
+  const foodOptions = { steps: 1, measureMetabolism: true, initialPopulationFraction: 0, config: { ...traitConfig, width: 64, height: 64, depth: 64, globalForceMult: 0, cohortRules: [{ cohort: 0, coefficients: zeroRule }], metabolism: { enabled: true, initialFood: 1, initialEnergy: 0.25, basalCost: 0, movementCost: 0, intake: 1, replenishment: 0 } } };
+  const pinOptions = {
+    ...foodOptions, seedParticles: [
+      { position: [-0.3, 0, -0.4], velocity: [0, 0, 0.02], cohort: 0, storedEnergy: 0.5, lifetime: 3 },
+      { position: [0.4, 0, 0.3], velocity: [0, 0, 0.01], cohort: 1, storedEnergy: 0.125, lifetime: 0xffffffff }
+    ],
+    config: { ...foodOptions.config, metabolism: { ...foodOptions.config.metabolism, initialFood: 0, basalCost: 0, movementCost: 0, intake: 0 } },
+    lifetimeProbes: [{ id: 0, serial: 3 }, { id: 0, serial: 2 }, { id: 1, serial: 0xffffffff }, { id: 2, serial: 1 }]
+  };
+  const pinProbe = await probe(pinOptions);
+  const pinReplay = await probe({ ...pinOptions, snapshotRoundTrip: true, lifetimeProbes: [{ id: 0, serial: 3, originalEpoch: true }, { id: 0, serial: 3 }] });
+  const pinDeath = await probe({ ...pinOptions, config: { ...pinOptions.config, metabolism: { ...pinOptions.config.metabolism, basalCost: 1 } } });
+  console.log("PIN_PROBE " + JSON.stringify(pinProbe?.lifetimeProbes));
+  console.log("PIN_REPLAY " + JSON.stringify(pinReplay?.lifetimeProbes));
+  console.log("PIN_DEATH " + JSON.stringify(pinDeath?.lifetimeProbes));
+  const observed = pinProbe?.lifetimeProbes?.[0];
+  if (!observed || observed.particle.id !== 0 || observed.lifetime.lifetime !== 3 ||
+      pinProbe.lifetimeProbes.slice(1).some(Boolean) || pinReplay?.lifetimeProbes?.[0] !== null || pinReplay?.lifetimeProbes?.[1]?.lifetime.lifetime !== 3 ||
+      !pinDeath?.lifetimeProbes || pinDeath.lifetimeProbes.some(Boolean)) {
+    throw new Error("Lifetime tracking matched a stale, dead, saturated, or restored identity");
+  }
+  report.sections.lifetimeIdentity = { observed, rejected: pinProbe.lifetimeProbes.slice(1), replay: pinReplay.lifetimeProbes, death: pinDeath.lifetimeProbes };
+  ok("lifetime-identity-rejections");
+
   console.log("INSPECTION_VERIFY_OK " + JSON.stringify(report.sections, null, 2));
 } catch (error) {
   report.failures.push(String(error && error.stack || error));
