@@ -486,6 +486,12 @@ try {
   report.lineageBonds = { bonded, bondedNext, bondedReplay, unrelated, tethered, tetherDisabled, staleParent, outsideRange, compressed };
   console.log("LINEAGE_BONDS " + JSON.stringify(report.lineageBonds));
   await save();
+  const turnover = [fed, starved, born, nextBirth, replayBirth].map(probe => probe.metabolismStats);
+  if (JSON.stringify(turnover.map(s => [s.recordedStarts,s.recordedEnds,s.energized])) !== JSON.stringify([["2","0",2],["2","2",0],["2","0",2],["3","0",3],["3","0",3]]) ||
+      turnover.some(s => s.untrackedLiving !== 0 || s.energyHistogram.reduce((a,b) => a+b,0) !== s.energized || s.foodHistogram.reduce((a,b) => a+b,0) !== s.voxelCount)) throw new Error("Population turnover or resource histogram regression");
+  report.populationTelemetry = turnover.map(s => ({ tick: s.tick, starts: s.recordedStarts, ends: s.recordedEnds, living: s.energized, energyHistogram: s.energyHistogram, foodHistogram: s.foodHistogram }));
+  console.log("POPULATION_TELEMETRY " + JSON.stringify(report.populationTelemetry));
+  await save();
   const founding = born?.metabolismStats?.lifetimes?.find(l => l.generation === 0);
   const offspring = born?.metabolismStats?.lifetimes?.find(l => l.generation === 1);
   const secondGeneration = nextBirth?.metabolismStats?.lifetimes;
@@ -582,7 +588,7 @@ try {
       JSON.stringify(a.samples) === JSON.stringify(b.samples) ||
       JSON.stringify(controlLab.comparison.a.samples) !== JSON.stringify(controlLab.comparison.b.samples) ||
       JSON.stringify(controlLab.comparison.a.samples) !== JSON.stringify(a.samples) ||
-      [a, b].some(trial => trial.samples.some(s => s.histogram.reduce((x,y) => x+y,0) !== s.population))) throw new Error("Isolated evolution laboratory, paired controls or live-world preservation regression");
+      [a, b].some(trial => trial.samples.some(s => s.histogram.reduce((x,y) => x+y,0) !== s.population || s.energyHistogram.reduce((x,y) => x+y,0) !== s.population || s.foodHistogram.reduce((x,y) => x+y,0) !== 32**3 || BigInt(s.recordedStarts) - BigInt(s.recordedEnds) !== BigInt(s.population)))) throw new Error("Isolated evolution laboratory, paired controls or live-world preservation regression");
   report.pageErrors = errors;
   if (errors.length) report.failures.push("Page errors occurred");
   if (report.failures.length) throw new Error(report.failures.join("; "));
