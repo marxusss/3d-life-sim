@@ -19,6 +19,8 @@ import { editParticleRegion, regionParticleIndices, type RegionSelection, type R
 import type { WorldCheckpointHistory } from "./worldCheckpointHistory";
 import { WorldSnapshotPanel } from "./WorldSnapshotPanel";
 import { WorldForcePanel } from "./WorldForcePanel";
+import { PheromonePanel } from "./PheromonePanel";
+import { sanitizePheromones } from "./pheromoneChannels";
 import { ParticleSensorOverlay, SensorReadingPanel } from "./ParticleSensorOverlay";
 import type { ParticleSensorReading } from "./particleSensorProbe";
 import { ResourceMetabolismPanel } from "./ResourceMetabolismPanel";
@@ -4309,7 +4311,7 @@ export function App() {
             <p className="pointer-tool-description">Click a particle with Orbit selected. The GPU searches every particle, including those outside the CPU tracking sample. Selection changes only the view.</p>
           </>}
           <div className="pointer-tool-palette settings-actions" role="group" aria-label="Pointer tool">
-            {pointerTools.map(([value, label]) => <button type="button" key={value} data-testid={`pointer-tool-${value}`} aria-pressed={pointerTool === value} className={pointerTool === value ? "active" : undefined} onClick={() => setPointerTool(value as PointerTool)}>{label}</button>)}
+            {pointerTools.map(([value, label]) => <button type="button" key={value} data-testid={`pointer-tool-${value}`} aria-pressed={pointerTool === value} disabled={(value === "paint-pheromone" || value === "erase-pheromone") && !liveConfig.pheromones?.enabled} className={pointerTool === value ? "active" : undefined} onClick={() => setPointerTool(value as PointerTool)}>{label}</button>)}
           </div>
           {pointerTool !== "orbit" && <>
             <Slider label="Brush Strength" value={pointerStrength} min={0} max={2} step={0.01} testId="pointer-strength-slider" onChange={setPointerStrength} />
@@ -4318,6 +4320,7 @@ export function App() {
           {pointerTool === "paint-particles" && <label>Paint cohort <select data-testid="paint-cohort-select" value={Math.min(liveConfig.cohorts - 1, liveConfig.paintCohort ?? 0)} onChange={event => updateLiveConfig({ paintCohort: Number(event.target.value) })}>
             {Array.from({ length: liveConfig.cohorts }, (_, i) => <option key={i} value={i}>Cohort {i + 1}</option>)}
           </select></label>}
+          {(pointerTool === "paint-pheromone" || pointerTool === "erase-pheromone") && <label>Brush channel<select value={liveConfig.pheromones?.brushChannel ?? 0} onChange={e=>updateLiveConfig({pheromones:{...sanitizePheromones(liveConfig.pheromones),brushChannel:Number(e.target.value)}})}>{Array.from({length:4},(_,i)=><option key={i} value={i}>Channel {i+1}</option>)}</select></label>}
           <p className="pointer-tool-description">{pointerToolHints[pointerTool]}</p>
           <label>Population on next reset <input type="range" min={0} max={1} step={0.05} data-testid="initial-population-slider" value={liveConfig.initialPopulationFraction ?? 1} onChange={event => updateLiveConfig({ initialPopulationFraction: Number(event.target.value) })} /><output>{Math.round((liveConfig.initialPopulationFraction ?? 1) * 100)}%</output></label>
           <p className="pointer-tool-description">Particle budget is capacity. Set the initial population below 100% and reset to reserve slots for painting.</p>
@@ -4433,6 +4436,7 @@ export function App() {
         </ControlGroup>
 
         <ControlGroup title="Resource metabolism">
+          <PheromonePanel settings={sanitizePheromones(liveConfig.pheromones)} cohorts={liveConfig.cohorts} update={pheromones=>updateLiveConfig({pheromones})}/>
           <ResourceMetabolismPanel settings={sanitizeMetabolism(liveConfig.metabolism)} update={metabolism => updateLiveConfig({ metabolism })} inspect={inspectMetabolism} inspectFoodSlice={inspectFoodSlice} />
         </ControlGroup>
         <ControlGroup title="Evolution laboratory">
@@ -6375,6 +6379,7 @@ function sanitizeLiveConfig(value: unknown): LiveGpu3dConfig {
     gsKill: finiteNumber(source.gsKill, defaultLiveGpu3dConfig.gsKill),
     energy: finiteNumber(source.energy, defaultLiveGpu3dConfig.energy),
     energyDrain: finiteNumber(source.energyDrain, defaultLiveGpu3dConfig.energyDrain),
+    pheromones: sanitizePheromones(source.pheromones),
     metabolism: sanitizeMetabolism(source.metabolism),
     seed: clampInteger(source.seed, 0, 0xffffffff),
     simulationSpeed: clampSimulationSpeed(finiteNumber(source.simulationSpeed, defaultLiveGpu3dConfig.simulationSpeed)),
