@@ -454,6 +454,26 @@ try {
   const bondedNext = await probeMaterial([], { ...bondOptions, settleSteps: 1 });
   const bondedReplay = await probeMaterial([], { ...bondOptions, settleSteps: 1, snapshotRoundTrip: true });
   const unrelated = await probeMaterial([], { ...bondOptions, config: { ...bondConfig, metabolism: { ...bondConfig.metabolism, reproduction: false } }, seedParticles: Array.from({ length: 2 }, () => ({ position: [0,0,0], velocity: [0,0,0.001], cohort: 2 })) });
+  const tetherProbe = (strength, range, parentSerial, distance = 0.1) => probeMaterial([], {
+    ...bondOptions,
+    config: { ...bondConfig, metabolism: { ...bondConfig.metabolism, reproduction: false, bondStrength: strength, bondRange: range } },
+    seedParticles: [
+      { position: [-distance/2,0,0], velocity: [0,0,0.001], cohort: 2, storedEnergy: 0.5, lifetime: parentSerial },
+      { position: [distance/2,0,0], velocity: [0,0,0.001], cohort: 2, storedEnergy: 0.5, parentSeedIndex: 0, parentLifetime: 1 }
+    ]
+  });
+  const tethered = await tetherProbe(1, 0.15, 1);
+  const tetherDisabled = await tetherProbe(0, 0.15, 1);
+  const staleParent = await tetherProbe(1, 0.15, 2);
+  const outsideRange = await tetherProbe(1, 0.05, 1);
+  const compressed = await tetherProbe(1, 0.15, 1, 0.01);
+  const orderedPositions = probe => probe?.activePositions?.slice().sort((a,b) => a[0]-b[0]);
+  const stretched = orderedPositions(tethered), resting = orderedPositions(tetherDisabled), squeezed = orderedPositions(compressed);
+  if (!stretched || stretched.length !== 2 || !resting || resting.length !== 2 || !squeezed || squeezed.length !== 2 ||
+      stretched[0][4] < 0.01 || stretched[1][4] > -0.01 || Math.abs(stretched[0][4]+stretched[1][4]) > 0.00001 ||
+      squeezed[0][4] >= -0.001 || squeezed[1][4] <= 0.001 ||
+      JSON.stringify(orderedPositions(staleParent)) !== JSON.stringify(resting) ||
+      JSON.stringify(orderedPositions(outsideRange)) !== JSON.stringify(resting)) throw new Error("Lineage spring stretch, compression, stale lifetime or range regression");
   const bondVelocities = bonded?.activePositions?.map(p => p.slice(4,7));
   const baselineVelocities = born.activePositions?.map(p => p.slice(4,7));
   if (!bonded || bonded.activeAfter !== 2 || bonded.metabolismStats?.energyUnits !== born.metabolismStats.energyUnits ||
@@ -463,7 +483,7 @@ try {
       !unrelated || unrelated.activeAfter !== 2 || unrelated.activePositions?.some(p => Math.abs(p[4]) > 0.00001 || Math.abs(p[5]) > 0.00001 || Math.abs(p[6]-0.001) > 0.00001) ||
       !bondedNext || !bondedReplay || JSON.stringify(bondedNext.activePositions) !== JSON.stringify(bondedReplay.activePositions) ||
       JSON.stringify(bondedNext.metabolismStats) !== JSON.stringify(bondedReplay.metabolismStats)) throw new Error("Lineage spring momentum, unrelated founders or snapshot replay regression");
-  report.lineageBonds = { bonded, bondedNext, bondedReplay, unrelated };
+  report.lineageBonds = { bonded, bondedNext, bondedReplay, unrelated, tethered, tetherDisabled, staleParent, outsideRange, compressed };
   console.log("LINEAGE_BONDS " + JSON.stringify(report.lineageBonds));
   await save();
   const founding = born?.metabolismStats?.lifetimes?.find(l => l.generation === 0);
