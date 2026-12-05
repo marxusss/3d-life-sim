@@ -1,8 +1,63 @@
 import { expect, test } from "@playwright/test";
+import type { Locator } from "@playwright/test";
+
+async function centerOf(handle: Locator) {
+  const box = await handle.boundingBox();
+  if (!box) throw new Error("Expected a visible world object handle");
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/?particles=2048");
   await expect(page.getByTestId("preset-select")).toBeVisible();
+});
+
+test("the selected move handle drags in the view plane even over another object", async ({ page }) => {
+  await page.locator("#control-panel summary", { hasText: "World forces" }).click();
+  await page.getByTestId("add-force-attract").click();
+  const selection = page.getByTestId("world-force-select");
+  const first = await selection.inputValue();
+  await page.getByTestId("add-force-repel").click();
+  const second = await selection.inputValue();
+  expect(second).not.toBe(first);
+  await selection.selectOption(first);
+
+  const overlay = page.getByTestId("world-object-overlay");
+  const marker = overlay.getByTestId(`world-force-marker-${first}`);
+  const otherMarker = overlay.getByTestId(`world-force-marker-${second}`);
+  const initial = await centerOf(marker);
+  const overlap = await centerOf(otherMarker);
+  expect(Math.hypot(initial.x - overlap.x, initial.y - overlap.y)).toBeLessThan(1);
+  const grab = { x: initial.x + 4, y: initial.y + 3 };
+  const delta = { x: -46, y: 34 };
+  await page.mouse.move(grab.x, grab.y);
+  await page.mouse.down();
+  await expect(overlay.getByText("move · Enter confirm · Esc cancel", { exact: true })).toBeVisible();
+  await expect(selection).toHaveValue(first);
+  expect(await centerOf(marker)).toEqual(initial);
+
+  await page.mouse.move(grab.x + delta.x, grab.y + delta.y, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => {
+    const moved = await centerOf(marker);
+    return Math.hypot(moved.x - initial.x - delta.x, moved.y - initial.y - delta.y);
+  }).toBeLessThan(2);
+  expect(await centerOf(otherMarker)).toEqual(overlap);
+
+  const panel = page.getByTestId("world-force-panel");
+  const [x, y, z] = ["X", "Y", "Z"].map(axis => panel.getByRole("slider", { name: new RegExp(`^${axis}\\b`) }));
+  const [beforeX, beforeY, beforeZ] = await Promise.all([x.inputValue(), y.inputValue(), z.inputValue()]);
+  const center = await centerOf(marker);
+  const tip = await centerOf(overlay.getByTestId("world-axis-x").locator("circle"));
+  const length = Math.hypot(tip.x - center.x, tip.y - center.y);
+  await page.mouse.move(tip.x, tip.y);
+  await page.mouse.down();
+  await expect(overlay.getByText("move X · Enter confirm · Esc cancel", { exact: true })).toBeVisible();
+  await page.mouse.move(tip.x + 24 * (tip.x - center.x) / length, tip.y + 24 * (tip.y - center.y) / length, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => Number(await x.inputValue())).toBeGreaterThan(Number(beforeX) + 0.03);
+  await expect(y).toHaveValue(beforeY);
+  await expect(z).toHaveValue(beforeZ);
 });
 
 test("portal selection, linking, disabling and deletion agree with the editor", async ({ page }) => {
