@@ -1,6 +1,8 @@
 import { useRef, useState } from "react";
 import { WorldCheckpointHistory, type CapturedCheckpoint, type WorldCheckpoint } from "./worldCheckpointHistory";
 import { decodeWorldSnapshot } from "./worldSnapshot";
+import { ParticleRegionPanel } from "./ParticleRegionPanel";
+import type { RegionSelection, RegionEdit } from "./particleRegionEdit";
 
 type Props = {
   save: () => Promise<void>;
@@ -8,9 +10,13 @@ type Props = {
   capture: () => Promise<CapturedCheckpoint>;
   exportCheckpoint: (blob: Blob, tick: number) => Promise<void>;
   exportArchive: (blob: Blob) => Promise<void>;
+  cohorts: number;
+  brushCenter: () => [number,number,number] | null;
+  inspectRegion: (selection: RegionSelection) => Promise<{count:number;tick:number}>;
+  editRegion: (selection: RegionSelection, edit: RegionEdit, history: WorldCheckpointHistory) => Promise<{count:number;checkpoint:number}>;
 };
 
-export function WorldSnapshotPanel({ save, load, capture, exportCheckpoint, exportArchive }: Props) {
+export function WorldSnapshotPanel({ save, load, capture, exportCheckpoint, exportArchive, cohorts, brushCenter, inspectRegion, editRegion }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const archiveInput = useRef<HTMLInputElement>(null);
   const [history, setHistory] = useState(() => new WorldCheckpointHistory());
@@ -25,7 +31,7 @@ export function WorldSnapshotPanel({ save, load, capture, exportCheckpoint, expo
     setStatus("");
     try {
       await action();
-      setStatus(success);
+      if (success) setStatus(success);
     } catch (error) {
       setStatus(error instanceof Error ? error.message : String(error));
     } finally {
@@ -92,6 +98,14 @@ export function WorldSnapshotPanel({ save, load, capture, exportCheckpoint, expo
       setSelectedId(null);
       setStatus("Checkpoint history cleared");
     }}>Clear history</button>
+    <ParticleRegionPanel cohorts={cohorts} busy={busy} brushCenter={brushCenter} measure={selection => execute(async () => {
+      const result = await inspectRegion(selection);
+      setStatus(`${result.count.toLocaleString()} particles at tick ${result.tick}`);
+    }, "")} apply={(selection, edit) => execute(async () => {
+      const result = await editRegion(selection,edit,history);
+      setSelectedId(result.checkpoint);
+      setStatus(`Edited ${result.count.toLocaleString()} particles (paused)`);
+    }, "")} />
     <p>{history.entries.length} checkpoints · {(history.bytes / (1024 * 1024)).toFixed(1)} MiB</p>
     <p role="status" data-testid="world-status">{busy ? "Processing world…" : status}</p>
   </div>;
