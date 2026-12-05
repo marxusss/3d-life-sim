@@ -462,6 +462,24 @@ try {
       !replenished || replenished.activeAfter !== 0 || replenished.metabolismStats?.foodUnits !== 64 ** 3 * 0.125 * u ||
       !fedTwoSteps || !restoredFed || JSON.stringify(fedTwoSteps.metabolismStats) !== JSON.stringify(restoredFed.metabolismStats) ||
       JSON.stringify(fedTwoSteps.activePositions) !== JSON.stringify(restoredFed.activePositions)) throw new Error("Resource metabolism or snapshot replay regression");
+  const pinOptions = {
+    ...foodOptions, seedParticles: [
+      { position: [-0.3,0,-0.4], velocity: [0,0,0.02], cohort: 0, storedEnergy: 0.5, lifetime: 3 },
+      { position: [0.4,0,0.3], velocity: [0,0,0.01], cohort: 1, storedEnergy: 0.125, lifetime: 0xffffffff }
+    ],
+    config: { ...metabolicConfig, metabolism: { ...starve, basalCost: 0, movementCost: 0 } },
+    lifetimeProbes: [{ id: 0, serial: 3 }, { id: 0, serial: 2 }, { id: 1, serial: 0xffffffff }, { id: 2, serial: 1 }]
+  };
+  const pinProbe = await probeMaterial([], pinOptions);
+  const pinReplay = await probeMaterial([], { ...pinOptions, snapshotRoundTrip: true, lifetimeProbes: [{ id: 0, serial: 3, originalEpoch: true }, { id: 0, serial: 3 }] });
+  const pinDeath = await probeMaterial([], { ...pinOptions, config: { ...pinOptions.config, metabolism: { ...pinOptions.config.metabolism, basalCost: 1 } } });
+  const observed = pinProbe?.lifetimeProbes?.[0];
+  if (!observed || observed.particle.id !== 0 || observed.lifetime.lifetime !== 3 || observed.particle.position[2] > -0.37 || observed.particle.position[2] < -0.39 ||
+      pinProbe.lifetimeProbes.slice(1).some(Boolean) || pinReplay?.lifetimeProbes?.[0] !== null || pinReplay?.lifetimeProbes?.[1]?.lifetime.lifetime !== 3 ||
+      !pinDeath?.lifetimeProbes || pinDeath.lifetimeProbes.some(Boolean)) throw new Error("Lifetime tracking matched a stale, dead, saturated, or restored identity");
+  report.lifetimeTracking = { observed, rejected: pinProbe.lifetimeProbes.slice(1), replay: pinReplay.lifetimeProbes, death: pinDeath.lifetimeProbes };
+  console.log("LIFETIME_TRACKING " + JSON.stringify(report.lifetimeTracking));
+  await save();
   const dormantSettings = { ...starve, initialEnergy: 0.5, basalCost: 0.125, movementCost: 0.5, dormancyThreshold: 0.25, dormancyMotionRate: 0, dormancyBasalRate: 0.5 };
   const dormantSeeds = [
     { position: [-0.2,0,0], velocity: [0,0,0.02], cohort: 0, storedEnergy: 0.125 },
