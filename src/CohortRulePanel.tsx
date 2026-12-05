@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
+import type { ParticleSensorReading } from "./particleSensorProbe";
 import { COHORT_TRAITS, createSeededCohortRule, crossCohortRules, mutateCohortRule, parseRuleCoefficients, sanitizeCohortRules, type CohortRule, type CohortTraits, type CohortTraitKey } from "./cohortRules";
 
-type Props = { cohorts: number; selectedCohort: number | null; rules: CohortRule[]; defaults: Record<CohortTraitKey, number>; update: (rules: CohortRule[]) => void };
+type Props = { cohorts: number; selectedCohort: number | null; rules: CohortRule[]; defaults: Record<CohortTraitKey, number>; update: (rules: CohortRule[]) => void; measuredRule?: ParticleSensorReading | null };
 
-export function CohortRulePanel({ cohorts, selectedCohort, rules, defaults, update }: Props) {
+export function CohortRulePanel({ cohorts, selectedCohort, rules, defaults, update, measuredRule }: Props) {
   const [target, setTarget] = useState(0);
   const [source, setSource] = useState(0);
   const [seed, setSeed] = useState(1);
@@ -33,6 +34,12 @@ export function CohortRulePanel({ cohorts, selectedCohort, rules, defaults, upda
     <button type="button" onClick={() => apply(createSeededCohortRule(seed))}>Generate authored rule</button>
     <label>Source <select aria-label="Source" value={sourceCohort} onChange={event => setSource(Number(event.target.value))}>{options}</select></label>
     <button type="button" disabled={!sourceRule} onClick={() => { if (sourceRule) apply(sourceRule.coefficients, sourceRule.traits ?? {}); }}>Clone authored source</button>
+    <button type="button" data-testid="clone-measured-rule" disabled={!measuredRule} onClick={() => {
+      if (!measuredRule) return;
+      const coefficients=measuredRule.rule.flatMap(center=>[...center.frequency,...center.amplitude]);
+      apply(coefficients,{...(rules.find(item=>item.cohort===measuredRule.cohort)?.traits??{})});
+    }}>Clone measured particle rule into target</button>
+    {measuredRule&&<p>Measured particle #{measuredRule.id} · tick {measuredRule.tick}. Clones the sampled Fourier coefficients and authored source traits, not the particle's current energy or memory. Choose a different target cohort to retain the source rule.</p>}
     <label>Mutation amplitude <input type="range" min={0} max={1} step={0.01} value={amount} onChange={event => setAmount(Number(event.target.value))} /><output>{amount.toFixed(2)}</output></label>
     <button type="button" disabled={!rule} onClick={() => { if (rule) apply(mutateCohortRule(rule.coefficients, seed, amount)); }}>Mutate target</button>
     <button type="button" disabled={!rule || !sourceRule || sourceCohort === cohort} onClick={() => { if (rule && sourceRule) apply(crossCohortRules(rule.coefficients, sourceRule.coefficients, seed)); }}>Cross target with source</button>
