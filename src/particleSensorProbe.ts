@@ -21,7 +21,7 @@ export function decodeSensorReading(id: number, tick: number, data: Float32Array
   };
 }
 
-export function sensorProbeSource(base: string, angleIndex: number, distanceIndex: number, gainIndex: number, forceIndex: number): string {
+export function sensorProbeSource(base: string, angleIndex: number, distanceIndex: number, gainIndex: number, forceIndex: number, genomes = false): string {
   return base + `
 struct SensorTarget { id: u32, pad0: u32, motion_rate: f32, pad1: u32 }
 @group(0) @binding(9) var<storage, read_write> sensor_result: array<vec4f>;
@@ -43,13 +43,15 @@ fn inspect_particle_sensors(@builtin(global_invocation_id) gid: vec3u) {
     if (all(rule.centers[0].frequency == vec4f(0.0)) && all(rule.centers[5].amplitude == vec4f(0.0))) { rule = generate_random_centers(config.rule_seed + cohort); }
     rule = mutate_rule(rule,config.mutation_scale*time_scale,config.rule_seed+cohort);
   }
+  ${genomes?`let genome=behavioral_genomes[particle_ids[i]-config.particle_offset];
+  rule=genome_rule(rule,genome);`:''}
   let frame = build_frame(orientation_axis(particle.pos_cohort.xyz,particle.vel_id.xyz,config));
   let forward = frame[0];
   let left = frame[1];
   let up = frame[2];
   let angle = cohort_trait(offset,${angleIndex}u,config.sensor_angle)*PI;
-  let dist = cohort_trait(offset,${distanceIndex}u,config.sensor_distance)*0.01;
-  let gain = 19.4275*cohort_trait(offset,${gainIndex}u,config.sensor_gain);
+  let dist = cohort_trait(offset,${distanceIndex}u,config.sensor_distance)*0.01 ${genomes?'*genome_trait(genome,0u)':''};
+  let gain = 19.4275*cohort_trait(offset,${gainIndex}u,config.sensor_gain) ${genomes?'*adapted_sensor_gain(genome,genome_settings.x)':''};
   let positions = array<vec3f,4>(
     particle.pos_cohort.xyz+rotate_sensor(forward,left,angle,dist),
     particle.pos_cohort.xyz+rotate_sensor(forward,left,-angle,dist),
