@@ -1,0 +1,3029 @@
+{
+  "schema": 2,
+  "kind": "workload-sweep",
+  "sha": "f65d74a8a4677ae48b8b279051e25885bff33623",
+  "host": "MAXPC",
+  "started": "2026-12-05T21:54:30.793Z",
+  "port": 4346,
+  "gpu": "NVIDIA GeForce RTX 5090, 621.14",
+  "sampleFrames": 24,
+  "warmupFrames": 5,
+  "matrix": [
+    {
+      "density": "sparse",
+      "particles": 65536,
+      "volume": 64,
+      "zoom": "close",
+      "cameraDistance": 1.5,
+      "resolution": 720,
+      "mode": "paused"
+    },
+    {
+      "density": "sparse",
+      "particles": 65536,
+      "volume": 64,
+      "zoom": "close",
+      "cameraDistance": 1.5,
+      "resolution": 720,
+      "mode": "interactive"
+    },
+    {
+      "density": "sparse",
+      "particles": 65536,
+      "volume": 64,
+      "zoom": "close",
+      "cameraDistance": 1.5,
+      "resolution": 1080,
+      "mode": "paused"
+    },
+    {
+      "density": "sparse",
+      "particles": 65536,
+      "volume": 64,
+      "zoom": "close",
+      "cameraDistance": 1.5,
+      "resolution": 1080,
+      "mode": "interactive"
+    },
+    {
+      "density": "sparse",
+      "particles": 65536,
+      "volume": 64,
+      "zoom": "default",
+      "cameraDistance": 3.15,
+      "resolution": 720,
+      "mode": "paused"
+    },
+    {
+      "density": "sparse",
+      "particles": 65536,
+      "volume": 64,
+      "zoom": "default",
+      "cameraDistance": 3.15,
+      "resolution": 720,
+      "mode": "interactive"
+    },
+    {
+      "density": "sparse",
+      "particles": 65536,
+      "volume": 64,
+      "zoom": "default",
+      "cameraDistance": 3.15,
+      "resolution": 1080,
+      "mode": "paused"
+    },
+    {
+      "density": "sparse",
+      "particles": 65536,
+      "volume": 64,
+      "zoom": "default",
+      "cameraDistance": 3.15,
+      "resolution": 1080,
+      "mode": "interactive"
+    },
+    {
+      "density": "sparse",
+      "particles": 65536,
+      "volume": 64,
+      "zoom": "far",
+      "cameraDistance": 8,
+      "resolution": 720,
+      "mode": "paused"
+    },
+    {
+      "density": "sparse",
+      "particles": 65536,
+      "volume": 64,
+      "zoom": "far",
+      "cameraDistance": 8,
+      "resolution": 720,
+      "mode": "interactive"
+    },
+    {
+      "density": "sparse",
+      "particles": 65536,
+      "volume": 64,
+      "zoom": "far",
+      "cameraDistance": 8,
+      "resolution": 1080,
+      "mode": "paused"
+    },
+    {
+      "density": "sparse",
+      "particles": 65536,
+      "volume": 64,
+      "zoom": "far",
+      "cameraDistance": 8,
+      "resolution": 1080,
+      "mode": "interactive"
+    },
+    {
+      "density": "dense",
+      "particles": 524288,
+      "volume": 128,
+      "zoom": "close",
+      "cameraDistance": 1.5,
+      "resolution": 720,
+      "mode": "paused"
+    },
+    {
+      "density": "dense",
+      "particles": 524288,
+      "volume": 128,
+      "zoom": "close",
+      "cameraDistance": 1.5,
+      "resolution": 720,
+      "mode": "interactive"
+    },
+    {
+      "density": "dense",
+      "particles": 524288,
+      "volume": 128,
+      "zoom": "close",
+      "cameraDistance": 1.5,
+      "resolution": 1080,
+      "mode": "paused"
+    },
+    {
+      "density": "dense",
+      "particles": 524288,
+      "volume": 128,
+      "zoom": "close",
+      "cameraDistance": 1.5,
+      "resolution": 1080,
+      "mode": "interactive"
+    },
+    {
+      "density": "dense",
+      "particles": 524288,
+      "volume": 128,
+      "zoom": "default",
+      "cameraDistance": 3.15,
+      "resolution": 720,
+      "mode": "paused"
+    },
+    {
+      "density": "dense",
+      "particles": 524288,
+      "volume": 128,
+      "zoom": "default",
+      "cameraDistance": 3.15,
+      "resolution": 720,
+      "mode": "interactive"
+    },
+    {
+      "density": "dense",
+      "particles": 524288,
+      "volume": 128,
+      "zoom": "default",
+      "cameraDistance": 3.15,
+      "resolution": 1080,
+      "mode": "paused"
+    },
+    {
+      "density": "dense",
+      "particles": 524288,
+      "volume": 128,
+      "zoom": "default",
+      "cameraDistance": 3.15,
+      "resolution": 1080,
+      "mode": "interactive"
+    },
+    {
+      "density": "dense",
+      "particles": 524288,
+      "volume": 128,
+      "zoom": "far",
+      "cameraDistance": 8,
+      "resolution": 720,
+      "mode": "paused"
+    },
+    {
+      "density": "dense",
+      "particles": 524288,
+      "volume": 128,
+      "zoom": "far",
+      "cameraDistance": 8,
+      "resolution": 720,
+      "mode": "interactive"
+    },
+    {
+      "density": "dense",
+      "particles": 524288,
+      "volume": 128,
+      "zoom": "far",
+      "cameraDistance": 8,
+      "resolution": 1080,
+      "mode": "paused"
+    },
+    {
+      "density": "dense",
+      "particles": 524288,
+      "volume": 128,
+      "zoom": "far",
+      "cameraDistance": 8,
+      "resolution": 1080,
+      "mode": "interactive"
+    }
+  ],
+  "rounds": [
+    {
+      "name": "forward",
+      "rows": [
+        {
+          "density": "sparse",
+          "particles": 65536,
+          "volume": 64,
+          "zoom": "close",
+          "cameraDistance": 1.5,
+          "resolution": 720,
+          "mode": "paused",
+          "queueWaitMs": {
+            "median": 5.200000017881393,
+            "p95": 11.605000010132787,
+            "min": 3.800000011920929,
+            "max": 11.800000011920929,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.3999999761581421,
+            "p95": 0.4850000053644178,
+            "min": 0.2999999523162842,
+            "max": 0.5,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 5.5,
+            "p95": 11.919999974966046,
+            "min": 4.099999964237213,
+            "max": 12.100000023841858,
+            "n": 24
+          },
+          "stepsPerSecond": null,
+          "stepsDelta": 0,
+          "elapsedMs": 471.69999998807907,
+          "renderResolution": [
+            1280,
+            720
+          ],
+          "memory": {
+            "usedJSHeapSize": 9404634,
+            "totalJSHeapSize": 13525006
+          }
+        },
+        {
+          "density": "sparse",
+          "particles": 65536,
+          "volume": 64,
+          "zoom": "close",
+          "cameraDistance": 1.5,
+          "resolution": 720,
+          "mode": "interactive",
+          "queueWaitMs": {
+            "median": 5.6500000059604645,
+            "p95": 10.349999999999998,
+            "min": 2.100000023841858,
+            "max": 11.199999988079071,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.30000001192092896,
+            "p95": 0.9249999999999989,
+            "min": 0.19999998807907104,
+            "max": 1.199999988079071,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 5.999999970197678,
+            "p95": 10.650000011920927,
+            "min": 2.5,
+            "max": 11.600000023841858,
+            "n": 24
+          },
+          "stepsPerSecond": 23.75296912297446,
+          "stepsDelta": 11,
+          "elapsedMs": 463.0999999642372,
+          "renderResolution": [
+            1280,
+            720
+          ],
+          "memory": {
+            "usedJSHeapSize": 10593106,
+            "totalJSHeapSize": 14766286
+          }
+        },
+        {
+          "density": "sparse",
+          "particles": 65536,
+          "volume": 64,
+          "zoom": "close",
+          "cameraDistance": 1.5,
+          "resolution": 1080,
+          "mode": "paused",
+          "queueWaitMs": {
+            "median": 5.300000011920929,
+            "p95": 11.189999982714646,
+            "min": 3.900000035762787,
+            "max": 12.300000011920929,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.30000001192092896,
+            "p95": 0.5,
+            "min": 0.19999998807907104,
+            "max": 0.5999999642372131,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 5.699999988079071,
+            "p95": 11.589999967813485,
+            "min": 4.200000047683716,
+            "max": 12.700000047683716,
+            "n": 24
+          },
+          "stepsPerSecond": null,
+          "stepsDelta": 0,
+          "elapsedMs": 474.30000001192093,
+          "renderResolution": [
+            1920,
+            1080
+          ],
+          "memory": {
+            "usedJSHeapSize": 10473466,
+            "totalJSHeapSize": 15845838
+          }
+        },
+        {
+          "density": "sparse",
+          "particles": 65536,
+          "volume": 64,
+          "zoom": "close",
+          "cameraDistance": 1.5,
+          "resolution": 1080,
+          "mode": "interactive",
+          "queueWaitMs": {
+            "median": 5.4000000059604645,
+            "p95": 8.359999969601628,
+            "min": 3.700000047683716,
+            "max": 13.199999988079071,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.4000000059604645,
+            "p95": 0.6000000238418579,
+            "min": 0.30000001192092896,
+            "max": 0.699999988079071,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 5.950000017881393,
+            "p95": 8.774999999999997,
+            "min": 4.100000023841858,
+            "max": 13.5,
+            "n": 24
+          },
+          "stepsPerSecond": 22.945348353247933,
+          "stepsDelta": 11,
+          "elapsedMs": 479.39999997615814,
+          "renderResolution": [
+            1920,
+            1080
+          ],
+          "memory": {
+            "usedJSHeapSize": 10290034,
+            "totalJSHeapSize": 17637774
+          }
+        },
+        {
+          "density": "sparse",
+          "particles": 65536,
+          "volume": 64,
+          "zoom": "default",
+          "cameraDistance": 3.15,
+          "resolution": 720,
+          "mode": "paused",
+          "queueWaitMs": {
+            "median": 4.75,
+            "p95": 7.600000014901161,
+            "min": 4,
+            "max": 8,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.3999999761581421,
+            "p95": 0.5,
+            "min": 0.2999999523162842,
+            "max": 0.5,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 5.0999999940395355,
+            "p95": 8,
+            "min": 4.400000035762787,
+            "max": 8.400000035762787,
+            "n": 24
+          },
+          "stepsPerSecond": null,
+          "stepsDelta": 0,
+          "elapsedMs": 482.0999999642372,
+          "renderResolution": [
+            1280,
+            720
+          ],
+          "memory": {
+            "usedJSHeapSize": 10515446,
+            "totalJSHeapSize": 19312794
+          }
+        },
+        {
+          "density": "sparse",
+          "particles": 65536,
+          "volume": 64,
+          "zoom": "default",
+          "cameraDistance": 3.15,
+          "resolution": 720,
+          "mode": "interactive",
+          "queueWaitMs": {
+            "median": 6.200000047683716,
+            "p95": 9.76499997973442,
+            "min": 1.5,
+            "max": 13.199999988079071,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.3999999761581421,
+            "p95": 0.5,
+            "min": 0.2999999523162842,
+            "max": 0.800000011920929,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 6.550000011920929,
+            "p95": 10.225000011920928,
+            "min": 2,
+            "max": 13.5,
+            "n": 24
+          },
+          "stepsPerSecond": 25.646505661643108,
+          "stepsDelta": 12,
+          "elapsedMs": 467.9000000357628,
+          "renderResolution": [
+            1280,
+            720
+          ],
+          "memory": {
+            "usedJSHeapSize": 11431622,
+            "totalJSHeapSize": 19788586
+          }
+        },
+        {
+          "density": "sparse",
+          "particles": 65536,
+          "volume": 64,
+          "zoom": "default",
+          "cameraDistance": 3.15,
+          "resolution": 1080,
+          "mode": "paused",
+          "queueWaitMs": {
+            "median": 6.1500000059604645,
+            "p95": 11.150000011920927,
+            "min": 3.800000011920929,
+            "max": 12.300000011920929,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.3999999761581421,
+            "p95": 0.40000003576278687,
+            "min": 0.19999998807907104,
+            "max": 0.5,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 6.550000011920929,
+            "p95": 11.534999993443487,
+            "min": 4.199999988079071,
+            "max": 12.600000023841858,
+            "n": 24
+          },
+          "stepsPerSecond": null,
+          "stepsDelta": 0,
+          "elapsedMs": 477.0999999642372,
+          "renderResolution": [
+            1920,
+            1080
+          ],
+          "memory": {
+            "usedJSHeapSize": 10267993,
+            "totalJSHeapSize": 18204485
+          }
+        },
+        {
+          "density": "sparse",
+          "particles": 65536,
+          "volume": 64,
+          "zoom": "default",
+          "cameraDistance": 3.15,
+          "resolution": 1080,
+          "mode": "interactive",
+          "queueWaitMs": {
+            "median": 5.5,
+            "p95": 7.38499998152256,
+            "min": 3.800000011920929,
+            "max": 8,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.3999999761581421,
+            "p95": 0.585000020265579,
+            "min": 0.19999998807907104,
+            "max": 0.800000011920929,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 5.950000017881393,
+            "p95": 7.6849999845027925,
+            "min": 4.100000023841858,
+            "max": 8.400000035762787,
+            "n": 24
+          },
+          "stepsPerSecond": 22.448979591836736,
+          "stepsDelta": 11,
+          "elapsedMs": 490,
+          "renderResolution": [
+            1920,
+            1080
+          ],
+          "memory": {
+            "usedJSHeapSize": 10786649,
+            "totalJSHeapSize": 18400245
+          }
+        },
+        {
+          "density": "sparse",
+          "particles": 65536,
+          "volume": 64,
+          "zoom": "far",
+          "cameraDistance": 8,
+          "resolution": 720,
+          "mode": "paused",
+          "queueWaitMs": {
+            "median": 4.9000000059604645,
+            "p95": 10.440000003576278,
+            "min": 2.099999964237213,
+            "max": 11.399999976158142,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.30000001192092896,
+            "p95": 0.5,
+            "min": 0.20000004768371582,
+            "max": 0.5,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 5.250000029802322,
+            "p95": 10.740000015497207,
+            "min": 2.399999976158142,
+            "max": 11.799999952316284,
+            "n": 24
+          },
+          "stepsPerSecond": null,
+          "stepsDelta": 0,
+          "elapsedMs": 486.2000000476837,
+          "renderResolution": [
+            1280,
+            720
+          ],
+          "memory": {
+            "usedJSHeapSize": 10517862,
+            "totalJSHeapSize": 18215742
+          }
+        },
+        {
+          "density": "sparse",
+          "particles": 65536,
+          "volume": 64,
+          "zoom": "far",
+          "cameraDistance": 8,
+          "resolution": 720,
+          "mode": "interactive",
+          "queueWaitMs": {
+            "median": 6.049999982118607,
+            "p95": 10.765000030398367,
+            "min": 1.9000000357627869,
+            "max": 12.700000047683716,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.30000001192092896,
+            "p95": 0.40000003576278687,
+            "min": 0.19999998807907104,
+            "max": 0.40000003576278687,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 6.3499999940395355,
+            "p95": 11.050000038743017,
+            "min": 2.200000047683716,
+            "max": 13,
+            "n": 24
+          },
+          "stepsPerSecond": 23.10924369747899,
+          "stepsDelta": 11,
+          "elapsedMs": 476,
+          "renderResolution": [
+            1280,
+            720
+          ],
+          "memory": {
+            "usedJSHeapSize": 11264962,
+            "totalJSHeapSize": 18430094
+          }
+        },
+        {
+          "density": "sparse",
+          "particles": 65536,
+          "volume": 64,
+          "zoom": "far",
+          "cameraDistance": 8,
+          "resolution": 1080,
+          "mode": "paused",
+          "queueWaitMs": {
+            "median": 5.75,
+            "p95": 11.54000001847744,
+            "min": 3.900000035762787,
+            "max": 13.100000023841858,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.30000001192092896,
+            "p95": 0.40000003576278687,
+            "min": 0.19999998807907104,
+            "max": 0.40000003576278687,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 5.999999970197678,
+            "p95": 11.924999999999999,
+            "min": 4.200000047683716,
+            "max": 13.5,
+            "n": 24
+          },
+          "stepsPerSecond": null,
+          "stepsDelta": 0,
+          "elapsedMs": 486,
+          "renderResolution": [
+            1920,
+            1080
+          ],
+          "memory": {
+            "usedJSHeapSize": 10659390,
+            "totalJSHeapSize": 19258750
+          }
+        },
+        {
+          "density": "sparse",
+          "particles": 65536,
+          "volume": 64,
+          "zoom": "far",
+          "cameraDistance": 8,
+          "resolution": 1080,
+          "mode": "interactive",
+          "queueWaitMs": {
+            "median": 6.349999964237213,
+            "p95": 9.985000008344645,
+            "min": 3.699999988079071,
+            "max": 13,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.30000001192092896,
+            "p95": 0.5,
+            "min": 0.19999998807907104,
+            "max": 0.5,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 6.799999982118607,
+            "p95": 10.269999974966044,
+            "min": 4,
+            "max": 13.5,
+            "n": 24
+          },
+          "stepsPerSecond": 23.63050483351235,
+          "stepsDelta": 11,
+          "elapsedMs": 465.5,
+          "renderResolution": [
+            1920,
+            1080
+          ],
+          "memory": {
+            "usedJSHeapSize": 11394546,
+            "totalJSHeapSize": 19454830
+          }
+        },
+        {
+          "density": "dense",
+          "particles": 524288,
+          "volume": 128,
+          "zoom": "close",
+          "cameraDistance": 1.5,
+          "resolution": 720,
+          "mode": "paused",
+          "queueWaitMs": {
+            "median": 5.600000023841858,
+            "p95": 8.25500001013279,
+            "min": 4.099999964237213,
+            "max": 9.199999988079071,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.30000001192092896,
+            "p95": 0.3999999761581421,
+            "min": 0.19999998807907104,
+            "max": 0.40000003576278687,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 5.949999988079071,
+            "p95": 8.569999974966048,
+            "min": 4.299999952316284,
+            "max": 9.5,
+            "n": 24
+          },
+          "stepsPerSecond": null,
+          "stepsDelta": 0,
+          "elapsedMs": 481.80000001192093,
+          "renderResolution": [
+            1280,
+            720
+          ],
+          "memory": {
+            "usedJSHeapSize": 9752964,
+            "totalJSHeapSize": 18982808
+          }
+        },
+        {
+          "density": "dense",
+          "particles": 524288,
+          "volume": 128,
+          "zoom": "close",
+          "cameraDistance": 1.5,
+          "resolution": 720,
+          "mode": "interactive",
+          "queueWaitMs": {
+            "median": 6.4000000059604645,
+            "p95": 10.100000023841858,
+            "min": 2.199999988079071,
+            "max": 12.099999964237213,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.30000001192092896,
+            "p95": 0.5,
+            "min": 0.19999998807907104,
+            "max": 0.5999999642372131,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 6.699999988079071,
+            "p95": 10.654999995231627,
+            "min": 2.5,
+            "max": 12.300000011920929,
+            "n": 24
+          },
+          "stepsPerSecond": 23.128679561498252,
+          "stepsDelta": 11,
+          "elapsedMs": 475.60000002384186,
+          "renderResolution": [
+            1280,
+            720
+          ],
+          "memory": {
+            "usedJSHeapSize": 10918312,
+            "totalJSHeapSize": 19189816
+          }
+        },
+        {
+          "density": "dense",
+          "particles": 524288,
+          "volume": 128,
+          "zoom": "close",
+          "cameraDistance": 1.5,
+          "resolution": 1080,
+          "mode": "paused",
+          "queueWaitMs": {
+            "median": 6.1500000059604645,
+            "p95": 8.695000013709066,
+            "min": 3.600000023841858,
+            "max": 9,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.30000001192092896,
+            "p95": 0.40000003576278687,
+            "min": 0.19999998807907104,
+            "max": 0.40000003576278687,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 6.450000017881393,
+            "p95": 8.995000025629995,
+            "min": 3.800000011920929,
+            "max": 9.399999976158142,
+            "n": 24
+          },
+          "stepsPerSecond": null,
+          "stepsDelta": 0,
+          "elapsedMs": 478,
+          "renderResolution": [
+            1920,
+            1080
+          ],
+          "memory": {
+            "usedJSHeapSize": 10846700,
+            "totalJSHeapSize": 20318552
+          }
+        },
+        {
+          "density": "dense",
+          "particles": 524288,
+          "volume": 128,
+          "zoom": "close",
+          "cameraDistance": 1.5,
+          "resolution": 1080,
+          "mode": "interactive",
+          "queueWaitMs": {
+            "median": 7.0999999940395355,
+            "p95": 9.594999989867208,
+            "min": 3.899999976158142,
+            "max": 9.699999988079071,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.3999999761581421,
+            "p95": 0.5,
+            "min": 0.19999998807907104,
+            "max": 0.5,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 7.4000000059604645,
+            "p95": 10.064999991655348,
+            "min": 4.300000011920929,
+            "max": 10.199999988079071,
+            "n": 24
+          },
+          "stepsPerSecond": 22.73666804688749,
+          "stepsDelta": 11,
+          "elapsedMs": 483.7999999523163,
+          "renderResolution": [
+            1920,
+            1080
+          ],
+          "memory": {
+            "usedJSHeapSize": 12210608,
+            "totalJSHeapSize": 20541464
+          }
+        },
+        {
+          "density": "dense",
+          "particles": 524288,
+          "volume": 128,
+          "zoom": "default",
+          "cameraDistance": 3.15,
+          "resolution": 720,
+          "mode": "paused",
+          "queueWaitMs": {
+            "median": 6.950000017881393,
+            "p95": 8.10000001490116,
+            "min": 3.899999976158142,
+            "max": 8.100000023841858,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.30000001192092896,
+            "p95": 0.30000001192092896,
+            "min": 0.19999998807907104,
+            "max": 0.30000001192092896,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 7.25,
+            "p95": 8.38499998152256,
+            "min": 4.199999988079071,
+            "max": 8.399999976158142,
+            "n": 24
+          },
+          "stepsPerSecond": null,
+          "stepsDelta": 0,
+          "elapsedMs": 482.10000002384186,
+          "renderResolution": [
+            1280,
+            720
+          ],
+          "memory": {
+            "usedJSHeapSize": 11375207,
+            "totalJSHeapSize": 19043375
+          }
+        },
+        {
+          "density": "dense",
+          "particles": 524288,
+          "volume": 128,
+          "zoom": "default",
+          "cameraDistance": 3.15,
+          "resolution": 720,
+          "mode": "interactive",
+          "queueWaitMs": {
+            "median": 6.950000017881393,
+            "p95": 9.25499995946884,
+            "min": 4.5,
+            "max": 11.599999964237213,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.30000001192092896,
+            "p95": 0.40000003576278687,
+            "min": 0.19999998807907104,
+            "max": 0.5,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 7.249999970197678,
+            "p95": 9.48499999642372,
+            "min": 4.899999976158142,
+            "max": 12,
+            "n": 24
+          },
+          "stepsPerSecond": 22.873778333427644,
+          "stepsDelta": 11,
+          "elapsedMs": 480.89999997615814,
+          "renderResolution": [
+            1280,
+            720
+          ],
+          "memory": {
+            "usedJSHeapSize": 12281351,
+            "totalJSHeapSize": 19503263
+          }
+        },
+        {
+          "density": "dense",
+          "particles": 524288,
+          "volume": 128,
+          "zoom": "default",
+          "cameraDistance": 3.15,
+          "resolution": 1080,
+          "mode": "paused",
+          "queueWaitMs": {
+            "median": 5.899999976158142,
+            "p95": 8.184999993443489,
+            "min": 3.699999988079071,
+            "max": 8.700000047683716,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.30000001192092896,
+            "p95": 0.40000003576278687,
+            "min": 0.19999998807907104,
+            "max": 0.40000003576278687,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 6.249999970197678,
+            "p95": 8.570000025629996,
+            "min": 4,
+            "max": 9,
+            "n": 24
+          },
+          "stepsPerSecond": null,
+          "stepsDelta": 0,
+          "elapsedMs": 478.10000002384186,
+          "renderResolution": [
+            1920,
+            1080
+          ],
+          "memory": {
+            "usedJSHeapSize": 10496903,
+            "totalJSHeapSize": 19265871
+          }
+        },
+        {
+          "density": "dense",
+          "particles": 524288,
+          "volume": 128,
+          "zoom": "default",
+          "cameraDistance": 3.15,
+          "resolution": 1080,
+          "mode": "interactive",
+          "queueWaitMs": {
+            "median": 7.600000023841858,
+            "p95": 9.38499998152256,
+            "min": 3.699999988079071,
+            "max": 9.599999964237213,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.30000001192092896,
+            "p95": 0.5,
+            "min": 0.19999998807907104,
+            "max": 0.5,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 7.950000017881393,
+            "p95": 9.784999966621399,
+            "min": 4,
+            "max": 10,
+            "n": 24
+          },
+          "stepsPerSecond": 22.46732026307903,
+          "stepsDelta": 11,
+          "elapsedMs": 489.5999999642372,
+          "renderResolution": [
+            1920,
+            1080
+          ],
+          "memory": {
+            "usedJSHeapSize": 11752883,
+            "totalJSHeapSize": 19487887
+          }
+        },
+        {
+          "density": "dense",
+          "particles": 524288,
+          "volume": 128,
+          "zoom": "far",
+          "cameraDistance": 8,
+          "resolution": 720,
+          "mode": "paused",
+          "queueWaitMs": {
+            "median": 6.550000011920929,
+            "p95": 8.45499999821186,
+            "min": 4.399999976158142,
+            "max": 9.300000011920929,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.30000001192092896,
+            "p95": 0.4000000268220901,
+            "min": 0.19999998807907104,
+            "max": 0.40000003576278687,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 6.850000023841858,
+            "p95": 8.670000040531159,
+            "min": 4.600000023841858,
+            "max": 9.699999988079071,
+            "n": 24
+          },
+          "stepsPerSecond": null,
+          "stepsDelta": 0,
+          "elapsedMs": 478,
+          "renderResolution": [
+            1280,
+            720
+          ],
+          "memory": {
+            "usedJSHeapSize": 14775147,
+            "totalJSHeapSize": 21180727
+          }
+        },
+        {
+          "density": "dense",
+          "particles": 524288,
+          "volume": 128,
+          "zoom": "far",
+          "cameraDistance": 8,
+          "resolution": 720,
+          "mode": "interactive",
+          "queueWaitMs": {
+            "median": 7.899999976158142,
+            "p95": 10.124999997019767,
+            "min": 4.099999964237213,
+            "max": 10.300000011920929,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.30000001192092896,
+            "p95": 0.5,
+            "min": 0.19999998807907104,
+            "max": 0.5,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 8.199999988079071,
+            "p95": 10.440000003576278,
+            "min": 4.5,
+            "max": 10.599999964237213,
+            "n": 24
+          },
+          "stepsPerSecond": 23.29521389006607,
+          "stepsDelta": 11,
+          "elapsedMs": 472.2000000476837,
+          "renderResolution": [
+            1280,
+            720
+          ],
+          "memory": {
+            "usedJSHeapSize": 11238400,
+            "totalJSHeapSize": 22276776
+          }
+        },
+        {
+          "density": "dense",
+          "particles": 524288,
+          "volume": 128,
+          "zoom": "far",
+          "cameraDistance": 8,
+          "resolution": 1080,
+          "mode": "paused",
+          "queueWaitMs": {
+            "median": 6.749999970197678,
+            "p95": 8.08499996960163,
+            "min": 3.800000011920929,
+            "max": 8.5,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.30000001192092896,
+            "p95": 0.3999999761581421,
+            "min": 0.19999998807907104,
+            "max": 0.40000003576278687,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 7.049999982118607,
+            "p95": 8.300000002980232,
+            "min": 4.099999964237213,
+            "max": 8.800000011920929,
+            "n": 24
+          },
+          "stepsPerSecond": null,
+          "stepsDelta": 0,
+          "elapsedMs": 478,
+          "renderResolution": [
+            1920,
+            1080
+          ],
+          "memory": {
+            "usedJSHeapSize": 10520988,
+            "totalJSHeapSize": 22147016
+          }
+        },
+        {
+          "density": "dense",
+          "particles": 524288,
+          "volume": 128,
+          "zoom": "far",
+          "cameraDistance": 8,
+          "resolution": 1080,
+          "mode": "interactive",
+          "queueWaitMs": {
+            "median": 6.5,
+            "p95": 9.684999984502792,
+            "min": 3.899999976158142,
+            "max": 9.899999976158142,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.30000001192092896,
+            "p95": 0.40000003576278687,
+            "min": 0.19999998807907104,
+            "max": 0.40000003576278687,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 6.700000017881393,
+            "p95": 9.98499999642372,
+            "min": 4.100000023841858,
+            "max": 10.199999988079071,
+            "n": 24
+          },
+          "stepsPerSecond": 22.92144196821523,
+          "stepsDelta": 11,
+          "elapsedMs": 479.89999997615814,
+          "renderResolution": [
+            1920,
+            1080
+          ],
+          "memory": {
+            "usedJSHeapSize": 14347896,
+            "totalJSHeapSize": 23944024
+          }
+        }
+      ]
+    },
+    {
+      "name": "reversed",
+      "rows": [
+        {
+          "density": "dense",
+          "particles": 524288,
+          "volume": 128,
+          "zoom": "far",
+          "cameraDistance": 8,
+          "resolution": 1080,
+          "mode": "interactive",
+          "queueWaitMs": {
+            "median": 3.899999976158142,
+            "p95": 5.094999989867209,
+            "min": 1.9000000357627869,
+            "max": 5.5,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.3499999940395355,
+            "p95": 0.5,
+            "min": 0.19999998807907104,
+            "max": 0.5,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 4.199999988079071,
+            "p95": 5.5100000202655774,
+            "min": 2.300000011920929,
+            "max": 5.800000011920929,
+            "n": 24
+          },
+          "stepsPerSecond": 23.28535139535828,
+          "stepsDelta": 11,
+          "elapsedMs": 472.4000000357628,
+          "renderResolution": [
+            1920,
+            1080
+          ],
+          "memory": {
+            "usedJSHeapSize": 11098031,
+            "totalJSHeapSize": 18849743
+          }
+        },
+        {
+          "density": "dense",
+          "particles": 524288,
+          "volume": 128,
+          "zoom": "far",
+          "cameraDistance": 8,
+          "resolution": 1080,
+          "mode": "paused",
+          "queueWaitMs": {
+            "median": 3.899999976158142,
+            "p95": 4.370000037550926,
+            "min": 3.5,
+            "max": 4.899999976158142,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.30000001192092896,
+            "p95": 0.3999999761581421,
+            "min": 0.10000002384185791,
+            "max": 0.40000003576278687,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 4.199999988079071,
+            "p95": 4.600000023841858,
+            "min": 3.600000023841858,
+            "max": 5.199999988079071,
+            "n": 24
+          },
+          "stepsPerSecond": null,
+          "stepsDelta": 0,
+          "elapsedMs": 486.39999997615814,
+          "renderResolution": [
+            1920,
+            1080
+          ],
+          "memory": {
+            "usedJSHeapSize": 10945691,
+            "totalJSHeapSize": 18900883
+          }
+        },
+        {
+          "density": "dense",
+          "particles": 524288,
+          "volume": 128,
+          "zoom": "far",
+          "cameraDistance": 8,
+          "resolution": 720,
+          "mode": "interactive",
+          "queueWaitMs": {
+            "median": 3.800000011920929,
+            "p95": 5.924999999999999,
+            "min": 3.400000035762787,
+            "max": 6.199999988079071,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.30000001192092896,
+            "p95": 0.30000001192092896,
+            "min": 0.19999998807907104,
+            "max": 0.3999999761581421,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 4.099999964237213,
+            "p95": 6.225000002980231,
+            "min": 3.600000023841858,
+            "max": 6.599999964237213,
+            "n": 24
+          },
+          "stepsPerSecond": 22.902352698505243,
+          "stepsDelta": 11,
+          "elapsedMs": 480.2999999523163,
+          "renderResolution": [
+            1280,
+            720
+          ],
+          "memory": {
+            "usedJSHeapSize": 11668067,
+            "totalJSHeapSize": 19147219
+          }
+        },
+        {
+          "density": "dense",
+          "particles": 524288,
+          "volume": 128,
+          "zoom": "far",
+          "cameraDistance": 8,
+          "resolution": 720,
+          "mode": "paused",
+          "queueWaitMs": {
+            "median": 3.800000011920929,
+            "p95": 4,
+            "min": 3.300000011920929,
+            "max": 4.400000035762787,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.30000001192092896,
+            "p95": 0.3999999761581421,
+            "min": 0.10000002384185791,
+            "max": 0.40000003576278687,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 4.100000023841858,
+            "p95": 4.300000011920929,
+            "min": 3.5,
+            "max": 4.600000023841858,
+            "n": 24
+          },
+          "stepsPerSecond": null,
+          "stepsDelta": 0,
+          "elapsedMs": 487,
+          "renderResolution": [
+            1280,
+            720
+          ],
+          "memory": {
+            "usedJSHeapSize": 10754123,
+            "totalJSHeapSize": 19179859
+          }
+        },
+        {
+          "density": "dense",
+          "particles": 524288,
+          "volume": 128,
+          "zoom": "default",
+          "cameraDistance": 3.15,
+          "resolution": 1080,
+          "mode": "interactive",
+          "queueWaitMs": {
+            "median": 3.8499999940395355,
+            "p95": 5.449999973177908,
+            "min": 1.899999976158142,
+            "max": 5.900000035762787,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.3999999761581421,
+            "p95": 0.5,
+            "min": 0.09999996423721313,
+            "max": 0.6000000238418579,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 4.200000017881393,
+            "p95": 5.779999983310698,
+            "min": 2.299999952316284,
+            "max": 6.300000011920929,
+            "n": 24
+          },
+          "stepsPerSecond": 23.089840468459787,
+          "stepsDelta": 11,
+          "elapsedMs": 476.4000000357628,
+          "renderResolution": [
+            1920,
+            1080
+          ],
+          "memory": {
+            "usedJSHeapSize": 10582773,
+            "totalJSHeapSize": 19198925
+          }
+        },
+        {
+          "density": "dense",
+          "particles": 524288,
+          "volume": 128,
+          "zoom": "default",
+          "cameraDistance": 3.15,
+          "resolution": 1080,
+          "mode": "paused",
+          "queueWaitMs": {
+            "median": 3.899999976158142,
+            "p95": 4.869999977946281,
+            "min": 3.699999988079071,
+            "max": 5.299999952316284,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.3999999761581421,
+            "p95": 0.5,
+            "min": 0.2999999523162842,
+            "max": 0.5,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 4.250000029802322,
+            "p95": 5.1849999845027925,
+            "min": 4.100000023841858,
+            "max": 5.599999964237213,
+            "n": 24
+          },
+          "stepsPerSecond": null,
+          "stepsDelta": 0,
+          "elapsedMs": 481.80000001192093,
+          "renderResolution": [
+            1920,
+            1080
+          ],
+          "memory": {
+            "usedJSHeapSize": 9756645,
+            "totalJSHeapSize": 19239629
+          }
+        },
+        {
+          "density": "dense",
+          "particles": 524288,
+          "volume": 128,
+          "zoom": "default",
+          "cameraDistance": 3.15,
+          "resolution": 720,
+          "mode": "interactive",
+          "queueWaitMs": {
+            "median": 3.800000011920929,
+            "p95": 6.039999976754188,
+            "min": 3.199999988079071,
+            "max": 6.399999976158142,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.29999998211860657,
+            "p95": 0.4000000268220901,
+            "min": 0.09999996423721313,
+            "max": 0.40000003576278687,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 4.1500000059604645,
+            "p95": 6.440000003576277,
+            "min": 3.300000011920929,
+            "max": 6.699999988079071,
+            "n": 24
+          },
+          "stepsPerSecond": 23.20185614732509,
+          "stepsDelta": 11,
+          "elapsedMs": 474.10000002384186,
+          "renderResolution": [
+            1280,
+            720
+          ],
+          "memory": {
+            "usedJSHeapSize": 9672057,
+            "totalJSHeapSize": 19016909
+          }
+        },
+        {
+          "density": "dense",
+          "particles": 524288,
+          "volume": 128,
+          "zoom": "default",
+          "cameraDistance": 3.15,
+          "resolution": 720,
+          "mode": "paused",
+          "queueWaitMs": {
+            "median": 3.800000011920929,
+            "p95": 4.609999993443488,
+            "min": 3.100000023841858,
+            "max": 5,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.20000001788139343,
+            "p95": 0.3849999815225599,
+            "min": 0,
+            "max": 0.5,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 4,
+            "p95": 4.940000003576277,
+            "min": 3.199999988079071,
+            "max": 5.399999976158142,
+            "n": 24
+          },
+          "stepsPerSecond": null,
+          "stepsDelta": 0,
+          "elapsedMs": 486.39999997615814,
+          "renderResolution": [
+            1280,
+            720
+          ],
+          "memory": {
+            "usedJSHeapSize": 12028849,
+            "totalJSHeapSize": 19065805
+          }
+        },
+        {
+          "density": "dense",
+          "particles": 524288,
+          "volume": 128,
+          "zoom": "close",
+          "cameraDistance": 1.5,
+          "resolution": 1080,
+          "mode": "interactive",
+          "queueWaitMs": {
+            "median": 3.799999952316284,
+            "p95": 4,
+            "min": 3.199999988079071,
+            "max": 4.099999964237213,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.25,
+            "p95": 0.3849999815225599,
+            "min": 0.09999996423721313,
+            "max": 0.3999999761581421,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 4.049999982118607,
+            "p95": 4.200000047683716,
+            "min": 3.400000035762787,
+            "max": 4.299999952316284,
+            "n": 24
+          },
+          "stepsPerSecond": 23.424190799492173,
+          "stepsDelta": 11,
+          "elapsedMs": 469.60000002384186,
+          "renderResolution": [
+            1920,
+            1080
+          ],
+          "memory": {
+            "usedJSHeapSize": 13208207,
+            "totalJSHeapSize": 19456863
+          }
+        },
+        {
+          "density": "dense",
+          "particles": 524288,
+          "volume": 128,
+          "zoom": "close",
+          "cameraDistance": 1.5,
+          "resolution": 1080,
+          "mode": "paused",
+          "queueWaitMs": {
+            "median": 3.800000011920929,
+            "p95": 5.220000028610227,
+            "min": 3.5,
+            "max": 6.399999976158142,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.19999998807907104,
+            "p95": 0.3000000029802322,
+            "min": 0.09999996423721313,
+            "max": 0.30000001192092896,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 4,
+            "p95": 5.504999995231626,
+            "min": 3.600000023841858,
+            "max": 6.599999964237213,
+            "n": 24
+          },
+          "stepsPerSecond": null,
+          "stepsDelta": 0,
+          "elapsedMs": 486.7000000476837,
+          "renderResolution": [
+            1920,
+            1080
+          ],
+          "memory": {
+            "usedJSHeapSize": 15337011,
+            "totalJSHeapSize": 21595743
+          }
+        },
+        {
+          "density": "dense",
+          "particles": 524288,
+          "volume": 128,
+          "zoom": "close",
+          "cameraDistance": 1.5,
+          "resolution": 720,
+          "mode": "interactive",
+          "queueWaitMs": {
+            "median": 3.7000000178813934,
+            "p95": 5.549999988079069,
+            "min": 3.100000023841858,
+            "max": 8.199999988079071,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.19999998807907104,
+            "p95": 0.30000001192092896,
+            "min": 0.09999996423721313,
+            "max": 0.30000001192092896,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 3.9500000178813934,
+            "p95": 5.849999999999998,
+            "min": 3.199999988079071,
+            "max": 8.5,
+            "n": 24
+          },
+          "stepsPerSecond": 22.582631901994638,
+          "stepsDelta": 11,
+          "elapsedMs": 487.10000002384186,
+          "renderResolution": [
+            1280,
+            720
+          ],
+          "memory": {
+            "usedJSHeapSize": 11806951,
+            "totalJSHeapSize": 22556559
+          }
+        },
+        {
+          "density": "dense",
+          "particles": 524288,
+          "volume": 128,
+          "zoom": "close",
+          "cameraDistance": 1.5,
+          "resolution": 720,
+          "mode": "paused",
+          "queueWaitMs": {
+            "median": 3.800000011920929,
+            "p95": 4,
+            "min": 3.200000047683716,
+            "max": 4.300000011920929,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.20000001788139343,
+            "p95": 0.30000001192092896,
+            "min": 0,
+            "max": 0.3999999761581421,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 4.049999982118607,
+            "p95": 4.300000002980232,
+            "min": 3.399999976158142,
+            "max": 4.5,
+            "n": 24
+          },
+          "stepsPerSecond": null,
+          "stepsDelta": 0,
+          "elapsedMs": 490.69999998807907,
+          "renderResolution": [
+            1280,
+            720
+          ],
+          "memory": {
+            "usedJSHeapSize": 13963139,
+            "totalJSHeapSize": 22599439
+          }
+        },
+        {
+          "density": "sparse",
+          "particles": 65536,
+          "volume": 64,
+          "zoom": "far",
+          "cameraDistance": 8,
+          "resolution": 1080,
+          "mode": "interactive",
+          "queueWaitMs": {
+            "median": 3.7000000178813934,
+            "p95": 4,
+            "min": 1.4000000357627869,
+            "max": 5.199999988079071,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.30000001192092896,
+            "p95": 0.4850000053644178,
+            "min": 0.19999998807907104,
+            "max": 0.5,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 4,
+            "p95": 4.300000011920929,
+            "min": 1.800000011920929,
+            "max": 5.599999964237213,
+            "n": 24
+          },
+          "stepsPerSecond": 22.998118335199333,
+          "stepsDelta": 11,
+          "elapsedMs": 478.30000001192093,
+          "renderResolution": [
+            1920,
+            1080
+          ],
+          "memory": {
+            "usedJSHeapSize": 9875303,
+            "totalJSHeapSize": 13708023
+          }
+        },
+        {
+          "density": "sparse",
+          "particles": 65536,
+          "volume": 64,
+          "zoom": "far",
+          "cameraDistance": 8,
+          "resolution": 1080,
+          "mode": "paused",
+          "queueWaitMs": {
+            "median": 3.899999976158142,
+            "p95": 4.439999994635581,
+            "min": 3.599999964237213,
+            "max": 4.799999952316284,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.29999998211860657,
+            "p95": 0.3849999815225599,
+            "min": 0.19999998807907104,
+            "max": 0.3999999761581421,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 4.199999988079071,
+            "p95": 4.74000000655651,
+            "min": 3.899999976158142,
+            "max": 5.099999964237213,
+            "n": 24
+          },
+          "stepsPerSecond": null,
+          "stepsDelta": 0,
+          "elapsedMs": 481.30000001192093,
+          "renderResolution": [
+            1920,
+            1080
+          ],
+          "memory": {
+            "usedJSHeapSize": 9621527,
+            "totalJSHeapSize": 14284539
+          }
+        },
+        {
+          "density": "sparse",
+          "particles": 65536,
+          "volume": 64,
+          "zoom": "far",
+          "cameraDistance": 8,
+          "resolution": 720,
+          "mode": "interactive",
+          "queueWaitMs": {
+            "median": 3.8499999940395355,
+            "p95": 5.370000028610229,
+            "min": 1.399999976158142,
+            "max": 5.900000035762787,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.30000001192092896,
+            "p95": 0.4850000053644178,
+            "min": 0.19999998807907104,
+            "max": 0.6000000238418579,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 4.100000023841858,
+            "p95": 5.7850000083446504,
+            "min": 1.600000023841858,
+            "max": 6.400000035762787,
+            "n": 24
+          },
+          "stepsPerSecond": 22.993311035070434,
+          "stepsDelta": 11,
+          "elapsedMs": 478.4000000357628,
+          "renderResolution": [
+            1280,
+            720
+          ],
+          "memory": {
+            "usedJSHeapSize": 9777979,
+            "totalJSHeapSize": 15284815
+          }
+        },
+        {
+          "density": "sparse",
+          "particles": 65536,
+          "volume": 64,
+          "zoom": "far",
+          "cameraDistance": 8,
+          "resolution": 720,
+          "mode": "paused",
+          "queueWaitMs": {
+            "median": 4.5,
+            "p95": 5.100000023841858,
+            "min": 2.300000011920929,
+            "max": 5.5,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.4000000059604645,
+            "p95": 0.5,
+            "min": 0.2999999523162842,
+            "max": 0.5,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 4.8499999940395355,
+            "p95": 5.5,
+            "min": 2.600000023841858,
+            "max": 6,
+            "n": 24
+          },
+          "stepsPerSecond": null,
+          "stepsDelta": 0,
+          "elapsedMs": 486.30000001192093,
+          "renderResolution": [
+            1280,
+            720
+          ],
+          "memory": {
+            "usedJSHeapSize": 12370895,
+            "totalJSHeapSize": 16122447
+          }
+        },
+        {
+          "density": "sparse",
+          "particles": 65536,
+          "volume": 64,
+          "zoom": "default",
+          "cameraDistance": 3.15,
+          "resolution": 1080,
+          "mode": "interactive",
+          "queueWaitMs": {
+            "median": 3.800000011920929,
+            "p95": 5.0699999749660485,
+            "min": 1.300000011920929,
+            "max": 5.599999964237213,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.30000001192092896,
+            "p95": 0.4850000053644178,
+            "min": 0.19999998807907104,
+            "max": 0.5,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 4.100000023841858,
+            "p95": 5.485000005364418,
+            "min": 1.600000023841858,
+            "max": 6.099999964237213,
+            "n": 24
+          },
+          "stepsPerSecond": 23.290281600089685,
+          "stepsDelta": 11,
+          "elapsedMs": 472.30000001192093,
+          "renderResolution": [
+            1920,
+            1080
+          ],
+          "memory": {
+            "usedJSHeapSize": 10181493,
+            "totalJSHeapSize": 17603637
+          }
+        },
+        {
+          "density": "sparse",
+          "particles": 65536,
+          "volume": 64,
+          "zoom": "default",
+          "cameraDistance": 3.15,
+          "resolution": 1080,
+          "mode": "paused",
+          "queueWaitMs": {
+            "median": 3.900000035762787,
+            "p95": 4.5,
+            "min": 3.699999988079071,
+            "max": 5.300000011920929,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.30000001192092896,
+            "p95": 0.4000000268220901,
+            "min": 0.19999998807907104,
+            "max": 0.40000003576278687,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 4.250000029802322,
+            "p95": 4.90000002682209,
+            "min": 3.900000035762787,
+            "max": 5.600000023841858,
+            "n": 24
+          },
+          "stepsPerSecond": null,
+          "stepsDelta": 0,
+          "elapsedMs": 482.89999997615814,
+          "renderResolution": [
+            1920,
+            1080
+          ],
+          "memory": {
+            "usedJSHeapSize": 12519433,
+            "totalJSHeapSize": 17652277
+          }
+        },
+        {
+          "density": "sparse",
+          "particles": 65536,
+          "volume": 64,
+          "zoom": "default",
+          "cameraDistance": 3.15,
+          "resolution": 720,
+          "mode": "interactive",
+          "queueWaitMs": {
+            "median": 3.900000035762787,
+            "p95": 5.055000022053718,
+            "min": 1.5,
+            "max": 6.800000011920929,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.30000001192092896,
+            "p95": 0.4850000053644178,
+            "min": 0.19999998807907104,
+            "max": 0.5,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 4.200000047683716,
+            "p95": 5.385000032186508,
+            "min": 1.899999976158142,
+            "max": 7.300000011920929,
+            "n": 24
+          },
+          "stepsPerSecond": 23.216547065688555,
+          "stepsDelta": 11,
+          "elapsedMs": 473.80000001192093,
+          "renderResolution": [
+            1280,
+            720
+          ],
+          "memory": {
+            "usedJSHeapSize": 9137359,
+            "totalJSHeapSize": 17670547
+          }
+        },
+        {
+          "density": "sparse",
+          "particles": 65536,
+          "volume": 64,
+          "zoom": "default",
+          "cameraDistance": 3.15,
+          "resolution": 720,
+          "mode": "paused",
+          "queueWaitMs": {
+            "median": 4.299999982118607,
+            "p95": 5.199999988079071,
+            "min": 2.199999988079071,
+            "max": 5.300000011920929,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.30000001192092896,
+            "p95": 0.40000003576278687,
+            "min": 0.19999998807907104,
+            "max": 0.40000003576278687,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 4.5,
+            "p95": 5.584999969601631,
+            "min": 2.600000023841858,
+            "max": 5.600000023841858,
+            "n": 24
+          },
+          "stepsPerSecond": null,
+          "stepsDelta": 0,
+          "elapsedMs": 486.10000002384186,
+          "renderResolution": [
+            1280,
+            720
+          ],
+          "memory": {
+            "usedJSHeapSize": 11351265,
+            "totalJSHeapSize": 17712837
+          }
+        },
+        {
+          "density": "sparse",
+          "particles": 65536,
+          "volume": 64,
+          "zoom": "close",
+          "cameraDistance": 1.5,
+          "resolution": 1080,
+          "mode": "interactive",
+          "queueWaitMs": {
+            "median": 3.7500000298023224,
+            "p95": 4.610000044107435,
+            "min": 1.399999976158142,
+            "max": 7.699999988079071,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.30000001192092896,
+            "p95": 0.40000003576278687,
+            "min": 0.19999998807907104,
+            "max": 0.5,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 4.049999982118607,
+            "p95": 4.995000025629996,
+            "min": 1.699999988079071,
+            "max": 8,
+            "n": 24
+          },
+          "stepsPerSecond": 23.19696330720483,
+          "stepsDelta": 11,
+          "elapsedMs": 474.19999998807907,
+          "renderResolution": [
+            1920,
+            1080
+          ],
+          "memory": {
+            "usedJSHeapSize": 10444955,
+            "totalJSHeapSize": 17893047
+          }
+        },
+        {
+          "density": "sparse",
+          "particles": 65536,
+          "volume": 64,
+          "zoom": "close",
+          "cameraDistance": 1.5,
+          "resolution": 1080,
+          "mode": "paused",
+          "queueWaitMs": {
+            "median": 4.0999999940395355,
+            "p95": 5.69500000476837,
+            "min": 3.5,
+            "max": 6,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.29999998211860657,
+            "p95": 0.3849999815225599,
+            "min": 0.19999998807907104,
+            "max": 0.3999999761581421,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 4.4000000059604645,
+            "p95": 6.064999982714651,
+            "min": 3.699999988079071,
+            "max": 6.300000011920929,
+            "n": 24
+          },
+          "stepsPerSecond": null,
+          "stepsDelta": 0,
+          "elapsedMs": 493.10000002384186,
+          "renderResolution": [
+            1920,
+            1080
+          ],
+          "memory": {
+            "usedJSHeapSize": 9797703,
+            "totalJSHeapSize": 17936055
+          }
+        },
+        {
+          "density": "sparse",
+          "particles": 65536,
+          "volume": 64,
+          "zoom": "close",
+          "cameraDistance": 1.5,
+          "resolution": 720,
+          "mode": "interactive",
+          "queueWaitMs": {
+            "median": 4.699999988079071,
+            "p95": 6.869999977946281,
+            "min": 1.699999988079071,
+            "max": 7.700000047683716,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.30000001192092896,
+            "p95": 0.4850000053644178,
+            "min": 0.19999998807907104,
+            "max": 0.5,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 5.050000011920929,
+            "p95": 7.16999998986721,
+            "min": 2.099999964237213,
+            "max": 8,
+            "n": 24
+          },
+          "stepsPerSecond": 22.873778333427644,
+          "stepsDelta": 11,
+          "elapsedMs": 480.89999997615814,
+          "renderResolution": [
+            1280,
+            720
+          ],
+          "memory": {
+            "usedJSHeapSize": 9687003,
+            "totalJSHeapSize": 17958231
+          }
+        },
+        {
+          "density": "sparse",
+          "particles": 65536,
+          "volume": 64,
+          "zoom": "close",
+          "cameraDistance": 1.5,
+          "resolution": 720,
+          "mode": "paused",
+          "queueWaitMs": {
+            "median": 4.549999982118607,
+            "p95": 5.255000010132789,
+            "min": 3.900000035762787,
+            "max": 6.199999988079071,
+            "n": 24
+          },
+          "cpuFrameMs": {
+            "median": 0.2499999701976776,
+            "p95": 0.30000001192092896,
+            "min": 0.19999998807907104,
+            "max": 0.5,
+            "n": 24
+          },
+          "frameMs": {
+            "median": 4.800000011920929,
+            "p95": 5.555000022053718,
+            "min": 4.100000023841858,
+            "max": 6.399999976158142,
+            "n": 24
+          },
+          "stepsPerSecond": null,
+          "stepsDelta": 0,
+          "elapsedMs": 482.19999998807907,
+          "renderResolution": [
+            1280,
+            720
+          ],
+          "memory": {
+            "usedJSHeapSize": 11895239,
+            "totalJSHeapSize": 18004823
+          }
+        }
+      ]
+    }
+  ],
+  "initialization": [
+    {
+      "density": "sparse",
+      "particles": 65536,
+      "volume": 64,
+      "wallMsFromGoto": 15791
+    },
+    {
+      "density": "dense",
+      "particles": 524288,
+      "volume": 128,
+      "wallMsFromGoto": 13642
+    },
+    {
+      "density": "dense",
+      "particles": 524288,
+      "volume": 128,
+      "wallMsFromGoto": 11219
+    },
+    {
+      "density": "sparse",
+      "particles": 65536,
+      "volume": 64,
+      "wallMsFromGoto": 12301
+    },
+    {
+      "density": "sparse",
+      "particles": 65536,
+      "volume": 64,
+      "wallMsFromGoto": 11649
+    },
+    {
+      "density": "dense",
+      "particles": 524288,
+      "volume": 128,
+      "wallMsFromGoto": 12011
+    }
+  ],
+  "scanlineAb": [
+    {
+      "density": "sparse",
+      "mode": "paused",
+      "scanline": false,
+      "queueWaitMs": {
+        "median": 3.8499999940395355,
+        "p95": 4.084999969601631,
+        "min": 3.399999976158142,
+        "max": 5.800000011920929,
+        "n": 24
+      },
+      "cpuFrameMs": {
+        "median": 0.30000001192092896,
+        "p95": 0.40000003576278687,
+        "min": 0.09999996423721313,
+        "max": 0.40000003576278687,
+        "n": 24
+      },
+      "frameMs": {
+        "median": 4.100000023841858,
+        "p95": 4.38499998152256,
+        "min": 3.699999988079071,
+        "max": 6.199999988079071,
+        "n": 24
+      },
+      "stepsPerSecond": null,
+      "stepsDelta": 0,
+      "elapsedMs": 481.80000001192093,
+      "renderResolution": [
+        1920,
+        1080
+      ],
+      "memory": {
+        "usedJSHeapSize": 9606836,
+        "totalJSHeapSize": 13017572
+      }
+    },
+    {
+      "density": "sparse",
+      "mode": "paused",
+      "scanline": true,
+      "queueWaitMs": {
+        "median": 4,
+        "p95": 5.525000023841857,
+        "min": 3.399999976158142,
+        "max": 5.799999952316284,
+        "n": 24
+      },
+      "cpuFrameMs": {
+        "median": 0.20000001788139343,
+        "p95": 0.3999999761581421,
+        "min": 0.10000002384185791,
+        "max": 0.40000003576278687,
+        "n": 24
+      },
+      "frameMs": {
+        "median": 4.200000047683716,
+        "p95": 5.825000035762786,
+        "min": 3.600000023841858,
+        "max": 6,
+        "n": 24
+      },
+      "stepsPerSecond": null,
+      "stepsDelta": 0,
+      "elapsedMs": 471,
+      "renderResolution": [
+        1920,
+        1080
+      ],
+      "memory": {
+        "usedJSHeapSize": 10054908,
+        "totalJSHeapSize": 13837412
+      }
+    },
+    {
+      "density": "sparse",
+      "mode": "paused",
+      "scanline": false,
+      "queueWaitMs": {
+        "median": 3.9000000059604645,
+        "p95": 5.199999988079071,
+        "min": 3.199999988079071,
+        "max": 5.600000023841858,
+        "n": 24
+      },
+      "cpuFrameMs": {
+        "median": 0.19999998807907104,
+        "p95": 0.30000001192092896,
+        "min": 0.10000002384185791,
+        "max": 0.30000001192092896,
+        "n": 24
+      },
+      "frameMs": {
+        "median": 4.199999988079071,
+        "p95": 5.485000005364418,
+        "min": 3.400000035762787,
+        "max": 5.900000035762787,
+        "n": 24
+      },
+      "stepsPerSecond": null,
+      "stepsDelta": 0,
+      "elapsedMs": 480.4000000357628,
+      "renderResolution": [
+        1920,
+        1080
+      ],
+      "memory": {
+        "usedJSHeapSize": 9336092,
+        "totalJSHeapSize": 13869604
+      }
+    },
+    {
+      "density": "sparse",
+      "mode": "paused",
+      "scanline": true,
+      "queueWaitMs": {
+        "median": 3.949999988079071,
+        "p95": 6.0700000166893,
+        "min": 3.299999952316284,
+        "max": 6.400000035762787,
+        "n": 24
+      },
+      "cpuFrameMs": {
+        "median": 0.19999998807907104,
+        "p95": 0.30000001192092896,
+        "min": 0.19999998807907104,
+        "max": 0.30000001192092896,
+        "n": 24
+      },
+      "frameMs": {
+        "median": 4.1500000059604645,
+        "p95": 6.370000028610229,
+        "min": 3.5,
+        "max": 6.600000023841858,
+        "n": 24
+      },
+      "stepsPerSecond": null,
+      "stepsDelta": 0,
+      "elapsedMs": 472.0999999642372,
+      "renderResolution": [
+        1920,
+        1080
+      ],
+      "memory": {
+        "usedJSHeapSize": 9724584,
+        "totalJSHeapSize": 14165412
+      }
+    },
+    {
+      "density": "sparse",
+      "mode": "interactive",
+      "scanline": false,
+      "queueWaitMs": {
+        "median": 3.699999988079071,
+        "p95": 4.765000030398367,
+        "min": 1.300000011920929,
+        "max": 5.199999988079071,
+        "n": 24
+      },
+      "cpuFrameMs": {
+        "median": 0.30000001192092896,
+        "p95": 0.4849999964237211,
+        "min": 0.19999998807907104,
+        "max": 0.5999999642372131,
+        "n": 24
+      },
+      "frameMs": {
+        "median": 4.099999964237213,
+        "p95": 5.065000033378599,
+        "min": 1.5999999642372131,
+        "max": 5.5,
+        "n": 24
+      },
+      "stepsPerSecond": 22.666391921965374,
+      "stepsDelta": 11,
+      "elapsedMs": 485.30000001192093,
+      "renderResolution": [
+        1920,
+        1080
+      ],
+      "memory": {
+        "usedJSHeapSize": 10315604,
+        "totalJSHeapSize": 14591508
+      }
+    },
+    {
+      "density": "sparse",
+      "mode": "interactive",
+      "scanline": true,
+      "queueWaitMs": {
+        "median": 3.8499999940395355,
+        "p95": 5.489999991655347,
+        "min": 1.199999988079071,
+        "max": 5.899999976158142,
+        "n": 24
+      },
+      "cpuFrameMs": {
+        "median": 0.30000001192092896,
+        "p95": 0.4850000053644178,
+        "min": 0.09999996423721313,
+        "max": 0.5,
+        "n": 24
+      },
+      "frameMs": {
+        "median": 4.100000023841858,
+        "p95": 5.989999991655347,
+        "min": 1.5,
+        "max": 6.199999988079071,
+        "n": 24
+      },
+      "stepsPerSecond": 23.182297154899896,
+      "stepsDelta": 11,
+      "elapsedMs": 474.5,
+      "renderResolution": [
+        1920,
+        1080
+      ],
+      "memory": {
+        "usedJSHeapSize": 11031788,
+        "totalJSHeapSize": 16622596
+      }
+    },
+    {
+      "density": "sparse",
+      "mode": "interactive",
+      "scanline": false,
+      "queueWaitMs": {
+        "median": 3.7999999821186066,
+        "p95": 4.085000020265579,
+        "min": 1.399999976158142,
+        "max": 4.300000011920929,
+        "n": 24
+      },
+      "cpuFrameMs": {
+        "median": 0.2999999523162842,
+        "p95": 0.4850000053644178,
+        "min": 0.09999996423721313,
+        "max": 0.6000000238418579,
+        "n": 24
+      },
+      "frameMs": {
+        "median": 4.049999982118607,
+        "p95": 4.385000032186508,
+        "min": 1.5999999642372131,
+        "max": 4.800000011920929,
+        "n": 24
+      },
+      "stepsPerSecond": 22.988505747126435,
+      "stepsDelta": 11,
+      "elapsedMs": 478.5,
+      "renderResolution": [
+        1920,
+        1080
+      ],
+      "memory": {
+        "usedJSHeapSize": 11303920,
+        "totalJSHeapSize": 18124804
+      }
+    },
+    {
+      "density": "sparse",
+      "mode": "interactive",
+      "scanline": true,
+      "queueWaitMs": {
+        "median": 3.899999976158142,
+        "p95": 5.3399999797344195,
+        "min": 1.300000011920929,
+        "max": 5.5,
+        "n": 24
+      },
+      "cpuFrameMs": {
+        "median": 0.30000001192092896,
+        "p95": 0.4000000268220901,
+        "min": 0.19999998807907104,
+        "max": 0.40000003576278687,
+        "n": 24
+      },
+      "frameMs": {
+        "median": 4.1500000059604645,
+        "p95": 5.654999986290931,
+        "min": 1.699999988079071,
+        "max": 5.699999988079071,
+        "n": 24
+      },
+      "stepsPerSecond": 22.854768338021607,
+      "stepsDelta": 11,
+      "elapsedMs": 481.2999999523163,
+      "renderResolution": [
+        1920,
+        1080
+      ],
+      "memory": {
+        "usedJSHeapSize": 11653184,
+        "totalJSHeapSize": 18320884
+      }
+    },
+    {
+      "density": "dense",
+      "mode": "paused",
+      "scanline": false,
+      "queueWaitMs": {
+        "median": 3.75,
+        "p95": 4,
+        "min": 3.300000011920929,
+        "max": 4.100000023841858,
+        "n": 24
+      },
+      "cpuFrameMs": {
+        "median": 0.19999998807907104,
+        "p95": 0.3849999815225599,
+        "min": 0.10000002384185791,
+        "max": 0.40000003576278687,
+        "n": 24
+      },
+      "frameMs": {
+        "median": 4,
+        "p95": 4.300000002980232,
+        "min": 3.5,
+        "max": 4.300000011920929,
+        "n": 24
+      },
+      "stepsPerSecond": null,
+      "stepsDelta": 0,
+      "elapsedMs": 478,
+      "renderResolution": [
+        1920,
+        1080
+      ],
+      "memory": {
+        "usedJSHeapSize": 9488548,
+        "totalJSHeapSize": 13533304
+      }
+    },
+    {
+      "density": "dense",
+      "mode": "paused",
+      "scanline": true,
+      "queueWaitMs": {
+        "median": 3.800000011920929,
+        "p95": 4.95499999821186,
+        "min": 3.300000011920929,
+        "max": 5.400000035762787,
+        "n": 24
+      },
+      "cpuFrameMs": {
+        "median": 0.19999998807907104,
+        "p95": 0.3999999761581421,
+        "min": 0.19999998807907104,
+        "max": 0.40000003576278687,
+        "n": 24
+      },
+      "frameMs": {
+        "median": 4,
+        "p95": 5.16999998986721,
+        "min": 3.5,
+        "max": 5.800000011920929,
+        "n": 24
+      },
+      "stepsPerSecond": null,
+      "stepsDelta": 0,
+      "elapsedMs": 483.2000000476837,
+      "renderResolution": [
+        1920,
+        1080
+      ],
+      "memory": {
+        "usedJSHeapSize": 10005868,
+        "totalJSHeapSize": 14353400
+      }
+    },
+    {
+      "density": "dense",
+      "mode": "paused",
+      "scanline": false,
+      "queueWaitMs": {
+        "median": 3.899999976158142,
+        "p95": 5.665000015497206,
+        "min": 3.399999976158142,
+        "max": 6,
+        "n": 24
+      },
+      "cpuFrameMs": {
+        "median": 0.30000001192092896,
+        "p95": 0.3999999761581421,
+        "min": 0.10000002384185791,
+        "max": 0.3999999761581421,
+        "n": 24
+      },
+      "frameMs": {
+        "median": 4.199999988079071,
+        "p95": 5.950000023841856,
+        "min": 3.699999988079071,
+        "max": 6.300000011920929,
+        "n": 24
+      },
+      "stepsPerSecond": null,
+      "stepsDelta": 0,
+      "elapsedMs": 480.69999998807907,
+      "renderResolution": [
+        1920,
+        1080
+      ],
+      "memory": {
+        "usedJSHeapSize": 9301392,
+        "totalJSHeapSize": 14385592
+      }
+    },
+    {
+      "density": "dense",
+      "mode": "paused",
+      "scanline": true,
+      "queueWaitMs": {
+        "median": 3.900000035762787,
+        "p95": 4.300000011920929,
+        "min": 3.5,
+        "max": 5.199999988079071,
+        "n": 24
+      },
+      "cpuFrameMs": {
+        "median": 0.25,
+        "p95": 0.3849999815225599,
+        "min": 0.19999998807907104,
+        "max": 0.3999999761581421,
+        "n": 24
+      },
+      "frameMs": {
+        "median": 4.1500000059604645,
+        "p95": 4.600000023841858,
+        "min": 3.800000011920929,
+        "max": 5.599999964237213,
+        "n": 24
+      },
+      "stepsPerSecond": null,
+      "stepsDelta": 0,
+      "elapsedMs": 480.30000001192093,
+      "renderResolution": [
+        1920,
+        1080
+      ],
+      "memory": {
+        "usedJSHeapSize": 9979032,
+        "totalJSHeapSize": 14682360
+      }
+    },
+    {
+      "density": "dense",
+      "mode": "interactive",
+      "scanline": false,
+      "queueWaitMs": {
+        "median": 4.399999976158142,
+        "p95": 7.199999988079071,
+        "min": 2,
+        "max": 8.599999964237213,
+        "n": 24
+      },
+      "cpuFrameMs": {
+        "median": 0.3499999940395355,
+        "p95": 0.5849999696016309,
+        "min": 0.19999998807907104,
+        "max": 0.6000000238418579,
+        "n": 24
+      },
+      "frameMs": {
+        "median": 4.649999976158142,
+        "p95": 7.66999998986721,
+        "min": 2.5,
+        "max": 9,
+        "n": 24
+      },
+      "stepsPerSecond": 23.022185014076086,
+      "stepsDelta": 11,
+      "elapsedMs": 477.80000001192093,
+      "renderResolution": [
+        1920,
+        1080
+      ],
+      "memory": {
+        "usedJSHeapSize": 10420752,
+        "totalJSHeapSize": 15130104
+      }
+    },
+    {
+      "density": "dense",
+      "mode": "interactive",
+      "scanline": true,
+      "queueWaitMs": {
+        "median": 3.8499999940395355,
+        "p95": 5.5349999845027895,
+        "min": 3.5,
+        "max": 6.100000023841858,
+        "n": 24
+      },
+      "cpuFrameMs": {
+        "median": 0.30000001192092896,
+        "p95": 0.40000003576278687,
+        "min": 0.19999998807907104,
+        "max": 0.5,
+        "n": 24
+      },
+      "frameMs": {
+        "median": 4.200000047683716,
+        "p95": 5.849999999999998,
+        "min": 3.699999988079071,
+        "max": 6.400000035762787,
+        "n": 24
+      },
+      "stepsPerSecond": 23.206751054852322,
+      "stepsDelta": 11,
+      "elapsedMs": 474,
+      "renderResolution": [
+        1920,
+        1080
+      ],
+      "memory": {
+        "usedJSHeapSize": 11171648,
+        "totalJSHeapSize": 16894200
+      }
+    },
+    {
+      "density": "dense",
+      "mode": "interactive",
+      "scanline": false,
+      "queueWaitMs": {
+        "median": 4.200000017881393,
+        "p95": 6.399999976158142,
+        "min": 3.5,
+        "max": 6.699999988079071,
+        "n": 24
+      },
+      "cpuFrameMs": {
+        "median": 0.30000001192092896,
+        "p95": 0.40000003576278687,
+        "min": 0.19999998807907104,
+        "max": 0.40000003576278687,
+        "n": 24
+      },
+      "frameMs": {
+        "median": 4.5,
+        "p95": 6.6849999845027925,
+        "min": 3.799999952316284,
+        "max": 7.099999964237213,
+        "n": 24
+      },
+      "stepsPerSecond": 23.05596310930686,
+      "stepsDelta": 11,
+      "elapsedMs": 477.10000002384186,
+      "renderResolution": [
+        1920,
+        1080
+      ],
+      "memory": {
+        "usedJSHeapSize": 11465632,
+        "totalJSHeapSize": 18400104
+      }
+    },
+    {
+      "density": "dense",
+      "mode": "interactive",
+      "scanline": true,
+      "queueWaitMs": {
+        "median": 3.899999976158142,
+        "p95": 6.534999993443487,
+        "min": 3.5,
+        "max": 7.5,
+        "n": 24
+      },
+      "cpuFrameMs": {
+        "median": 0.30000001192092896,
+        "p95": 0.4849999964237211,
+        "min": 0.19999998807907104,
+        "max": 0.5,
+        "n": 24
+      },
+      "frameMs": {
+        "median": 4.199999988079071,
+        "p95": 7.004999995231626,
+        "min": 3.699999988079071,
+        "max": 7.699999988079071,
+        "n": 24
+      },
+      "stepsPerSecond": 22.061772963245097,
+      "stepsDelta": 11,
+      "elapsedMs": 498.60000002384186,
+      "renderResolution": [
+        1920,
+        1080
+      ],
+      "memory": {
+        "usedJSHeapSize": 12004184,
+        "totalJSHeapSize": 18592296
+      }
+    }
+  ],
+  "summary": {
+    "orderDrift": [
+      {
+        "workload": "sparse|close|720|paused",
+        "forwardQueueMedian": 5.200000017881393,
+        "reversedQueueMedian": 4.549999982118607,
+        "queueMedianDelta": -0.6500000357627869
+      },
+      {
+        "workload": "sparse|close|720|interactive",
+        "forwardQueueMedian": 5.6500000059604645,
+        "reversedQueueMedian": 4.699999988079071,
+        "queueMedianDelta": -0.9500000178813934
+      },
+      {
+        "workload": "sparse|close|1080|paused",
+        "forwardQueueMedian": 5.300000011920929,
+        "reversedQueueMedian": 4.0999999940395355,
+        "queueMedianDelta": -1.2000000178813934
+      },
+      {
+        "workload": "sparse|close|1080|interactive",
+        "forwardQueueMedian": 5.4000000059604645,
+        "reversedQueueMedian": 3.7500000298023224,
+        "queueMedianDelta": -1.649999976158142
+      },
+      {
+        "workload": "sparse|default|720|paused",
+        "forwardQueueMedian": 4.75,
+        "reversedQueueMedian": 4.299999982118607,
+        "queueMedianDelta": -0.45000001788139343
+      },
+      {
+        "workload": "sparse|default|720|interactive",
+        "forwardQueueMedian": 6.200000047683716,
+        "reversedQueueMedian": 3.900000035762787,
+        "queueMedianDelta": -2.300000011920929
+      },
+      {
+        "workload": "sparse|default|1080|paused",
+        "forwardQueueMedian": 6.1500000059604645,
+        "reversedQueueMedian": 3.900000035762787,
+        "queueMedianDelta": -2.2499999701976776
+      },
+      {
+        "workload": "sparse|default|1080|interactive",
+        "forwardQueueMedian": 5.5,
+        "reversedQueueMedian": 3.800000011920929,
+        "queueMedianDelta": -1.699999988079071
+      },
+      {
+        "workload": "sparse|far|720|paused",
+        "forwardQueueMedian": 4.9000000059604645,
+        "reversedQueueMedian": 4.5,
+        "queueMedianDelta": -0.4000000059604645
+      },
+      {
+        "workload": "sparse|far|720|interactive",
+        "forwardQueueMedian": 6.049999982118607,
+        "reversedQueueMedian": 3.8499999940395355,
+        "queueMedianDelta": -2.199999988079071
+      },
+      {
+        "workload": "sparse|far|1080|paused",
+        "forwardQueueMedian": 5.75,
+        "reversedQueueMedian": 3.899999976158142,
+        "queueMedianDelta": -1.850000023841858
+      },
+      {
+        "workload": "sparse|far|1080|interactive",
+        "forwardQueueMedian": 6.349999964237213,
+        "reversedQueueMedian": 3.7000000178813934,
+        "queueMedianDelta": -2.6499999463558197
+      },
+      {
+        "workload": "dense|close|720|paused",
+        "forwardQueueMedian": 5.600000023841858,
+        "reversedQueueMedian": 3.800000011920929,
+        "queueMedianDelta": -1.800000011920929
+      },
+      {
+        "workload": "dense|close|720|interactive",
+        "forwardQueueMedian": 6.4000000059604645,
+        "reversedQueueMedian": 3.7000000178813934,
+        "queueMedianDelta": -2.699999988079071
+      },
+      {
+        "workload": "dense|close|1080|paused",
+        "forwardQueueMedian": 6.1500000059604645,
+        "reversedQueueMedian": 3.800000011920929,
+        "queueMedianDelta": -2.3499999940395355
+      },
+      {
+        "workload": "dense|close|1080|interactive",
+        "forwardQueueMedian": 7.0999999940395355,
+        "reversedQueueMedian": 3.799999952316284,
+        "queueMedianDelta": -3.3000000417232513
+      },
+      {
+        "workload": "dense|default|720|paused",
+        "forwardQueueMedian": 6.950000017881393,
+        "reversedQueueMedian": 3.800000011920929,
+        "queueMedianDelta": -3.1500000059604645
+      },
+      {
+        "workload": "dense|default|720|interactive",
+        "forwardQueueMedian": 6.950000017881393,
+        "reversedQueueMedian": 3.800000011920929,
+        "queueMedianDelta": -3.1500000059604645
+      },
+      {
+        "workload": "dense|default|1080|paused",
+        "forwardQueueMedian": 5.899999976158142,
+        "reversedQueueMedian": 3.899999976158142,
+        "queueMedianDelta": -2
+      },
+      {
+        "workload": "dense|default|1080|interactive",
+        "forwardQueueMedian": 7.600000023841858,
+        "reversedQueueMedian": 3.8499999940395355,
+        "queueMedianDelta": -3.7500000298023224
+      },
+      {
+        "workload": "dense|far|720|paused",
+        "forwardQueueMedian": 6.550000011920929,
+        "reversedQueueMedian": 3.800000011920929,
+        "queueMedianDelta": -2.75
+      },
+      {
+        "workload": "dense|far|720|interactive",
+        "forwardQueueMedian": 7.899999976158142,
+        "reversedQueueMedian": 3.800000011920929,
+        "queueMedianDelta": -4.099999964237213
+      },
+      {
+        "workload": "dense|far|1080|paused",
+        "forwardQueueMedian": 6.749999970197678,
+        "reversedQueueMedian": 3.899999976158142,
+        "queueMedianDelta": -2.8499999940395355
+      },
+      {
+        "workload": "dense|far|1080|interactive",
+        "forwardQueueMedian": 6.5,
+        "reversedQueueMedian": 3.899999976158142,
+        "queueMedianDelta": -2.600000023841858
+      }
+    ],
+    "initialization": [
+      {
+        "density": "sparse",
+        "particles": 65536,
+        "volume": 64,
+        "wallMsFromGoto": 15791
+      },
+      {
+        "density": "dense",
+        "particles": 524288,
+        "volume": 128,
+        "wallMsFromGoto": 13642
+      },
+      {
+        "density": "dense",
+        "particles": 524288,
+        "volume": 128,
+        "wallMsFromGoto": 11219
+      },
+      {
+        "density": "sparse",
+        "particles": 65536,
+        "volume": 64,
+        "wallMsFromGoto": 12301
+      },
+      {
+        "density": "sparse",
+        "particles": 65536,
+        "volume": 64,
+        "wallMsFromGoto": 11649
+      },
+      {
+        "density": "dense",
+        "particles": 524288,
+        "volume": 128,
+        "wallMsFromGoto": 12011
+      }
+    ]
+  },
+  "error": null,
+  "browser": "158.0.4370.61"
+}

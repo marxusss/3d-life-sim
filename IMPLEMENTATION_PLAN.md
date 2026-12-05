@@ -286,3 +286,36 @@ The cohort editor accepts the most recently sampled effective GPU Fourier rule a
 ### Combined validation status
 
 Combined-validation source 859adf699ca93e760caad4274198645fdf127c3c retains both independent gizmo-fix files from main. Run 47504222241 was queued before setup on the maxpc label. Obsolete run 47501403821 was canceled by the Life Sim workflow's own concurrency group, not by touching unrelated jobs. Historical successful runs used the rivet-pc1 label while verifying the MAXPC hostname, so the precise reason for current runner unavailability has not been established. No new build or GPU acceptance is recorded. Do not merge or mark the roadmap complete without the required evidence.
+
+
+### Round 2 — Performance (2026-12-05, verified on MAXPC RTX 5090)
+
+Render-parity capture repair (verified): `__lifesimLoadParityScene` performs one paused render plus HDR
+readback under the App renderer lock, with fixed camera (current+target pinned), fixed internal
+resolution (`rayResolution` control), deterministic particle buffer, cleared field, color-mode snap and a
+new renderer `resetAccumulationHistoryForCapture()` so temporal accumulation state can never leak between
+captures. The standalone harness `scripts/render-parity.mjs` requires a repeat-reference pixel-equality
+gate before any comparison and compares all RGBA channels.
+
+Scanline splat equivalence (verified): on the RTX 5090 (driver 621.14), headless Edge with hardware WebGPU,
+all 12 fixtures (3 layouts x velocity stretch 0/1.4/3/6) passed the repeat-reference gate and the scanline
+candidate was bit-exact (0 differing pixels, RMSE 0) against the reference HDR frame.
+Evidence: `benchmarks/results/rtx5090-render-parity-scanline.json`.
+
+Scanline performance (measured, kept opt-in): paired off/on/on/off A/B at stretch 0/3/6, sparse 65536 and
+dense 524288 particles, 1080p paused renders show no measurable difference (queue-wait median ratio
+0.92-1.06, within run noise). The earlier round's larger apparent scanline win did not reproduce under
+paired steady-state measurement. The candidate stays opt-in (`__lifesimSetSplatScanline`, default off);
+app defaults and UI behavior are unchanged. Evidence: `benchmarks/results/rtx5090-scanline-stretch-ab.json`.
+
+Workload sweep (measured): `scripts/workload-sweep.mjs` ran the full matrix (2 densities x 3 zoom levels x
+2 resolutions x paused/interactive = 24 workloads) twice, forward and reversed. Steady state (reversed
+round) GPU queue wait median 3.7-4.7 ms across all cells; CPU frame encode median 0.3-0.4 ms; interactive
+steps/s ~23 regardless of density. A first-round warm-up bias of +1 to +4 ms queue wait was measured and is
+reported per round instead of being averaged away (largest deltas on dense cells). Initialization from
+goto to first rendered frame: 11-16 s wall (includes app boot and WebGPU init); JS heap after sampling
+9-15 MB (GPU-side memory is not measurable from the page). Evidence:
+`benchmarks/results/rtx5090-workload-sweep.json`.
+
+Open: matched native Vulkan/D3D12 comparison (requires the rest complete; not started), and enabling any
+optimization as a default (explicitly out of scope this round).
