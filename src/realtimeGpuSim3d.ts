@@ -2791,7 +2791,7 @@ export class RealtimeGpuSim3d {
     passStart = performance.now();
     const metabolismSettings = this.metabolism ? sanitizeMetabolism(this.config.metabolism) : undefined;
     const motion = this.metabolism && metabolismSettings && metabolicMotionEnabled(metabolismSettings) ? this.metabolism.prepareMotion(metabolismSettings) : undefined;
-    const mode = this.metabolicMotionMode(ecologyReady);
+    const mode = motion ? this.metabolicMotionMode(ecologyReady) : "buffer";
     const motionPipeline = motion ? this.metabolicMotionPipelines[mode] : undefined;
     if (motion && !motionPipeline) throw new Error("Metabolic motion pipeline unavailable");
     const updatePass = encoder.beginComputePass(useTimestamps ? { timestampWrites: this.timestampWrites(4, 5) } : undefined);
@@ -4987,6 +4987,8 @@ export class RealtimeGpuSim3d {
     const chunk = this.particleChunks[chunkIndex];
     const groups = this.metabolicMotionBindGroups[mode] ?? (this.metabolicMotionBindGroups[mode] = []);
     const byReadIndex = groups[chunkIndex] ?? (groups[chunkIndex] = []);
+    const cached = byReadIndex[this.readIndex];
+    if (cached) return cached;
     const entries: GPUBindGroupEntry[] = [
       { binding: 0, resource: { buffer: chunk.buffers[this.readIndex] } },
       { binding: 1, resource: mode === "texture" ? this.fieldTexture!.createView() : { buffer: this.fieldBuffers[this.readIndex] } },
