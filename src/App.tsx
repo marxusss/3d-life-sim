@@ -251,6 +251,8 @@ declare global {
       lifetimeProbes?: { id: number; serial: number; originalEpoch?: boolean }[];
       sensorProbes?: number[];
       measurePortals?: boolean;
+      measurePheromones?: boolean;
+      seedPheromones?: { voxel:[number,number,number]; channels:[number,number,number,number] }[];
       snapshotRoundTrip?: boolean;
       seedParticles?: { position: [number, number, number]; velocity: [number, number, number]; cohort: number; metabolicActivity?: number; storedEnergy?: number; lifetime?: number; parentSeedIndex?: number; parentLifetime?: number }[];
       config?: Partial<LiveGpu3dConfig>;
@@ -280,6 +282,7 @@ declare global {
       lifetimeProbes?: ({ particle: ParticlePick; lifetime: LifetimeRecord } | null)[];
       sensorReadings?: (ParticleSensorReading|null)[];
       portalCooldowns?: number[];
+      pheromoneTotals?: number[];
       foodSlices?: { axis: FoodSliceAxis; index: number; width: number; height: number; depth: number; tick: number; values: number[] }[];
     } | null>;
   }
@@ -2742,8 +2745,17 @@ export function App() {
       try {
         await sim.reset();
         await sim.render(canvas, controlsRef.current, overlayRef.current, false, probeConfig, profileGpu);
-        if (options.seedParticles) {
+        if (options.seedParticles || options.seedPheromones) {
           const state = await sim.captureWorld();
+          if(options.seedPheromones){
+            if(!state.ecology)throw new Error("Pheromone fixtures require the ecology field");
+            state.ecology.fill(0);
+            for(const {voxel:[x,y,z],channels} of options.seedPheromones){
+              if(![x,y,z].every(Number.isInteger)||x<0||x>=state.config.width||y<0||y>=state.config.height||z<0||z>=state.config.depth||channels.length!==4||channels.some(v=>!Number.isFinite(v)||v<0||v>16))throw new Error("Invalid pheromone fixture");
+              state.ecology.set(channels,((z*state.config.height+y)*state.config.width+x)*4);
+            }
+          }
+          if(options.seedParticles){
           state.particles.fill(0);
           if (state.metabolism) { state.metabolism.energy.fill(0); state.metabolism.lineage?.fill(0); state.metabolism.activity?.fill(0); }
           for (let k = 3; k < state.particles.length; k += PARTICLE_STRIDE) state.particles[k] = -1;
@@ -2772,6 +2784,7 @@ export function App() {
             }
           }
           state.previousParticles.set(state.particles);
+          }
           await sim.restoreWorld(canvas, state);
         }
         const originalLifetimeEpoch = sim.currentLifetimeEpoch;
@@ -2833,6 +2846,12 @@ export function App() {
           fieldDensitySum = 0;
           for (let k = 3; k < state.field.length; k += 4) fieldDensitySum += state.field[k];
         }
+        let pheromoneTotals:number[]|undefined;
+        if(options.measurePheromones){
+          const field=(await sim.captureWorld()).ecology;
+          pheromoneTotals=[0,0,0,0];
+          if(field)for(let i=0;i<field.length;i++)pheromoneTotals[i%4]+=field[i];
+        }
         return {
           tool,
           center,
@@ -2853,6 +2872,7 @@ export function App() {
           insideSolidsAfter: insideSolids(afterParticles),
           meanActiveSpeed: speedSum / Math.max(1, activeCount(afterParticles)),
           fieldDensitySum,
+          pheromoneTotals,
           metabolismStats: options.measureMetabolism ? await sim.captureMetabolismStats(true) : undefined,
           lifetimeProbes: options.lifetimeProbes ? await Promise.all(options.lifetimeProbes.map(({ id, serial, originalEpoch }) => sim.inspectPinnedLifetime(id, serial, originalEpoch ? originalLifetimeEpoch : sim.currentLifetimeEpoch))) : undefined,
           portalCooldowns: options.measurePortals ? Array.from((await sim.captureWorld()).portalState ?? []).filter((_,i)=>i%2===0).slice(0,options.seedParticles?.length ?? 0) : undefined,
