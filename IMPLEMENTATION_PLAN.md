@@ -332,3 +332,34 @@ Verified on MAXPC RTX 5090: `tsc --noEmit`, 347/347 unit tests, production build
 - Pheromone-channel paint/erase UI and brush channel selector verified by unit tests, shader inspection, and a new real-GPU e2e.
 
 Commits: `8e5a0df` (fixture + hint), `56274c6` (material packing tests), `99aba6c` (pheromone e2e). Report: `reports/round2-editor.md`.
+
+
+### Round 2 — Inspection (2026-12-05, sensor probe, overlays, lifetime pin/follow)
+
+Verified on MAXPC RTX 5090 (driver 621.14, Edge 158 headless WebGPU): `tsc --noEmit`, 348/348 unit
+tests, production build, and a new standalone GPU verification script
+(`scripts/inspection-verify.mjs`, port 4333) covering this theme end to end.
+
+- The authored sensor distance 4 acceptance-fixture defect was already corrected on the shared base
+  (`6ce6752`): the benchmark authors distances 2 and 3, inside the supported 0-3 trait range, and logs
+  raw readings before assertions. Support widening is not needed; `sanitizeCohortTraits` clamps
+  `sensorDistance` to 0-3 (new unit test asserts authored 4 clamps to 3 and -2 to 0).
+- GPU sensor probe acceptance verified with real readings: tap geometry at authored distances 0.02/0.03,
+  gain scaling 19.4275 and 9.7137, authored-vs-zero Fourier rules, field density sampling, and null for a
+  vacant identity (`results/inspection-verify.json`, section `sensor-probe-acceptance`).
+- Bounded overlay completion: per-tap density bars with numeric density labels next to each sensor ray,
+  selected-individual marker, velocity vector, sampled-tick label including the individual id, and an
+  explicit "80 effective coefficients" count with a 10-row coefficient table in the reading panel.
+  All verified by the GPU UI flow (`sensor-overlay-ui`, `sensor-overlay-hide`).
+- Lifetime-aware pin/follow verified in the live UI: pin after reading the slot lifetime, follow-pinned
+  camera sampling, live 8 Hz sensor samples while pinned, release then reacquire, and an explicit
+  "Pinned lifetime ended or no longer exists. The replacement slot was not followed." status when the
+  pinned individual starves instead of following a reused slot (`live-pin-follow-sampling`,
+  `pin-release-reacquire`, `pinned-lifetime-death`).
+- Renderer identity rejections verified through probes: stale serial, saturated serial (0xffffffff),
+  vacant slot, stale epoch across world restore, and death all return null while the current identity
+  resolves (`lifetime-identity-rejections`).
+- No simulation behavior changes; edits are limited to `particleSensorProbe`-adjacent overlay UI,
+  inspection tests, and the new verification script.
+
+Commits: `70708d5`, `fd31cce`, `a84b5d0` (pushed to main). Report: `reports/round2-inspection.md`.
