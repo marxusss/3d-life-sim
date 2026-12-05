@@ -50,7 +50,7 @@ describe("pointer interaction uniforms", () => {
 
   it("maps every force tool to a distinct shader mode", () => {
     const modes = Object.values(pointerToolModes);
-    expect(modes).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(modes).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     expect(new Set(modes).size).toBe(modes.length);
     for (const [kind] of pointerTools) {
       if (kind === "orbit") continue;

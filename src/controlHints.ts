@@ -127,7 +127,7 @@ export const CONTROL_HINTS: Record<string, string> = {
   "Palette": "Color theme for particles (e.g. Aurora, Ember).",
   "Particle Color Mode": "Chooses what drives particle color — cohort, velocity, or other sources.",
   "Particles": "How many particles the simulation runs. Higher = denser but heavier to compute.",
-  "Pointer Tool": "What a left-click/drag in the view does: orbit the camera (default), attract, repel, vortex, or spawn a burst at the picked 3D point.",
+  "Pointer Tool": "What a left-click/drag in the view does: orbit the camera (default), or apply a brush at the picked 3D point — attract, repel, vortex, spawn, paint/erase trail, paint/erase particles, or paint/erase a pheromone channel.",
   "Brush Strength": "How hard the pointer brush pushes. Higher = stronger pull, push, swirl, or spawn burst.",
   "Brush Radius": "World-space reach of the pointer brush around the picked 3D point. Higher = affects more particles.",
   "Persist": "How long trails stay before fading — higher = longer, more lingering trails.",
