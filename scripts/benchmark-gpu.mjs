@@ -317,6 +317,50 @@ try {
   await worldStatus.getByText("Checkpoint history cleared", { exact: true }).waitFor();
   report.checkpointGraphArchive = { exactWorld: true, exactBranchChoices: true, exactRedo: true };
   console.log("CHECKPOINT_ARCHIVE " + JSON.stringify(report.checkpointGraphArchive));
+  await page.evaluate(() => window.__lifesimLoadParityScene({
+    camera: { yaw:0,pitch:0,distance:3,panX:0,panY:0,fov:60,focusDistance:1,aperture:0,dofBlur:0,dofEnabled:false },
+    particles: [{x:0,y:0,z:0,cohort:0,velocity:[0.01,0,0]},{x:0.6,y:0,z:0,cohort:1,velocity:[0,0,0.02]}],
+    seedField:false,inactiveUnused:true
+  }));
+  const regionBefore = await page.evaluate(() => window.__lifesimCaptureState());
+  const decodeParticles = snapshot => {
+    const bytes = Buffer.from(snapshot.particlesB64,"base64");
+    return Array.from(new Float32Array(bytes.buffer,bytes.byteOffset,bytes.byteLength/4)).reduce((rows,value,index,array) => {
+      if(index%8===0 && array[index+3]>=0) rows.push(array.slice(index,index+8));
+      return rows;
+    },[]);
+  };
+  if (decodeParticles(regionBefore).length !== 2) throw new Error("Unexpected editor fixture");
+  await page.getByTestId("region-measure").click();
+  await worldStatus.getByText(/1 particles at tick/).waitFor();
+  await page.getByTestId("region-offset-X").fill("0.3");
+  await page.getByTestId("region-move").click();
+  await worldStatus.getByText("Edited 1 particles (paused)",{exact:true}).waitFor();
+  const regionMoved = await page.evaluate(() => window.__lifesimCaptureState());
+  const moved = decodeParticles(regionMoved);
+  if (moved.length !== 2 || Math.abs(moved[0][0]-0.3)>0.00001 || Math.abs(moved[1][0]-0.6)>0.00001 || regionMoved.fieldB64 !== regionBefore.fieldB64) throw new Error("Particle region translation differs");
+  await page.getByTestId("checkpoint-undo").click();
+  await worldStatus.getByText("Previous checkpoint restored (paused)",{exact:true}).waitFor();
+  if (!sameWorld(regionBefore,await page.evaluate(() => window.__lifesimCaptureState()))) throw new Error("Region edit undo differs");
+  await page.getByTestId("checkpoint-redo").click();
+  await worldStatus.getByText("Next checkpoint restored (paused)",{exact:true}).waitFor();
+  if (!sameWorld(regionMoved,await page.evaluate(() => window.__lifesimCaptureState()))) throw new Error("Region edit redo differs");
+  await page.getByTestId("region-center-X").fill("0.3");
+  await page.getByTestId("region-offset-X").fill("-0.3");
+  await page.getByTestId("region-duplicate").click();
+  await worldStatus.getByText("Edited 1 particles (paused)",{exact:true}).waitFor();
+  const duplicated = decodeParticles(await page.evaluate(() => window.__lifesimCaptureState()));
+  if (duplicated.length !== 3 || !duplicated.some(p => Math.abs(p[0])<0.00001 && p[3]===0)) throw new Error("Region duplicate did not use vacant slot");
+  await page.getByTestId("region-target-cohort").selectOption("1");
+  await page.getByTestId("region-recolor").click();
+  await worldStatus.getByText("Edited 1 particles (paused)",{exact:true}).waitFor();
+  const recolored = decodeParticles(await page.evaluate(() => window.__lifesimCaptureState()));
+  if (recolored.filter(p => p[3]===1).length !== 2) throw new Error("Region cohort edit did not apply");
+  await page.getByRole("button",{name:"Clear history",exact:true}).click();
+  await worldStatus.getByText("Checkpoint history cleared",{exact:true}).waitFor();
+  report.particleRegionEditing = { moved: true, exactUndo:true,exactRedo:true,duplicated:true,recolored:true };
+  console.log("PARTICLE_REGION_EDIT " + JSON.stringify(report.particleRegionEditing));
+
   report.checkpointBranches = { exactUndo: true, exactRedo: true, originalBranchRetained: true, choices };
   console.log("CHECKPOINT_BRANCHES " + JSON.stringify(report.checkpointBranches));
   await save();
