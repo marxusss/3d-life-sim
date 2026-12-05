@@ -571,7 +571,9 @@ try {
   const sourceRegion = { id: "food-source", kind: "food-source", center: [1/64,1/64,1/64], radius: 0.02, shape: "box", halfExtents: [0.05,0.02,0.02], rotation: [0,0,Math.PI/2], strength: 0.5, enabled: true };
   const sinkRegion = { id: "food-sink", kind: "food-sink", center: [1/64,3/64,1/64], radius: 0.02, strength: 0.25, enabled: true };
   const regionsOnly = await probeMaterial([sourceRegion], regionOptions);
-  const regionsCombined = await probeMaterial([sourceRegion, sinkRegion], regionOptions);
+  const regionsCombined = await probeMaterial([sourceRegion, sinkRegion], { ...regionOptions, foodSliceProbes: [
+    { axis: "x", fraction: 32/63 }, { axis: "y", fraction: 33/63 }, { axis: "z", fraction: 32/63 }, { axis: "z", fraction: 0 }
+  ] });
   const regionsReversed = await probeMaterial([sinkRegion, sourceRegion], regionOptions);
   const regionsDisabled = await probeMaterial([{ ...sourceRegion, enabled: false }, sinkRegion], regionOptions);
   const regionsReplay = await probeMaterial([sourceRegion, sinkRegion], { ...regionOptions, settleSteps: 1, snapshotRoundTrip: true });
@@ -587,6 +589,20 @@ try {
       !regionsTwo || regionsTwo.metabolismStats?.foodUnits !== 2.5*u ||
       !regionsReplay || JSON.stringify(regionsTwo.metabolismStats) !== JSON.stringify(regionsReplay.metabolismStats) ||
       [regionsOnly, regionsCombined, regionsReversed, regionsDisabled, regionsTwo, regionsReplay].some(p => p.activeAfter !== 0 || p.fieldDensitySum !== 0)) throw new Error("Spatial food region, rotated geometry, net accounting or replay regression");
+  const slices = regionsCombined.foodSlices?.map(slice => ({
+    axis: slice.axis, index: slice.index, width: slice.width, height: slice.height, depth: slice.depth, tick: slice.tick,
+    nonzero: slice.values.flatMap((value, i) => value ? [[i % slice.width, Math.floor(i / slice.width), value]] : [])
+  }));
+  if (!slices || slices.length !== 4 || slices.some(s => s.width !== 64 || s.height !== 64 || s.depth !== 64 || s.tick !== 1) ||
+      JSON.stringify(slices.map(s => [s.axis,s.index,s.nonzero])) !== JSON.stringify([
+        ["x",32,[[32,31,u/2],[32,32,u/2],[32,33,u/4]]],
+        ["y",33,[[32,32,u/4]]],
+        ["z",32,[[32,31,u/2],[32,32,u/2],[32,33,u/4]]],
+        ["z",0,[]]
+      ])) throw new Error("Orthogonal food slice orientation or voxel stock regression");
+  report.foodSlices = slices;
+  console.log("FOOD_SLICES " + JSON.stringify(slices));
+  await save();
   const labSettings = { seed: 42, ticks: 12, sampleEvery: 3, mutationA: 0, mutationB: 1, magnitude: 1, initialFood: 1, replenishment: 0.1 };
   const lab = await page.evaluate(s => window.__lifesimEvolutionProbe(s), labSettings);
   const controlLab = await page.evaluate(s => window.__lifesimEvolutionProbe(s), { ...labSettings, mutationB: 0 });
