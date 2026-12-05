@@ -1,8 +1,38 @@
-import { useState } from "react";
-import { MAX_WORLD_FORCES, isBoxWorldObject, isSolidWorldObject, isFoodRegion, worldForceKinds, type WorldForce, type WorldForceKind } from "./worldForces";
+import { useState, useRef, useEffect } from "react";
+import { MAX_WORLD_FORCES, MAX_PORTAL_COOLDOWN_TICKS, worldCohortFilter, isBoxWorldObject, isSolidWorldObject, isFoodRegion, worldForceKinds, type WorldForce, type WorldForceKind } from "./worldForces";
 
 export function WorldForcePanel({ forces, cohorts, selected, select, update, brushCenter, showEditor }: { forces: WorldForce[]; cohorts: number; selected: string; select: (id: string) => void; update: (next: WorldForce[]) => void; brushCenter: () => [number, number, number] | null; showEditor: () => void }) {
   const [placementMessage, setPlacementMessage] = useState("");
+  const [meshBusy,setMeshBusy]=useState(false);
+  const [meshFill,setMeshFill]=useState(true);
+  const meshInput=useRef<HTMLInputElement>(null);
+  const meshJob=useRef<Worker|null>(null);
+  useEffect(()=>()=>{meshJob.current?.terminate();meshJob.current=null;},[]);
+  const latestForces=useRef(forces);
+  latestForces.current=forces;
+  const importMesh=async(file:File)=>{
+    if(meshJob.current)return;
+    const capacity=MAX_WORLD_FORCES-latestForces.current.length;
+    if(capacity<1){setPlacementMessage("No free world object slots.");return;}
+    if(file.size>32*1024*1024){setPlacementMessage("Mesh exceeds 32 MiB.");return;}
+    const worker=new Worker(new URL("./meshCollisionWorker.ts",import.meta.url),{type:"module"});
+    meshJob.current=worker;
+    setMeshBusy(true);
+    setPlacementMessage("Converting mesh to collision boxes…");
+    const finish=(message:string)=>{if(meshJob.current!==worker)return;worker.terminate();meshJob.current=null;setMeshBusy(false);setPlacementMessage(message);};
+    worker.onerror=()=>finish("Mesh conversion worker failed.");
+    worker.onmessage=event=>{
+      if(meshJob.current!==worker)return;
+      const result=event.data as {error?:string;objects?:WorldForce[];resolution?:number;triangles?:number};
+      if(result.error||!result.objects?.length){finish(result.error??"No collision boxes produced.");return;}
+      const current=latestForces.current;
+      if(current.length+result.objects.length>MAX_WORLD_FORCES){finish("World object capacity changed. Import again.");return;}
+      const objects=result.objects.map(object=>({...object,id:crypto.randomUUID()}));
+      update([...current,...objects]);select(objects[0].id);showEditor();
+      finish(`Imported ${result.triangles} triangles as ${objects.length} collision boxes (${result.resolution}³ grid).`);
+    };
+    try{const buffer=await file.arrayBuffer();if(meshJob.current===worker)worker.postMessage({name:file.name,buffer,capacity,fill:meshFill},[buffer]);}catch(error){finish(String(error));}
+  };
   const force = forces.find(item => item.id === selected) ?? forces[0];
   const patch = (change: Partial<WorldForce>) => {
     if (force) update(forces.map(item => item.id === force.id ? { ...item, ...change } : item));
@@ -26,6 +56,13 @@ export function WorldForcePanel({ forces, cohorts, selected, select, update, bru
     <div className="settings-actions">
       {worldForceKinds.map(kind => <button type="button" key={kind} data-testid={`add-force-${kind}`} disabled={forces.length >= MAX_WORLD_FORCES} onClick={() => add(kind)}>Add {kind.replaceAll("-", " ")}</button>)}
     </div>
+    <div className="settings-actions">
+      <input ref={meshInput} type="file" accept=".obj,.stl,.glb" hidden onChange={event=>{const file=event.target.files?.[0];event.target.value="";if(file)void importMesh(file);}}/>
+      <button type="button" disabled={meshBusy||forces.length>=MAX_WORLD_FORCES} onClick={()=>meshInput.current?.click()} data-testid="import-mesh">Import mesh collision</button>
+      {meshBusy&&<button type="button" onClick={()=>{meshJob.current?.terminate();meshJob.current=null;setMeshBusy(false);setPlacementMessage("Mesh conversion canceled.");}}>Cancel conversion</button>}
+      <label><input type="checkbox" checked={meshFill} onChange={event=>setMeshFill(event.target.checked)} disabled={meshBusy}/> Fill enclosed cavities</label>
+    </div>
+    <p>OBJ, STL and static embedded GLB meshes are fitted into the world and voxelized into editable solid boxes. This is an approximate collision proxy, not imported render geometry. Resolution is reduced to fit the available object slots.</p>
     <p>{forces.length} / {MAX_WORLD_FORCES} world objects. New objects appear at the origin; move them with the editor handles or position controls.</p>
     {force && <>
       <label>Object <select aria-label="Object" data-testid="world-force-select" value={force.id} onChange={event => { select(event.target.value); setPlacementMessage(""); }}>
@@ -44,13 +81,19 @@ export function WorldForcePanel({ forces, cohorts, selected, select, update, bru
       {!isBoxWorldObject(force) && <label>Radius <input type="range" min={0.02} max={2} step={0.01} value={force.radius} onChange={event => patch({ radius: Number(event.target.value) })} /><output>{force.radius.toFixed(2)}</output></label>}
       {isBoxWorldObject(force) && ([0, 1, 2] as const).map(i => <label key={`extent-${i}`}>Half size {"XYZ"[i]} <input type="range" min={0.02} max={2} step={0.01} value={(force.halfExtents ?? [force.radius, force.radius, force.radius])[i]} onChange={event => { const halfExtents: [number, number, number] = [...(force.halfExtents ?? [force.radius, force.radius, force.radius])]; halfExtents[i] = Number(event.target.value); patch({ halfExtents }); }} /></label>)}
       {isBoxWorldObject(force) && ([0, 1, 2] as const).map(i => <label key={`rotation-${i}`}>Rotate {"XYZ"[i]} <input type="range" min={-180} max={180} step={1} value={(force.rotation?.[i] ?? 0) * 180 / Math.PI} onChange={event => { const rotation: [number, number, number] = [...(force.rotation ?? [0, 0, 0])]; rotation[i] = Number(event.target.value) * Math.PI / 180; patch({ rotation }); }} /></label>)}
-      {force.kind === "cohort-barrier" && <label>Blocked cohort <select aria-label="Blocked cohort" value={force.blockedCohort ?? 0} onChange={event => patch({ blockedCohort: Number(event.target.value) })}>{cohortOptions(force.blockedCohort ?? 0)}</select></label>}
-      {force.kind === "cohort-barrier" && <p>Blocks only the selected cohort; all others pass through. Shared fields are unchanged.</p>}
+      {force.kind === "cohort-barrier" && force.cohortFilter===undefined && <label>Blocked cohort <select aria-label="Blocked cohort" value={force.blockedCohort ?? 0} onChange={event => patch({ blockedCohort: Number(event.target.value) })}>{cohortOptions(force.blockedCohort ?? 0)}</select></label>}
+      {force.kind === "cohort-barrier" && <p>Blocks the selected cohorts; all others pass through. Shared fields are unchanged.</p>}
       {force.kind === "portal" && <>
         <label>Destination <select aria-label="Destination" value={portalDestination?.id ?? ""} onChange={event => patch({ portalTargetId: event.target.value || undefined })}><option value="">Unlinked</option>{forces.filter(item => item.kind === "portal" && item.id !== force.id).map(item => <option key={item.id} value={item.id}>{objectName(item)}</option>)}</select></label>
-        <label>Allowed cohort <select aria-label="Allowed cohort" value={force.portalCohort ?? -1} onChange={event => patch({ portalCohort: Number(event.target.value) })}>{cohortOptions(force.portalCohort ?? -1, true)}</select></label>
+        {force.cohortFilter===undefined && <label>Allowed cohort <select aria-label="Allowed cohort" value={force.portalCohort ?? -1} onChange={event => patch({ portalCohort: Number(event.target.value) })}>{cohortOptions(force.portalCohort ?? -1, true)}</select></label>}
+        <label>Cooldown (world ticks) <input aria-label="Portal cooldown ticks" type="number" min={0} max={MAX_PORTAL_COOLDOWN_TICKS} step={1} value={force.portalCooldownTicks ?? 0} onChange={event=>patch({portalCooldownTicks:Math.floor(Math.max(0,Math.min(MAX_PORTAL_COOLDOWN_TICKS,Number(event.target.value)||0)))})}/></label>
+        <p>A successful traversal prevents that particle from using any portal for the next N world ticks.</p>
         <p role="status" data-testid="portal-link-status">{!force.enabled ? "Portal disabled." : !portalDestination ? "Inactive: choose a destination portal." : !portalDestination.enabled ? "Inactive: destination is disabled." : portalDestination.portalTargetId === force.id ? "Linked in both directions." : "Linked in one direction."}</p>
         <p>Enter through the local +Z face; exit through the linked portal toward its +Z face. Link both endpoints for two-way travel. Unlinked or disabled destinations are inert.</p>
+      </>}
+      {(force.kind === "cohort-barrier" || force.kind === "portal") && <>
+        <label><input type="checkbox" checked={force.cohortFilter!==undefined} onChange={event=>patch({cohortFilter:event.target.checked?worldCohortFilter(force):undefined})}/> Custom cohort filter</label>
+        {force.cohortFilter!==undefined && <><label>{force.kind==="portal"?"Allowed cohorts":"Blocked cohorts"} <select multiple size={Math.min(8,cohorts)} aria-label="Custom cohort filter" value={force.cohortFilter.map(String)} onChange={event=>patch({cohortFilter:Array.from(event.target.selectedOptions,option=>Number(option.value))})}>{Array.from({length:cohorts},(_,i)=><option key={i} value={i}>Cohort {i+1}</option>)}</select></label><div className="settings-actions"><button type="button" onClick={()=>patch({cohortFilter:Array.from({length:cohorts},(_,i)=>i)})}>Select all</button><button type="button" onClick={()=>patch({cohortFilter:[]})}>Clear filter</button></div></>}
       </>}
       {force.kind !== "permeable" && force.kind !== "portal" && force.kind !== "emitter" && force.kind !== "hazard" && !isFoodRegion(force.kind) && <label>{isSolidWorldObject(force) ? "Restitution" : force.kind === "sticky" ? "Adhesion" : force.kind === "time-region" ? "Particle time rate" : "Strength"} <input type="range" min={0} max={isSolidWorldObject(force) ? 1 : force.kind === "time-region" ? 2 : 4} step={0.01} value={force.strength} onChange={event => patch({ strength: Number(event.target.value) })} /><output>{force.strength.toFixed(2)}</output></label>}
       {(force.kind === "emitter" || force.kind === "hazard") && <label>{force.kind === "emitter" ? "Emission probability per vacant slot per step" : "Death probability per step"} <input type="number" min={0} max={1} step={0.0001} value={force.strength} onChange={event => patch({ strength: Math.max(0, Math.min(1, Number(event.target.value))) })} /></label>}
@@ -73,7 +116,7 @@ export function WorldForcePanel({ forces, cohorts, selected, select, update, bru
         }}>Duplicate</button>
         <button type="button" data-testid="delete-world-force" onClick={() => { const remaining = forces.filter(item => item.id !== force.id); update(remaining); select(remaining[0]?.id ?? ""); setPlacementMessage(""); }}>Delete</button>
       </div>
-      <p role="status">{placementMessage}</p>
     </>}
+    <p role="status">{placementMessage}</p>
   </div>;
 }

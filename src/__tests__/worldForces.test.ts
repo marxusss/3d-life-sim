@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_WORLD_FORCES, WORLD_FORCE_COUNT_WORD, WORLD_SOLID_COUNT_WORD, WORLD_MATERIAL_START_WORD, WORLD_FORCE_START_WORD, WORLD_FORCE_WORDS, WORLD_FORCE_UNIFORM_BYTES, blocksWorldCohort, worldObjectSignedDistance, sanitizeWorldForces, writeWorldForceUniforms } from "../worldForces";
+import { MAX_WORLD_FORCES, WORLD_FORCE_COUNT_WORD, WORLD_SOLID_COUNT_WORD, WORLD_MATERIAL_START_WORD, WORLD_FORCE_START_WORD, WORLD_FORCE_WORDS, WORLD_FORCE_UNIFORM_BYTES, WORLD_FILTER_START_WORD, hasTimedPortals, blocksWorldCohort, worldObjectSignedDistance, sanitizeWorldForces, writeWorldForceUniforms } from "../worldForces";
 
 describe("world forces", () => {
   it("packs enabled forces in the aligned GPU uniform layout", () => {
@@ -162,5 +162,23 @@ describe("particle sources and hazards", () => {
     writeWorldForceUniforms(f, u, []);
     expect(u[WORLD_MATERIAL_START_WORD + 4]).toBe(0);
     expect(u[WORLD_MATERIAL_START_WORD + 5]).toBe(0);
+  });
+});
+
+describe("multi-cohort filters",()=>{
+  it("packs masks across all four words and preserves the legacy all-cohort portal default",()=>{
+    const forces=sanitizeWorldForces([{id:"gate",kind:"cohort-barrier",cohortFilter:[127,32,31,0,32,-1,128,2.5]},{id:"a",kind:"portal",portalTargetId:"b",portalCooldownTicks:3.8},{id:"b",kind:"portal"}]);
+    expect(forces[0].cohortFilter).toEqual([0,31,32,127]);
+    expect(blocksWorldCohort(forces[0],31)).toBe(true);
+    expect(blocksWorldCohort(forces[0],33)).toBe(false);
+    const buffer=new ArrayBuffer(WORLD_FORCE_UNIFORM_BYTES), u=new Uint32Array(buffer), f=new Float32Array(buffer);
+    writeWorldForceUniforms(f,u,forces);
+    expect(Array.from(u.slice(WORLD_FILTER_START_WORD,WORLD_FILTER_START_WORD+4))).toEqual([0x80000001,1,0,0x80000000]);
+    expect(Array.from(u.slice(WORLD_FILTER_START_WORD+4,WORLD_FILTER_START_WORD+8))).toEqual(Array(4).fill(0xffffffff));
+    expect(f[WORLD_FORCE_START_WORD+WORLD_FORCE_WORDS+4]).toBe(3);
+    expect(hasTimedPortals(forces)).toBe(true);
+    expect(hasTimedPortals([forces[1],{...forces[2],enabled:false}])).toBe(false);
+    writeWorldForceUniforms(f,u,[]);
+    expect(u.slice(WORLD_FILTER_START_WORD).every(n=>n===0)).toBe(true);
   });
 });

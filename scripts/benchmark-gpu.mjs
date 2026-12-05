@@ -213,6 +213,81 @@ try {
   } finally {
     await stretchPage.close();
   }
+  const parityPage = await browser.newPage({ viewport: { width: 640, height: 480 }, deviceScaleFactor: 1 });
+  report.scanlineParity = [];
+  try {
+    await parityPage.goto(url + "/?skipAppCompute=1&particles=8192&profileGpu=1");
+    await parityPage.waitForFunction(() => window.__lifesimDiagnostics()?.renderer?.renderer === "webgpu-live-3d", null, { timeout: 120000 });
+    await parityPage.evaluate(() => window.__lifesimSetPlaying(false));
+    await parityPage.waitForFunction(() => window.__lifesimDiagnostics()?.playing === false);
+    for (const fixture of [
+      { width: 640, height: 480, count: 64, spread: 0.95, particleSizePx: 2 },
+      { width: 1280, height: 720, count: 4096, spread: 0.30, particleSizePx: 12 }
+    ]) {
+      await parityPage.setViewportSize({ width: fixture.width, height: fixture.height });
+      for (const stretch of [0, 1.4, 3, 6]) {
+        const result = await parityPage.evaluate(async ({ fixture, stretch }) => {
+          let state = 42;
+          const rand = () => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return state / 4294967296; };
+          const particles = Array.from({ length: fixture.count }, (_, i) => {
+            const angle = i * Math.PI * (3 - Math.sqrt(5));
+            return { x: (2*rand()-1)*fixture.spread, y: (2*rand()-1)*fixture.spread, z: (2*rand()-1)*0.4,
+              cohort: i % 4, velocity: [Math.cos(angle)*0.05, Math.sin(angle)*0.05, (2*rand()-1)*0.05] };
+          });
+          const spec = {
+            camera: { yaw: 0, pitch: 0, distance: 3, panX: 0, panY: 0, fov: 60, focusDistance: 1, aperture: 0, dofBlur: 0, dofEnabled: false },
+            particles, seedField: false, inactiveUnused: true,
+            renderControls: { renderLayer: "particles", particleBlendMode: "additive", fastParticleRender: true, particleDensityCutoff: 0, particleDensityNormalize: 0, particleSupportMask: 0, dofEnabled: false, dofDebug: false, ribbonFraction: 0, particleVelocityStretch: stretch > 0, particleStretchMin: stretch, particleStretch: stretch, rayResolution: fixture.height, particleSizePx: fixture.particleSizePx, particleMinPx: 0.5, particleMaxPx: 24, particleGlowCore: 0.4, particleHotCore: 0.3, bloomStrength: 0 }
+          };
+          window.__lifesimSetSplatPrepass(true);
+          window.__lifesimSetComputeSplat(true);
+          const capture = async enabled => {
+            window.__lifesimSetSplatScanline(enabled);
+            const result = await window.__lifesimLoadParityScene(spec);
+            const hdr = result.hdr;
+            if (!hdr || result.hdrError || window.__lifesimDiagnostics()?.renderer?.splatPath !== "compute") throw new Error("Compute HDR capture unavailable: " + result.hdrError);
+            const binary = Uint8Array.from(atob(hdr.pixelsB64), c => c.charCodeAt(0));
+            if (binary.byteLength !== hdr.width * hdr.height * 16) throw new Error("Invalid HDR dimensions");
+            return { width: hdr.width, height: hdr.height, pixels: new Float32Array(binary.buffer) };
+          };
+          const reference = await capture(false);
+          const candidate = await capture(true);
+          const repeated = await capture(false);
+          if (reference.width !== candidate.width || reference.height !== candidate.height ||
+              reference.width !== repeated.width || reference.height !== repeated.height) throw new Error("HDR dimensions changed");
+          let litPixels = 0, differentPixels = 0, repeatDifferentPixels = 0, maxAbsDifference = 0, sumSquare = 0;
+          for (let i = 0; i < reference.pixels.length; i += 4) {
+            let lit = false, different = false, repeatDifferent = false;
+            for (let c = 0; c < 3; c++) {
+              const a = reference.pixels[i+c], b = candidate.pixels[i+c], r = repeated.pixels[i+c];
+              if (![a,b,r].every(Number.isFinite)) throw new Error("Nonfinite HDR sample");
+              lit ||= a > 0.01;
+              different ||= a !== b;
+              repeatDifferent ||= a !== r;
+              const delta = Math.abs(a-b);
+              maxAbsDifference = Math.max(maxAbsDifference,delta);
+              sumSquare += delta*delta;
+            }
+            litPixels += Number(lit);
+            differentPixels += Number(different);
+            repeatDifferentPixels += Number(repeatDifferent);
+          }
+          return { width: reference.width, height: reference.height, litPixels, differentPixels, repeatDifferentPixels, maxAbsDifference, rmse: Math.sqrt(sumSquare/(reference.width*reference.height*3)) };
+        }, { fixture, stretch });
+        if (result.litPixels === 0 || result.repeatDifferentPixels !== 0) throw new Error("HDR reference blank or nondeterministic: " + JSON.stringify(result));
+        const row = { fixture, stretch, ...result, exact: result.differentPixels === 0 };
+        report.scanlineParity.push(row);
+        await save();
+        console.log("SCANLINE_PARITY " + JSON.stringify(row));
+      }
+    }
+  } catch (error) {
+    report.scanlineParityInvalid = String(error);
+    console.log("SCANLINE_PARITY_INVALID " + report.scanlineParityInvalid);
+    await save();
+  } finally {
+    await parityPage.close();
+  }
   for (const ecology of [false, true]) {
     const opts = { particleCount: 8192, steps: 12, config: { width: 32, height: 32, depth: 32, seed: 42, speciesForce: ecology ? 0.5 : 0, predator: 0, alarm: 0, cyclicPursuit: 0 } };
     await setFlags(defaults);
@@ -383,6 +458,11 @@ try {
   await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
   const picked = page.getByTestId("picked-particle");
   await picked.getByText("Speed at selection: 0.20000", { exact: true }).waitFor({ timeout: 15000 });
+  await page.getByTestId("measure-particle-sensors").click();
+  await page.getByTestId("particle-sensor-reading").waitFor({timeout:15000});
+  await page.getByTestId("particle-sensor-overlay").waitFor({timeout:15000});
+  await page.getByRole("button",{name:"Hide sensor overlay",exact:true}).click();
+
   await page.getByTestId("isolate-particle").check();
   await page.waitForTimeout(400);
   if (!(await page.getByTestId("isolate-particle").isChecked())) throw new Error("Individual isolation failed");
@@ -461,6 +541,45 @@ try {
   console.log("WORLD_PORTALS " + JSON.stringify(portalProbe));
   await save();
   if (!portalProbe || portalProbe.activeAfter !== 3 || !portalProbe.activePositions?.some(p => p[3] === 0 && p[0] > 0.4 && p[6] > 0) || !portalProbe.activePositions?.some(p => p[3] === 1 && p[0] < -0.4) || !portalProbe.activePositions?.some(p => p[3] === 2 && p[0] < -0.4)) throw new Error("Directional portal regression");
+  const portalConfig={dt:1,drag:1,globalForceMult:0,strafePower:0,energy:0,restlessness:0,mips:0,anisoFollow:0,flockAlign:0,flockSeparate:0,chemotaxis:0,quorumStrength:0,quorumArrest:0,runTumble:0,speciesForce:0,predator:0,alarm:0,cyclicPursuit:0,initialConditions:0,domainShape:0,cohorts:4};
+  const portalSeeds=[0,1,2].map(cohort=>({position:[-0.55,0,0.021],velocity:[0,0,-0.04],cohort}));
+  const timedPortals=[{...portals[0],cohortFilter:[0,2],portalCooldownTicks:3},portals[1]];
+  const timed=await probeMaterial(timedPortals,{steps:1,config:portalConfig,seedParticles:portalSeeds,measurePortals:true});
+  const cooled=await probeMaterial(timedPortals,{steps:1,settleSteps:2,config:portalConfig,seedParticles:portalSeeds,measurePortals:true});
+  const replayedPortal=await probeMaterial(timedPortals,{steps:1,settleSteps:2,config:portalConfig,seedParticles:portalSeeds,measurePortals:true,snapshotRoundTrip:true});
+  const oppositePortal={id:"second-entry",kind:"portal",enabled:true,center:[0.55,0,0.06],halfExtents:[0.15,0.15,0.02],rotation:[Math.PI,0,0],portalTargetId:"entry",radius:0.15,strength:0};
+  const chained=[...timedPortals,oppositePortal];
+  const blockedChain=await probeMaterial(chained,{steps:2,config:portalConfig,seedParticles:portalSeeds,measurePortals:true});
+  const immediateChain=await probeMaterial([{...chained[0],portalCooldownTicks:0},...chained.slice(1)],{steps:2,config:portalConfig,seedParticles:portalSeeds});
+  const customGate=[{...barrier[0],cohortFilter:[0,2]}];
+  const customGateProbe=await probeMaterial(customGate,{tool:"paint-particles",strength:2,radius:0.1,steps:8,initialPopulationFraction:0,paintCohort:2,config:{cohorts:4}});
+  report.timedPortals={timed,cooled,replayedPortal,blockedChain,immediateChain,customGateProbe};
+  console.log("TIMED_PORTALS "+JSON.stringify(report.timedPortals));
+  await save();
+  const xOf=(p,c)=>p?.activePositions?.find(a=>a[3]===c)?.[0];
+  if(JSON.stringify(timed?.portalCooldowns)!=="[3,0,3]" || JSON.stringify(cooled?.portalCooldowns)!=="[1,0,1]" || JSON.stringify(cooled)!==JSON.stringify(replayedPortal) || !(xOf(timed,0)>0.4 && xOf(timed,1)<-0.4 && xOf(timed,2)>0.4) || !(xOf(blockedChain,0)>0.4 && xOf(immediateChain,0)<-0.4) || customGateProbe?.activeAfter!==0)throw new Error("Timed portal cooldown, replay or multi-cohort filtering regression");
+  const pheromoneSettings={enabled:true,persistence:[1,0.5,1,0],brushChannel:2,rules:[
+    {cohort:0,emission:[1,0,0,0],response:[0,0,0,0]},
+    {cohort:1,emission:[0,0,0,0],response:[1,0,0,0]},
+    {cohort:2,emission:[0,0,0,0],response:[-1,0,0,0]},
+    {cohort:3,emission:[0,0,0,0],response:[0,1,0,0]}
+  ]};
+  const pheromoneConfig={...portalConfig,width:32,height:32,depth:32,depositMass:0,pheromones:pheromoneSettings};
+  const seeds=[{position:[3/32,1/32,1/32],velocity:[0,0,0.02],cohort:0},...[1,2,3].map(cohort=>({position:[1/32,1/32,1/32],velocity:[0,0,0.02],cohort}))];
+  const pheromoneOptions={steps:1,config:pheromoneConfig,seedParticles:seeds,measurePheromones:true,measureField:true};
+  const custom=await probeMaterial([],pheromoneOptions);
+  const vOf=(p,c)=>p?.activePositions?.find(v=>v[3]===c)?.[4];
+  if(!custom || custom.pheromoneTotals?.[0]!==1311/65536 || custom.pheromoneTotals.slice(1).some(v=>v!==0) || !(vOf(custom,1)>0 && vOf(custom,2)<0) || Math.abs(vOf(custom,3))>1e-7 || custom.fieldDensitySum!==0)throw new Error("Independent pheromone deposit, attraction or avoidance regression");
+  const seededField={...pheromoneOptions,seedParticles:[],seedPheromones:[{voxel:[16,16,16],channels:[1,2,3,4]}]};
+  const decayed=await probeMaterial([],seededField);
+  const decayedReplay=await probeMaterial([],{...seededField,settleSteps:1,snapshotRoundTrip:true});
+  const decayedControl=await probeMaterial([],{...seededField,settleSteps:1});
+  const painted=await probeMaterial([],{...seededField,tool:"paint-pheromone",center:[1/32,1/32,1/32],strength:2,radius:0.02});
+  const erased=await probeMaterial([],{...seededField,tool:"erase-pheromone",center:[1/32,1/32,1/32],strength:2,radius:0.02});
+  if(JSON.stringify(decayed?.pheromoneTotals)!=="[1,1,3,0]" || JSON.stringify(painted?.pheromoneTotals)!=="[1,1,5,0]" || JSON.stringify(erased?.pheromoneTotals)!=="[1,1,1,0]" || JSON.stringify(decayedReplay?.pheromoneTotals)!==JSON.stringify(decayedControl?.pheromoneTotals) || [decayed,painted,erased].some(p=>p.fieldDensitySum!==0))throw new Error("Pheromone persistence, isolated brush or exact replay regression");
+  report.customPheromones={custom,decayed,painted,erased,replay:decayedReplay};
+  console.log("CUSTOM_PHEROMONES "+JSON.stringify(report.customPheromones));
+  await save();
   const timeRegions = [
     { id: "freeze", kind: "time-region", enabled: true, center: [-0.6, 0, 0], radius: 0.1, strength: 0 },
     { id: "slow", kind: "time-region", enabled: true, center: [-0.2, 0, 0], radius: 0.1, strength: 0.5 },
@@ -504,6 +623,25 @@ try {
   const traitSamples = [0,1,2].map(cohort => traitProbe?.activePositions?.find(p => p[3] === cohort));
   const dragSamples = [0,1,2].map(cohort => dragProbe?.activePositions?.find(p => p[3] === cohort));
   if (!traitProbe || traitProbe.activeAfter !== 3 || traitSamples.some(p => !p) || velocityDelta(traitSamples[0], traitSamples[1]) <= 0.0001 || velocityDelta(traitSamples[1], traitSamples[2]) > 0.00001 || !silent || !emitting || silent.fieldDensitySum !== 0 || !(emitting.fieldDensitySum > 0) || !dragProbe || dragProbe.activeAfter !== 3 || dragSamples.some(p => !p) || Math.abs(dragSamples[0][6] - 0.01) > 0.00001 || Math.abs(dragSamples[1][6] - 0.02) > 0.00001 || velocityDelta(dragSamples[1], dragSamples[2]) > 0.00001) throw new Error("Independent cohort trait regression");
+  const sensorProbe = await probeMaterial([], {
+    config:{...traitConfig,globalForceMult:0,depositMass:1,sensorDistance:2,sensorAngle:0.25,sensorGain:1,cohortRules:[{cohort:0,coefficients:zeroRule,traits:{sensorDistance:2,sensorGain:1}},{cohort:1,coefficients:lateralRule,traits:{sensorDistance:3,sensorGain:0.5}}]},
+    seedParticles:[{position:[0,0,0],velocity:[0,0,0.02],cohort:0},{position:[0.4,0,0],velocity:[0,0,0.02],cohort:1}], sensorProbes:[0,1,2]
+  });
+  const firstSensor=sensorProbe?.sensorReadings?.[0], secondSensor=sensorProbe?.sensorReadings?.[1];
+  console.log("SENSOR_INSPECTION_RAW "+JSON.stringify(sensorProbe?.sensorReadings));
+  const distanceOf=(tap,reading)=>Math.hypot(...tap.position.map((v,i)=>v-reading.position[i]));
+  if (!firstSensor || !secondSensor || sensorProbe.sensorReadings[2]!==null ||
+      !firstSensor.authoredRule || !secondSensor.authoredRule ||
+      firstSensor.taps.length!==4 || secondSensor.taps.length!==4 ||
+      firstSensor.taps.some(t=>Math.abs(distanceOf(t,firstSensor)-0.02)>0.00001) ||
+      secondSensor.taps.some(t=>Math.abs(distanceOf(t,secondSensor)-0.03)>0.00001) ||
+      Math.abs(firstSensor.sensorScaling-19.4275)>0.00001 || Math.abs(secondSensor.sensorScaling-19.4275/2)>0.00001 ||
+      firstSensor.rule.flatMap(r=>[...r.frequency,...r.amplitude]).some(v=>v!==0) ||
+      !secondSensor.rule.flatMap(r=>[...r.frequency,...r.amplitude]).some(v=>v!==0) ||
+      !firstSensor.taps.some(t=>t.density>0) || firstSensor.force.some(v=>v!==0) || secondSensor.force.some(v=>v!==0)) throw new Error("Sensor geometry, authored coefficients, field sampling or vacant ID regression");
+  report.sensorInspection={first:firstSensor,second:secondSensor};
+  console.log("SENSOR_INSPECTION "+JSON.stringify(report.sensorInspection));
+  await save();
   const metabolicConfig = { ...traitConfig, width: 64, height: 64, depth: 64, globalForceMult: 0, cohortRules: [{ cohort: 0, coefficients: zeroRule }], metabolism: { enabled: true, initialFood: 1, initialEnergy: 0.25, basalCost: 0, movementCost: 0, intake: 1, replenishment: 0 } };
   const fedSeeds = [0, 1].map(() => ({ position: [0,0,0], velocity: [0,0,0.001], cohort: 0 }));
   const foodOptions = { config: metabolicConfig, seedParticles: fedSeeds, initialPopulationFraction: 0, steps: 1, measureMetabolism: true };
@@ -603,6 +741,29 @@ try {
   const reproductiveSettings = { enabled: true, initialFood: 0, initialEnergy: 0.75, basalCost: 0, movementCost: 0, intake: 0, replenishment: 0, reproduction: true, reproductionThreshold: 0.5, offspringEnergy: 0.25 };
   const birthConfig = { ...metabolicConfig, cohortRules: [{ cohort: 2, coefficients: zeroRule }], metabolism: reproductiveSettings };
   const birthOptions = { ...foodOptions, config: birthConfig, seedParticles: [{ position: [0,0,0], velocity: [0,0,0.001], cohort: 2 }] };
+  const genomeSettings={...reproductiveSettings,behavioralGenomes:true,genomeMutationProbability:0,sensorAdaptation:1,sensorMemoryRetention:1};
+  const gene={seed:123456,packed:0xc0a08040,memory:0.5};
+  const geneOptions={...birthOptions,config:{...birthConfig,metabolism:genomeSettings},seedParticles:[{...birthOptions.seedParticles[0],storedEnergy:0.75,genome:gene}],measureMetabolism:true};
+  const inherited=await probeMaterial([],geneOptions);
+  const mutated=await probeMaterial([],{...geneOptions,config:{...geneOptions.config,metabolism:{...genomeSettings,genomeMutationProbability:1,genomeMutationMagnitude:1}}});
+  const inheritedNext=await probeMaterial([],{...geneOptions,settleSteps:1});
+  const inheritedReplay=await probeMaterial([],{...geneOptions,settleSteps:1,snapshotRoundTrip:true});
+  const parent=inherited?.metabolismStats?.lifetimes?.find(l=>l.generation===0)?.behavioralGenome;
+  const child=inherited?.metabolismStats?.lifetimes?.find(l=>l.generation===1)?.behavioralGenome;
+  const mutant=mutated?.metabolismStats?.lifetimes?.find(l=>l.generation===1)?.behavioralGenome;
+  if(!parent||!child||!mutant||JSON.stringify({...parent,sensorMemory:0})!==JSON.stringify(child)||child.seed!==gene.seed||child.sensorMemory!==0||parent.sensorMemory!==0.5||JSON.stringify(mutant)===JSON.stringify(child)||JSON.stringify(inheritedNext?.metabolismStats)!==JSON.stringify(inheritedReplay?.metabolismStats))throw new Error("Behavioral genome inheritance, mutation, memory reset or replay regression");
+  const individualGenes=await probeMaterial([],{
+    ...geneOptions,
+    config:{...geneOptions.config,sensorDistance:2,sensorGain:1,metabolism:{...genomeSettings,reproduction:false}},
+    seedParticles:[{position:[-0.4,0,0],velocity:[0,0,0.02],cohort:2,storedEnergy:0.5,genome:gene},{position:[0.4,0,0],velocity:[0,0,0.02],cohort:2,storedEnergy:0.5,genome:{seed:123456,packed:0x80808080,memory:0}}],
+    sensorProbes:[0,1]
+  });
+  const g1=individualGenes?.sensorReadings?.[0],g2=individualGenes?.sensorReadings?.[1];
+  const distance=(tap,reading)=>Math.hypot(...tap.position.map((v,i)=>v-reading.position[i]));
+  if(!g1||!g2||g1.cohort!==g2.cohort||Math.abs(g1.sensorScaling-19.4275/1.5)>1e-4||Math.abs(g2.sensorScaling-19.4275)>1e-4||g1.taps.some(t=>Math.abs(distance(t,g1)-0.015)>1e-5)||g2.taps.some(t=>Math.abs(distance(t,g2)-0.02)>1e-5)||JSON.stringify(g1.rule)===JSON.stringify(g2.rule))throw new Error("Independent lifetime rule, range or memory adaptation regression");
+  report.behavioralGenomes={parent,child,mutant,individualGenes:individualGenes.sensorReadings};
+  console.log("BEHAVIORAL_GENOMES "+JSON.stringify(report.behavioralGenomes));
+  await save();
   const born = await probeMaterial([], birthOptions);
   const birthsDisabled = await probeMaterial([], { ...birthOptions, config: { ...birthConfig, metabolism: { ...reproductiveSettings, reproduction: false } } });
   const insufficient = await probeMaterial([], { ...birthOptions, config: { ...birthConfig, metabolism: { ...reproductiveSettings, reproductionThreshold: 0.9 } } });
@@ -620,6 +781,46 @@ try {
       JSON.stringify(nextBirth.metabolismStats) !== JSON.stringify(replayBirth.metabolismStats) ||
       JSON.stringify(nextBirth.activePositions) !== JSON.stringify(replayBirth.activePositions) ||
       !full || full.activeAfter !== 8192 || full.metabolismStats?.energyUnits !== 8192*0.75*u) throw new Error("Energy-funded reproduction or replay regression");
+  const contactSettings={...reproductiveSettings,reproduction:false,contactBondStrength:1,contactFormationRange:0.08,contactRestLength:0.02,contactBreakRange:0.1};
+  const contactOptions={...birthOptions,config:{...birthConfig,metabolism:contactSettings},seedParticles:[
+    {position:[0.05,0.02,0.02],velocity:[0,0,0.001],cohort:2,storedEnergy:0.5},
+    {position:[0.09,0.02,0.02],velocity:[0,0,0.001],cohort:2,storedEnergy:0.5}
+  ]};
+  const contact=await probeMaterial([],contactOptions);
+  const contactReplay=await probeMaterial([],{...contactOptions,settleSteps:1,snapshotRoundTrip:true});
+  const contactControl=await probeMaterial([],{...contactOptions,settleSteps:1});
+  const contactLives=contact?.metabolismStats?.lifetimes;
+  const contactVel=contact?.activePositions?.slice().sort((a,b)=>a[0]-b[0]);
+  if(!contactLives||contactLives.length!==2||contactLives.some(l=>l.parentSlotId!==null)||contactLives[0].contactBond?.partnerSlotId!==contactLives[1].slotId||contactLives[1].contactBond?.partnerSlotId!==contactLives[0].slotId||!contactVel||contactVel[0][4]<0.019||contactVel[1][4]>-0.019||Math.abs(contactVel[0][4]+contactVel[1][4])>1e-6||JSON.stringify(contactReplay?.metabolismStats)!==JSON.stringify(contactControl?.metabolismStats)||JSON.stringify(contactReplay?.activePositions)!==JSON.stringify(contactControl?.activePositions))throw new Error("Non-kin reciprocal contact or replay regression");
+  const ruptureOptions={...contactOptions,config:{...contactOptions.config,metabolism:{...contactSettings,contactBondStrength:0.0001,contactRestLength:0.04,contactBreakRange:0.09}},seedParticles:[
+    {...contactOptions.seedParticles[0],position:[0.065,0.02,0.02],velocity:[-0.005,0,0.001]},
+    {...contactOptions.seedParticles[1],position:[0.095,0.02,0.02],velocity:[0.005,0,0.001]}
+  ]};
+  const formed=await probeMaterial([],ruptureOptions);
+  const persisted=await probeMaterial([],{...ruptureOptions,settleSteps:4});
+  const ruptured=await probeMaterial([],{...ruptureOptions,settleSteps:8});
+  if(!formed?.metabolismStats?.lifetimes?.every(l=>l.contactBond)||!persisted?.metabolismStats?.lifetimes?.every(l=>l.contactBond)||ruptured?.metabolismStats?.lifetimes?.some(l=>l.contactBond))throw new Error("Contact persistence and rupture regression");
+  const encounterSettings={...reproductiveSettings,reproduction:false,predationRate:0.25,predationRange:0.1};
+  const encounterOptions={...birthOptions,config:{...birthConfig,metabolism:encounterSettings},seedParticles:[
+    {position:[0.015,0.02,0.02],velocity:[0,0,0],cohort:0,storedEnergy:0.25},
+    {position:[0.035,0.02,0.02],velocity:[0,0,0],cohort:1,storedEnergy:0.5}
+  ]};
+  const encounter=await probeMaterial([],encounterOptions);
+  const killed=await probeMaterial([],{...encounterOptions,settleSteps:1});
+  const replayEncounter=await probeMaterial([],{...encounterOptions,settleSteps:1,snapshotRoundTrip:true});
+  const separated=await probeMaterial([],{...encounterOptions,seedParticles:[encounterOptions.seedParticles[0],{...encounterOptions.seedParticles[1],position:[0.5,0.02,0.02]}]});
+  const energies=r=>r?.metabolismStats?.lifetimes?.map(l=>l.energyUnits).sort((a,b)=>a-b);
+  if(JSON.stringify(energies(encounter))!==JSON.stringify([16384,32768])||JSON.stringify(energies(killed))!==JSON.stringify([49152])||JSON.stringify(killed?.metabolismStats)!==JSON.stringify(replayEncounter?.metabolismStats)||JSON.stringify(energies(separated))!==JSON.stringify([16384,32768]))throw new Error("Predation transfer, death, range or replay regression");
+  const specialization=await probeMaterial([],{...encounterOptions,config:{...birthConfig,metabolism:{...reproductiveSettings,reproduction:false,differentiationThreshold:0.6,differentiationHysteresis:0.1}},seedParticles:[
+    {...encounterOptions.seedParticles[0],storedEnergy:0.8},
+    {...encounterOptions.seedParticles[1],storedEnergy:0.2}
+  ]});
+  if(specialization?.activePositions?.length!==2||specialization.activePositions[0][3]!==1||specialization.activePositions[1][3]!==0||specialization.metabolismStats?.lifetimes?.some(l=>l.lifetime!==1))throw new Error("Reversible cohort differentiation regression");
+  report.predation={encounter,killed,replay:replayEncounter,separated,specialization};
+  console.log("PREDATION_DIFFERENTIATION "+JSON.stringify(report.predation));
+  report.contactBonds={contact,formed,persisted,ruptured,replay:contactReplay};
+  console.log("CONTACT_BONDS "+JSON.stringify(report.contactBonds));
+  await save();
   const bondConfig = { ...birthConfig, metabolism: { ...reproductiveSettings, bondStrength: 1, bondRestLength: 0.025, bondRange: 0.15 } };
   const bondOptions = { ...birthOptions, config: bondConfig };
   const bonded = await probeMaterial([], bondOptions);

@@ -88,3 +88,36 @@ describe("binary world snapshots", () => {
     expect(() => encodeWorldSnapshot(invalid)).toThrow("non-finite simulation data");
   });
 });
+
+describe("timed portal snapshots",()=>{
+  it("round-trips cooldown and optional lifetime serial with and without metabolism",async()=>{
+    const original=sample();
+    original.state.config.worldForces=[{id:"a",kind:"portal",center:[-0.5,0,0],radius:0.1,strength:0,enabled:true,portalTargetId:"b",portalCooldownTicks:3},{id:"b",kind:"portal",center:[0.5,0,0],radius:0.1,strength:0,enabled:true}];
+    original.state.portalState=new Uint32Array(256);
+    original.state.portalState.set([3,1],254);
+    expect(await decodeWorldSnapshot(encodeWorldSnapshot(original))).toEqual(original);
+    original.state.config.metabolism={...defaultMetabolism,enabled:true};
+    original.state.metabolism={energy:new Uint32Array(128),food:new Uint32Array(32**3),lineage:new Uint32Array(128*LINEAGE_WORDS),activity:new Uint32Array(128).fill(1024)};
+    expect(await decodeWorldSnapshot(encodeWorldSnapshot(original))).toEqual(original);
+    original.state.portalState[254]=0xffffffff;
+    expect(()=>encodeWorldSnapshot(original)).toThrow("Invalid portal state");
+  });
+});
+
+describe("individual genome and contact snapshots",()=>{
+  it("retains packed genes, memory and reciprocal lifetime bonds",async()=>{
+    const original=sample();
+    original.state.config.metabolism={...defaultMetabolism,enabled:true,behavioralGenomes:true,contactBondStrength:1};
+    const lineage=new Uint32Array(128*LINEAGE_WORDS),genome=new Uint32Array(128*4),contacts=new Uint32Array(128*4),energy=new Uint32Array(128);
+    lineage.set([1,0,0,0,3,0,0,0]);energy.set([100,200]);
+    genome.set([1,123,0xc0a08040,0,3,456,0x80808080,0]);new Float32Array(genome.buffer)[3]=0.5;
+    contacts.set([1,2,3,0,3,1,1,0]);
+    original.state.metabolism={energy,food:new Uint32Array(32**3),lineage,activity:new Uint32Array(128).fill(1024),genome,contacts};
+    expect(await decodeWorldSnapshot(encodeWorldSnapshot(original))).toEqual(original);
+    contacts[6]=2;
+    expect(()=>encodeWorldSnapshot(original)).toThrow("Invalid reciprocal contact bond");
+    contacts[6]=1;
+    genome[0]=2;
+    expect(()=>encodeWorldSnapshot(original)).toThrow("Behavioral genome lifetime mismatch");
+  });
+});

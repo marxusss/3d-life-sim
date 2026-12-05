@@ -19,10 +19,15 @@ import { editParticleRegion, regionParticleIndices, type RegionSelection, type R
 import type { WorldCheckpointHistory } from "./worldCheckpointHistory";
 import { WorldSnapshotPanel } from "./WorldSnapshotPanel";
 import { WorldForcePanel } from "./WorldForcePanel";
+import { PheromonePanel } from "./PheromonePanel";
+import { sanitizePheromones } from "./pheromoneChannels";
+import { ParticleSensorOverlay, SensorReadingPanel } from "./ParticleSensorOverlay";
+import type { ParticleSensorReading } from "./particleSensorProbe";
 import { ResourceMetabolismPanel } from "./ResourceMetabolismPanel";
 import type { FoodSliceAxis } from "./foodSlice";
 import { EvolutionLabPanel } from "./EvolutionLabPanel";
 import { runEvolutionComparison, type EvolutionExperiment } from "./evolutionLab";
+import { GENOME_WORDS, NEUTRAL_GENES } from "./behavioralGenome";
 import { ACTIVITY_UNIT, LINEAGE_WORDS, MIN_ACTIVITY, MAX_ACTIVITY, RESOURCE_UNIT, sanitizeMetabolism, type LifetimeRecord } from "./resourceMetabolism";
 import { CohortRulePanel } from "./CohortRulePanel";
 import { sanitizeCohortRules } from "./cohortRules";
@@ -245,8 +250,12 @@ declare global {
       measureMetabolism?: boolean;
       foodSliceProbes?: { axis: FoodSliceAxis; fraction: number }[];
       lifetimeProbes?: { id: number; serial: number; originalEpoch?: boolean }[];
+      sensorProbes?: number[];
+      measurePortals?: boolean;
+      measurePheromones?: boolean;
+      seedPheromones?: { voxel:[number,number,number]; channels:[number,number,number,number] }[];
       snapshotRoundTrip?: boolean;
-      seedParticles?: { position: [number, number, number]; velocity: [number, number, number]; cohort: number; metabolicActivity?: number; storedEnergy?: number; lifetime?: number; parentSeedIndex?: number; parentLifetime?: number }[];
+      seedParticles?: { position: [number, number, number]; velocity: [number, number, number]; cohort: number; metabolicActivity?: number; storedEnergy?: number; lifetime?: number; parentSeedIndex?: number; parentLifetime?: number; genome?: {seed:number;packed:number;memory?:number} }[];
       config?: Partial<LiveGpu3dConfig>;
       stepConfig?: Partial<LiveGpu3dConfig>;
     }) => Promise<{
@@ -272,6 +281,9 @@ declare global {
       metabolismStats?: { energyUnits: number; foodUnits: number; minFoodUnits: number; depletedVoxels: number; energized: number; voxelCount: number; maxGeneration: number; descendants: number; meanActivity: number; minActivity: number; maxActivity: number; nonzeroEnergy?: number[]; lifetimes?: LifetimeRecord[] };
       activePositions?: number[][];
       lifetimeProbes?: ({ particle: ParticlePick; lifetime: LifetimeRecord } | null)[];
+      sensorReadings?: (ParticleSensorReading|null)[];
+      portalCooldowns?: number[];
+      pheromoneTotals?: number[];
       foodSlices?: { axis: FoodSliceAxis; index: number; width: number; height: number; depth: number; tick: number; values: number[] }[];
     } | null>;
   }
@@ -1087,11 +1099,17 @@ export function App() {
   const followPinnedRef = useRef(false);
   const [pinned, setPinned] = useState(false);
   const [followPinned, setFollowPinned] = useState(false);
+  const [sensorReading,setSensorReading] = useState<ParticleSensorReading|null>(null);
+  const [liveSensors,setLiveSensors] = useState(false);
+  const liveSensorsRef = useRef(false);
+  const sensorRequestRef = useRef(0);
   const releasePin = useCallback(() => {
     pinRef.current = null;
     followPinnedRef.current = false;
     setPinned(false);
     setFollowPinned(false);
+    liveSensorsRef.current = false;
+    setLiveSensors(false);
   }, []);
   const [singleParticle, setSingleParticle] = useState(false);
   const isolatedParticleRef = useRef<number | null>(null);
@@ -1101,6 +1119,8 @@ export function App() {
     isolatedParticleRef.current = null;
     setPickedParticle(null);
     setPickedLifetime(null);
+    sensorRequestRef.current++;
+    setSensorReading(null);
     setLifetimeMessage("");
     setSingleParticle(false);
   }, [releasePin]);
@@ -2164,6 +2184,16 @@ export function App() {
               } else {
                 setPickedLifetime(reading.lifetime);
                 setPickedParticle(reading.particle);
+                if (liveSensorsRef.current) {
+                  try {
+                    const sample = await liveRendererRef.current.inspectParticleSensors(pin.id);
+                    if (pinRef.current === pin && liveSensorsRef.current) setSensorReading(sample);
+                  } catch (error) {
+                    liveSensorsRef.current = false;
+                    setLiveSensors(false);
+                    setLifetimeMessage(error instanceof Error ? error.message : String(error));
+                  }
+                }
                 if (followPinnedRef.current && !dragRef.current.active) {
                   const camera = cameraRef.current;
                   const view = worldToCamera(reading.particle.position, { yaw: camera.yaw, pitch: camera.pitch, distance: camera.distance, aspect });
@@ -2716,15 +2746,24 @@ export function App() {
       try {
         await sim.reset();
         await sim.render(canvas, controlsRef.current, overlayRef.current, false, probeConfig, profileGpu);
-        if (options.seedParticles) {
+        if (options.seedParticles || options.seedPheromones) {
           const state = await sim.captureWorld();
+          if(options.seedPheromones){
+            if(!state.ecology)throw new Error("Pheromone fixtures require the ecology field");
+            state.ecology.fill(0);
+            for(const {voxel:[x,y,z],channels} of options.seedPheromones){
+              if(![x,y,z].every(Number.isInteger)||x<0||x>=state.config.width||y<0||y>=state.config.height||z<0||z>=state.config.depth||channels.length!==4||channels.some(v=>!Number.isFinite(v)||v<0||v>16))throw new Error("Invalid pheromone fixture");
+              state.ecology.set(channels,((z*state.config.height+y)*state.config.width+x)*4);
+            }
+          }
+          if(options.seedParticles){
           state.particles.fill(0);
-          if (state.metabolism) { state.metabolism.energy.fill(0); state.metabolism.lineage?.fill(0); state.metabolism.activity?.fill(0); }
+          if (state.metabolism) { state.metabolism.energy.fill(0); state.metabolism.lineage?.fill(0); state.metabolism.activity?.fill(0); state.metabolism.genome?.fill(0); state.metabolism.contacts?.fill(0); }
           for (let k = 3; k < state.particles.length; k += PARTICLE_STRIDE) state.particles[k] = -1;
           for (let i = 0; i < Math.min(options.seedParticles.length, state.ids.length); i++) {
             const item = options.seedParticles[i];
             state.particles.set([...item.position, item.cohort, ...item.velocity, 0], i * PARTICLE_STRIDE);
-            if (item.metabolicActivity !== undefined || item.storedEnergy !== undefined || item.lifetime !== undefined || item.parentSeedIndex !== undefined || item.parentLifetime !== undefined) {
+            if (item.metabolicActivity !== undefined || item.storedEnergy !== undefined || item.lifetime !== undefined || item.parentSeedIndex !== undefined || item.parentLifetime !== undefined || item.genome !== undefined) {
               if (!state.metabolism?.lineage || !state.metabolism.activity) throw new Error("Seeded lifetime requires enabled metabolism");
               const id = state.ids[i];
               const activity = item.metabolicActivity ?? 1;
@@ -2743,9 +2782,16 @@ export function App() {
               } else if (item.parentLifetime !== undefined) throw new Error("Seeded parent serial requires a parent");
               state.metabolism.lineage.set([serial, parent, parentSerial, parent ? 1 : 0], id * LINEAGE_WORDS);
               state.metabolism.activity[id] = Math.max(MIN_ACTIVITY, Math.min(MAX_ACTIVITY, Math.round(activity * ACTIVITY_UNIT)));
+              if(item.genome){
+                if(!state.metabolism.genome||![item.genome.seed,item.genome.packed].every(n=>Number.isInteger(n)&&n>=0&&n<=0xffffffff)||!Number.isFinite(item.genome.memory??0)||(item.genome.memory??0)<0||(item.genome.memory??0)>1)throw new Error("Invalid seeded behavioral genome");
+                const offset=id*GENOME_WORDS;
+                state.metabolism.genome.set([serial,item.genome.seed,item.genome.packed??NEUTRAL_GENES,0],offset);
+                new Float32Array(state.metabolism.genome.buffer,state.metabolism.genome.byteOffset,state.metabolism.genome.length)[offset+3]=item.genome.memory??0;
+              }
             }
           }
           state.previousParticles.set(state.particles);
+          }
           await sim.restoreWorld(canvas, state);
         }
         const originalLifetimeEpoch = sim.currentLifetimeEpoch;
@@ -2807,6 +2853,12 @@ export function App() {
           fieldDensitySum = 0;
           for (let k = 3; k < state.field.length; k += 4) fieldDensitySum += state.field[k];
         }
+        let pheromoneTotals:number[]|undefined;
+        if(options.measurePheromones){
+          const field=(await sim.captureWorld()).ecology;
+          pheromoneTotals=[0,0,0,0];
+          if(field)for(let i=0;i<field.length;i++)pheromoneTotals[i%4]+=field[i];
+        }
         return {
           tool,
           center,
@@ -2827,8 +2879,11 @@ export function App() {
           insideSolidsAfter: insideSolids(afterParticles),
           meanActiveSpeed: speedSum / Math.max(1, activeCount(afterParticles)),
           fieldDensitySum,
+          pheromoneTotals,
           metabolismStats: options.measureMetabolism ? await sim.captureMetabolismStats(true) : undefined,
           lifetimeProbes: options.lifetimeProbes ? await Promise.all(options.lifetimeProbes.map(({ id, serial, originalEpoch }) => sim.inspectPinnedLifetime(id, serial, originalEpoch ? originalLifetimeEpoch : sim.currentLifetimeEpoch))) : undefined,
+          portalCooldowns: options.measurePortals ? Array.from((await sim.captureWorld()).portalState ?? []).filter((_,i)=>i%2===0).slice(0,options.seedParticles?.length ?? 0) : undefined,
+          sensorReadings: options.sensorProbes ? await Promise.all(options.sensorProbes.map(id => sim.inspectParticleSensors(id))) : undefined,
           foodSlices: options.foodSliceProbes ? await Promise.all(options.foodSliceProbes.map(async ({ axis, fraction }) => { const slice = await sim.captureFoodSlice(axis, fraction); return { ...slice, values: Array.from(slice.values) }; })) : undefined,
           activePositions: options.seedParticles ? allIndices.filter(index => afterParticles[index * PARTICLE_STRIDE + 3] >= 0).map(index => Array.from(afterParticles.slice(index * PARTICLE_STRIDE, index * PARTICLE_STRIDE + 7))) : undefined
         };
@@ -3100,6 +3155,14 @@ export function App() {
 
     window.__parityReady = false;
     window.__lifesimLoadParityScene = async (spec) => {
+      for (let attempt = 0; renderBusyRef.current && attempt < 120; attempt += 1) {
+        await new Promise<void>(resolve => window.setTimeout(resolve, 16));
+      }
+      if (renderBusyRef.current || replayActiveRef.current) throw new Error("Renderer unavailable for parity capture");
+      renderBusyRef.current = true;
+      try {
+      playingRef.current = false;
+      setPlaying(false);
       const sim = liveRendererRef.current;
       const count = liveConfigRef.current.particleCount;
       // Build the full particle buffer: synthetic in [0..N-1], invisible elsewhere.
@@ -3147,7 +3210,7 @@ export function App() {
         ...controlsRef.current,
         ...overrides,
         cameraYaw: c.yaw, cameraPitch: c.pitch, cameraDistance: c.distance,
-        cameraPanX: c.panX, cameraPanY: c.panY,
+        cameraPanX: c.panX, cameraPanY: c.panY, fov: c.fov,
         focusDistance: c.focusDistance, aperture: c.aperture,
         dofBlur: c.dofBlur, dofEnabled: c.dofEnabled ?? overrides.dofEnabled ?? controlsRef.current.dofEnabled,
         renderLayer: overrides.renderLayer ?? "particles",
@@ -3172,28 +3235,12 @@ export function App() {
       controlsRef.current = nextControls;
       setControls(nextControls);
 
-      // Freeze sim stepping; the render loop will still draw frames.
-      if (playingRef.current) {
-        const btn = document.querySelector('[data-testid="play-toggle"]') as HTMLButtonElement | null;
-        btn?.click();
-      }
-
       const canvas = canvasRef.current;
-      if (canvas) {
-        for (let attempt = 0; renderBusyRef.current && attempt < 30; attempt += 1) {
-          await new Promise<void>(r => window.setTimeout(r, 16));
-        }
-        renderBusyRef.current = true;
-        try {
-          const diagnostics = await liveRendererRef.current.render(canvas, controlsRef.current, overlayRef.current, false, liveConfigRef.current, profileGpu);
-          liveDiagnosticsRef.current = diagnostics;
-          setLiveDiagnostics(diagnostics);
-        } finally {
-          renderBusyRef.current = false;
-        }
-      } else {
-        await new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r())));
-      }
+      if (!canvas) throw new Error("Parity canvas unavailable");
+      sim.snapDiagnosticColorMode(nextControls.particleColorMode);
+      const diagnostics = await sim.render(canvas, nextControls, false, false, liveConfigRef.current, profileGpu);
+      liveDiagnosticsRef.current = diagnostics;
+      setLiveDiagnostics(diagnostics);
 
       // Read the persistent HDR scene texture immediately after the deterministic
       // render. This avoids the swap-chain texture lifetime issues that can make
@@ -3224,6 +3271,7 @@ export function App() {
         hdr,
         hdrError
       } as any;
+      } finally { renderBusyRef.current = false; }
     };
     return () => {
       delete window.__lifesimLoadParityScene;
@@ -3250,6 +3298,22 @@ export function App() {
         setLifetimeMessage(record ? "" : "No current energized lifetime in this slot.");
       } finally { renderBusyRef.current = false; }
     } catch (error) { setLifetimeMessage(error instanceof Error ? error.message : String(error)); }
+  }, [acquireWorldRenderer]);
+
+  const inspectSelectedSensors = useCallback(async (id: number) => {
+    const request = ++sensorRequestRef.current;
+    try {
+      await acquireWorldRenderer();
+      try {
+        const pin = pinRef.current;
+        if (pin && !await liveRendererRef.current.inspectPinnedLifetime(pin.id,pin.serial,pin.epoch)) throw new Error("Pinned lifetime no longer exists");
+        const reading = await liveRendererRef.current.inspectParticleSensors(id);
+        if (sensorRequestRef.current === request) {
+          setSensorReading(reading);
+          setLifetimeMessage(reading ? "" : "No active particle in the selected slot.");
+        }
+      } finally { renderBusyRef.current = false; }
+    } catch (error) { if (sensorRequestRef.current === request) setLifetimeMessage(error instanceof Error ? error.message : String(error)); }
   }, [acquireWorldRenderer]);
 
   const runLabComparison = useCallback(async (settings: EvolutionExperiment) => {
@@ -4075,6 +4139,7 @@ export function App() {
           onLostPointerCapture={endTumble}
           onAuxClick={(event) => event.preventDefault()}
         />
+        {inspectionMode && sensorReading && <ParticleSensorOverlay canvas={canvasRef} camera={cameraRef} reading={sensorReading} />}
         {worldEditor && <WorldObjectOverlay canvas={canvasRef} camera={cameraRef} forces={liveConfig.worldForces ?? []} selected={liveConfig.worldForces?.some(item => item.id === selectedWorldForce) ? selectedWorldForce : liveConfig.worldForces?.[0]?.id ?? ""} select={setSelectedWorldForce} update={worldForces => updateLiveConfig({ worldForces: sanitizeWorldForces(worldForces) })} />}
         {pointerTool !== "orbit" ? (
           <div className="pointer-tool-hint" data-testid="pointer-tool-hint" role="status">
@@ -4257,20 +4322,23 @@ export function App() {
                   setPinned(true);
                 }}>Pin lifetime</button>}
                 {pinned && <><p data-testid="pinned-lifetime">Pinned lifetime #{pickedLifetime?.slotId}:{pickedLifetime?.lifetime}</p><label><input type="checkbox" data-testid="follow-lifetime" checked={followPinned} onChange={event => { followPinnedRef.current = event.target.checked; setFollowPinned(event.target.checked); lastPinSampleRef.current = 0; }} />Follow pinned lifetime</label><button type="button" onClick={releasePin}>Release pin</button></>}
-                {pickedLifetime?.slotId === pickedParticle.id && <div><p>Lifetime {pickedLifetime.lifetime} · Generation {pickedLifetime.generation}</p><p>Parent: {pickedLifetime.parentSlotId === null ? "Founder" : `#${pickedLifetime.parentSlotId}, lifetime ${pickedLifetime.parentLifetime}`}</p><p>Energy: {(pickedLifetime.energyUnits / RESOURCE_UNIT).toFixed(4)}</p><p>Metabolic activity: {(pickedLifetime.metabolicActivity ?? 1).toFixed(3)}×</p><p>{pinned ? "Live sampled reading; tracking stops when this lifetime ends." : "Last reading; a reused slot can contain a different individual."}</p></div>}
+                {pickedLifetime?.slotId === pickedParticle.id && <div><p>Lifetime {pickedLifetime.lifetime} · Generation {pickedLifetime.generation}</p><p>Parent: {pickedLifetime.parentSlotId === null ? "Founder" : `#${pickedLifetime.parentSlotId}, lifetime ${pickedLifetime.parentLifetime}`}</p><p>Energy: {(pickedLifetime.energyUnits / RESOURCE_UNIT).toFixed(4)}</p><p>Metabolic activity: {(pickedLifetime.metabolicActivity ?? 1).toFixed(3)}×</p>{pickedLifetime.contactBond&&<p>Contact bond: #{pickedLifetime.contactBond.partnerSlotId}, lifetime {pickedLifetime.contactBond.partnerLifetime}</p>}{pickedLifetime.behavioralGenome&&<div data-testid="lifetime-genome"><p>Inherited seed: {pickedLifetime.behavioralGenome.seed}</p><p>Sensor range: {pickedLifetime.behavioralGenome.sensorRange.toFixed(3)}× · Gain: {pickedLifetime.behavioralGenome.sensorGain.toFixed(3)}×</p><p>Emission: {pickedLifetime.behavioralGenome.emission.toFixed(3)}× · Rule variation: {pickedLifetime.behavioralGenome.ruleVariation.toFixed(3)}</p><p>Remembered density: {pickedLifetime.behavioralGenome.sensorMemory.toFixed(3)}</p></div>}<p>{pinned ? "Live sampled reading; tracking stops when this lifetime ends." : "Last reading; a reused slot can contain a different individual."}</p></div>}
               </>}
               <label><input type="checkbox" data-testid="isolate-particle" disabled={pinned} checked={singleParticle} onChange={(event) => {
                 const enabled = event.target.checked;
                 isolatedParticleRef.current = enabled ? pickedParticle.id : null;
                 setSingleParticle(enabled);
               }} /> Isolate individual</label>
+              <button type="button" data-testid="measure-particle-sensors" onClick={() => void inspectSelectedSensors(pickedParticle.id)}>Measure sensors and rule</button>
+              {pinned && <label><input type="checkbox" checked={liveSensors} onChange={event => { liveSensorsRef.current=event.target.checked; setLiveSensors(event.target.checked); lastPinSampleRef.current=0; }} />Live sensor samples (8 Hz maximum)</label>}
+              {sensorReading && <><SensorReadingPanel reading={sensorReading} /><button type="button" onClick={() => { liveSensorsRef.current=false;setLiveSensors(false);sensorRequestRef.current++;setSensorReading(null); }}>Hide sensor overlay</button></>}
               <button type="button" onClick={clearPickedParticle}>Clear particle</button>
             </div>}
             {lifetimeMessage && <p role="status" data-testid="lifetime-status">{lifetimeMessage}</p>}
             <p className="pointer-tool-description">Click a particle with Orbit selected. The GPU searches every particle, including those outside the CPU tracking sample. Selection changes only the view.</p>
           </>}
           <div className="pointer-tool-palette settings-actions" role="group" aria-label="Pointer tool">
-            {pointerTools.map(([value, label]) => <button type="button" key={value} data-testid={`pointer-tool-${value}`} aria-pressed={pointerTool === value} className={pointerTool === value ? "active" : undefined} onClick={() => setPointerTool(value as PointerTool)}>{label}</button>)}
+            {pointerTools.map(([value, label]) => <button type="button" key={value} data-testid={`pointer-tool-${value}`} aria-pressed={pointerTool === value} disabled={(value === "paint-pheromone" || value === "erase-pheromone") && !liveConfig.pheromones?.enabled} className={pointerTool === value ? "active" : undefined} onClick={() => setPointerTool(value as PointerTool)}>{label}</button>)}
           </div>
           {pointerTool !== "orbit" && <>
             <Slider label="Brush Strength" value={pointerStrength} min={0} max={2} step={0.01} testId="pointer-strength-slider" onChange={setPointerStrength} />
@@ -4279,6 +4347,7 @@ export function App() {
           {pointerTool === "paint-particles" && <label>Paint cohort <select data-testid="paint-cohort-select" value={Math.min(liveConfig.cohorts - 1, liveConfig.paintCohort ?? 0)} onChange={event => updateLiveConfig({ paintCohort: Number(event.target.value) })}>
             {Array.from({ length: liveConfig.cohorts }, (_, i) => <option key={i} value={i}>Cohort {i + 1}</option>)}
           </select></label>}
+          {(pointerTool === "paint-pheromone" || pointerTool === "erase-pheromone") && <label>Brush channel<select value={liveConfig.pheromones?.brushChannel ?? 0} onChange={e=>updateLiveConfig({pheromones:{...sanitizePheromones(liveConfig.pheromones),brushChannel:Number(e.target.value)}})}>{Array.from({length:4},(_,i)=><option key={i} value={i}>Channel {i+1}</option>)}</select></label>}
           <p className="pointer-tool-description">{pointerToolHints[pointerTool]}</p>
           <label>Population on next reset <input type="range" min={0} max={1} step={0.05} data-testid="initial-population-slider" value={liveConfig.initialPopulationFraction ?? 1} onChange={event => updateLiveConfig({ initialPopulationFraction: Number(event.target.value) })} /><output>{Math.round((liveConfig.initialPopulationFraction ?? 1) * 100)}%</output></label>
           <p className="pointer-tool-description">Particle budget is capacity. Set the initial population below 100% and reset to reserve slots for painting.</p>
@@ -4394,6 +4463,7 @@ export function App() {
         </ControlGroup>
 
         <ControlGroup title="Resource metabolism">
+          <PheromonePanel settings={sanitizePheromones(liveConfig.pheromones)} cohorts={liveConfig.cohorts} update={pheromones=>updateLiveConfig({pheromones})}/>
           <ResourceMetabolismPanel settings={sanitizeMetabolism(liveConfig.metabolism)} update={metabolism => updateLiveConfig({ metabolism })} inspect={inspectMetabolism} inspectFoodSlice={inspectFoodSlice} />
         </ControlGroup>
         <ControlGroup title="Evolution laboratory">
@@ -6336,6 +6406,7 @@ function sanitizeLiveConfig(value: unknown): LiveGpu3dConfig {
     gsKill: finiteNumber(source.gsKill, defaultLiveGpu3dConfig.gsKill),
     energy: finiteNumber(source.energy, defaultLiveGpu3dConfig.energy),
     energyDrain: finiteNumber(source.energyDrain, defaultLiveGpu3dConfig.energyDrain),
+    pheromones: sanitizePheromones(source.pheromones),
     metabolism: sanitizeMetabolism(source.metabolism),
     seed: clampInteger(source.seed, 0, 0xffffffff),
     simulationSpeed: clampSimulationSpeed(finiteNumber(source.simulationSpeed, defaultLiveGpu3dConfig.simulationSpeed)),
