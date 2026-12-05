@@ -16,6 +16,9 @@ export type MetabolismConfig = {
   offspringEnergy?: number;
   mutationProbability?: number;
   mutationMagnitude?: number;
+  bondStrength?: number;
+  bondRestLength?: number;
+  bondRange?: number;
 };
 
 export const LINEAGE_WORDS = 4;
@@ -39,16 +42,16 @@ export function readLifetime(state: MetabolismState, slotId: number): LifetimeRe
 }
 
 export const defaultMetabolism: MetabolismConfig = {
-  enabled: false, initialFood: 1, initialEnergy: 0.5, basalCost: 0.005, movementCost: 0.2, intake: 0.02, replenishment: 0.001, diffusion: 0, reproduction: false, reproductionThreshold: 0.9, offspringEnergy: 0.3, mutationProbability: 0, mutationMagnitude: 0.1
+  enabled: false, initialFood: 1, initialEnergy: 0.5, basalCost: 0.005, movementCost: 0.2, intake: 0.02, replenishment: 0.001, diffusion: 0, reproduction: false, reproductionThreshold: 0.9, offspringEnergy: 0.3, mutationProbability: 0, mutationMagnitude: 0.1, bondStrength: 0, bondRestLength: 0.025, bondRange: 0.15
 };
 
 export function sanitizeMetabolism(value: unknown): MetabolismConfig {
   const source = value && typeof value === "object" ? value as Record<string, unknown> : {};
-  const bounded = (key: "initialFood" | "initialEnergy" | "basalCost" | "movementCost" | "intake" | "replenishment" | "diffusion" | "reproductionThreshold" | "offspringEnergy" | "mutationProbability" | "mutationMagnitude", max = 1) => {
+  const bounded = (key: "initialFood" | "initialEnergy" | "basalCost" | "movementCost" | "intake" | "replenishment" | "diffusion" | "reproductionThreshold" | "offspringEnergy" | "mutationProbability" | "mutationMagnitude" | "bondStrength" | "bondRestLength" | "bondRange", max = 1) => {
     const n = source[key];
     return typeof n === "number" && Number.isFinite(n) ? Math.max(0, Math.min(max, n)) : defaultMetabolism[key]!;
   };
-  return { enabled: source.enabled === true, initialFood: bounded("initialFood"), initialEnergy: bounded("initialEnergy"), basalCost: bounded("basalCost"), movementCost: bounded("movementCost", 4), intake: bounded("intake"), replenishment: bounded("replenishment"), diffusion: bounded("diffusion"), reproduction: source.reproduction === true, reproductionThreshold: bounded("reproductionThreshold"), offspringEnergy: bounded("offspringEnergy"), mutationProbability: bounded("mutationProbability"), mutationMagnitude: bounded("mutationMagnitude") };
+  return { enabled: source.enabled === true, initialFood: bounded("initialFood"), initialEnergy: bounded("initialEnergy"), basalCost: bounded("basalCost"), movementCost: bounded("movementCost", 4), intake: bounded("intake"), replenishment: bounded("replenishment"), diffusion: bounded("diffusion"), reproduction: source.reproduction === true, reproductionThreshold: bounded("reproductionThreshold"), offspringEnergy: bounded("offspringEnergy"), mutationProbability: bounded("mutationProbability"), mutationMagnitude: bounded("mutationMagnitude"), bondStrength: bounded("bondStrength"), bondRestLength: bounded("bondRestLength"), bondRange: Math.max(bounded("bondRestLength"), bounded("bondRange")) };
 }
 
 export function resourceUnits(value: number): number {
@@ -116,6 +119,7 @@ struct Params {
   initial_energy: u32, basal_cost: u32, intake: u32, replenishment: u32,
   movement_cost: f32, elapsed: f32, birth_threshold: u32, offspring_energy: u32,
   tick: u32, identity_offset: u32, diffusion_units: u32, mutation_settings: u32,
+  bond: vec4f,
 }
 @group(0) @binding(0) var<storage, read_write> agents: array<Particle>;
 @group(0) @binding(1) var<storage, read> old_agents: array<Particle>;
@@ -137,6 +141,8 @@ struct FoodRegions {
   regions: array<FoodRegion, ${MAX_WORLD_FORCES}>,
 }
 @group(0) @binding(9) var<uniform> food_regions: FoodRegions;
+@group(0) @binding(10) var<storage, read_write> bond_positions: array<vec4f>;
+@group(0) @binding(11) var<storage, read_write> bond_impulses: array<atomic<i32>>;
 const ACTIVITY_UNIT = ${ACTIVITY_UNIT}u;
 const MIN_ACTIVITY = ${MIN_ACTIVITY}u;
 const MAX_ACTIVITY = ${MAX_ACTIVITY}u;
@@ -228,6 +234,50 @@ fn reproduce_agents(@builtin(global_invocation_id) gid: vec3u) {
   agents[child_index] = agents[parent_index];
 }
 
+const BOND_SCALE = 65536.0;
+@compute @workgroup_size(256)
+fn gather_bond_positions(@builtin(global_invocation_id) gid: vec3u) {
+  let i = gid.x;
+  if (i >= params.count) { return; }
+  bond_positions[identities[i] - params.identity_offset] = agents[i].pos_cohort;
+}
+@compute @workgroup_size(256)
+fn calculate_bond_impulses(@builtin(global_invocation_id) gid: vec3u) {
+  let child = gid.x;
+  if (child >= params.count || bond_positions[child].w < 0.0) { return; }
+  let ancestry = lineage_by_id[child];
+  if (ancestry.y == 0u || ancestry.z == 0u) { return; }
+  let parent_id = ancestry.y - 1u;
+  if (parent_id < params.identity_offset || parent_id - params.identity_offset >= params.count) { return; }
+  let parent = parent_id - params.identity_offset;
+  if (parent == child || bond_positions[parent].w < 0.0 || lineage_by_id[parent].x != ancestry.z) { return; }
+  let delta = bond_positions[parent].xyz - bond_positions[child].xyz;
+  let distance = length(delta);
+  if (distance > params.bond.z) { return; }
+  var direction = vec3f(0.0);
+  if (distance > 0.000001) {
+    direction = delta / distance;
+  } else {
+    let axis = activity_hash(child + params.identity_offset) % 3u;
+    direction[axis] = select(-1.0, 1.0, activity_hash(parent_id ^ child) % 2u == 0u);
+  }
+  let limit = min(0.02, f32(1000000000u / max(1u, params.count)) / BOND_SCALE);
+  let amount = clamp((distance - params.bond.y) * params.bond.x * params.elapsed, -limit, limit);
+  let impulse = vec3i(round(direction * amount * BOND_SCALE));
+  for (var axis = 0u; axis < 3u; axis++) {
+    atomicAdd(&bond_impulses[child * 3u + axis], impulse[axis]);
+    atomicAdd(&bond_impulses[parent * 3u + axis], -impulse[axis]);
+  }
+}
+@compute @workgroup_size(256)
+fn apply_bond_impulses(@builtin(global_invocation_id) gid: vec3u) {
+  let i = gid.x;
+  if (i >= params.count || agents[i].pos_cohort.w < 0.0) { return; }
+  let base = (identities[i] - params.identity_offset) * 3u;
+  let impulse = vec3f(f32(atomicLoad(&bond_impulses[base])), f32(atomicLoad(&bond_impulses[base+1u])), f32(atomicLoad(&bond_impulses[base+2u]))) / BOND_SCALE;
+  agents[i].vel_id = vec4f(agents[i].vel_id.xyz + impulse, agents[i].vel_id.w);
+}
+
 @compute @workgroup_size(256)
 fn replenish_food(@builtin(global_invocation_id) gid: vec3u) {
   let cell = gid.x;
@@ -304,6 +354,9 @@ export class ResourceMetabolism {
   private feedPipeline!: GPUComputePipeline;
   private replenishPipeline!: GPUComputePipeline;
   private reproductionPipeline!: GPUComputePipeline;
+  private bondPipelines: GPUComputePipeline[] = [];
+  private bondScratch?: { positions: GPUBuffer; impulses: GPUBuffer }[];
+  private bondGroups: { current: GPUBuffer; ids: GPUBuffer; groups: GPUBindGroup[] }[][] = [];
   private diffusionPipelines: GPUComputePipeline[] = [];
   private diffusionGroups: GPUBindGroup[] = [];
   private readonly voxelCount: number;
@@ -320,8 +373,8 @@ export class ResourceMetabolism {
     new Uint32Array(this.food.getMappedRange()).fill(resourceUnits(settings.initialFood));
     this.food.unmap();
     this.counts = device.createBuffer({ size: this.voxelCount * 8, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-    this.uniforms = Array.from({ length: chunks.length }, () => device.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }));
-    this.fieldUniform = device.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.uniforms = Array.from({ length: chunks.length }, () => device.createBuffer({ size: 80, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }));
+    this.fieldUniform = device.createBuffer({ size: 80, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.foodRegionUniform = device.createBuffer({ size: FOOD_REGION_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   }
 
@@ -332,6 +385,7 @@ export class ResourceMetabolism {
       [result.countPipeline, result.feedPipeline, result.replenishPipeline, result.reproductionPipeline, result.foodRegionPipeline, ...result.diffusionPipelines] = await Promise.all(
         ["count_agents", "feed_agents", "replenish_food", "reproduce_agents", "apply_food_regions", "diffuse_x", "diffuse_y", "diffuse_z"].map(entryPoint => device.createComputePipelineAsync({ label: entryPoint, layout: "auto", compute: { module, entryPoint } }))
       );
+      result.bondPipelines = await Promise.all(["gather_bond_positions", "calculate_bond_impulses", "apply_bond_impulses"].map(entryPoint => device.createComputePipelineAsync({ label: entryPoint, layout: "auto", compute: { module, entryPoint } })));
       return result;
     } catch (error) {
       result.destroy();
@@ -340,12 +394,13 @@ export class ResourceMetabolism {
   }
 
   private params(count: number, settings: MetabolismConfig, elapsed: number, tick: number, offset = 0): Uint32Array {
-    const data = new Uint32Array(16);
+    const data = new Uint32Array(20);
     data.set([this.dims.width, this.dims.height, this.dims.depth, count, resourceUnits(settings.initialEnergy), resourceUnits(settings.basalCost * elapsed), resourceUnits(settings.intake * elapsed), resourceUnits(settings.replenishment * elapsed)]);
     new Float32Array(data.buffer).set([settings.movementCost, elapsed], 8);
     data.set([resourceUnits(settings.reproductionThreshold ?? 0.9), settings.reproduction ? resourceUnits(settings.offspringEnergy ?? 0.3) : 0, tick >>> 0, offset], 10);
     data[14] = Math.round(resourceUnits((settings.diffusion ?? 0) * elapsed) / 2);
     data[15] = Math.round((settings.mutationProbability ?? 0) * 65535) | (Math.round((settings.mutationMagnitude ?? 0.1) * (MAX_ACTIVITY - MIN_ACTIVITY) / 2) << 16);
+    new Float32Array(data.buffer).set([settings.bondStrength ?? 0, settings.bondRestLength ?? 0.025, Math.max(settings.bondRestLength ?? 0.025, settings.bondRange ?? 0.15), 0], 16);
     return data;
   }
 
@@ -360,6 +415,37 @@ export class ResourceMetabolism {
     const entry = { current: chunk.current, previous: chunk.previous, ids: chunk.ids, count, feed, reproduce };
     cached.push(entry);
     return entry;
+  }
+
+  private encodeBonds(encoder: GPUCommandEncoder, chunks: Chunk[]): void {
+    const scratch = this.bondScratch ?? (this.bondScratch = this.chunks.map(chunk => ({
+      positions: this.device.createBuffer({ size: chunk.count * 16, usage: GPUBufferUsage.STORAGE }),
+      impulses: this.device.createBuffer({ size: chunk.count * 12, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST })
+    })));
+    const binding = (index: number, buffer: GPUBuffer) => ({ binding: index, resource: { buffer } });
+    const all = chunks.map((chunk, index) => {
+      const cached = this.bondGroups[index] ?? (this.bondGroups[index] = []);
+      const existing = cached.find(group => group.current === chunk.current && group.ids === chunk.ids);
+      encoder.clearBuffer(scratch[index].impulses);
+      if (existing) return existing.groups;
+      const common = [binding(6, this.uniforms[index])];
+      const particles = [binding(0, chunk.current), binding(2, chunk.ids)];
+      const positions = binding(10, scratch[index].positions);
+      const impulses = binding(11, scratch[index].impulses);
+      const entries = [[...common, ...particles, positions], [...common, binding(7, this.lineage[index]), positions, impulses], [...common, ...particles, impulses]];
+      const groups = this.bondPipelines.map((pipeline, i) => this.device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: entries[i] }));
+      cached.push({ current: chunk.current, ids: chunk.ids, groups });
+      return groups;
+    });
+    for (let stage = 0; stage < this.bondPipelines.length; stage++) {
+      const pass = encoder.beginComputePass({ label: ["gather lifetime positions", "accumulate elastic impulses", "apply elastic impulses"][stage] });
+      pass.setPipeline(this.bondPipelines[stage]);
+      for (const [i, chunk] of chunks.entries()) {
+        pass.setBindGroup(0, all[i][stage]);
+        pass.dispatchWorkgroups(Math.ceil(chunk.count / 256));
+      }
+      pass.end();
+    }
   }
 
   encode(encoder: GPUCommandEncoder, chunks: Chunk[], settings: MetabolismConfig, elapsed: number, tick: number, forces?: readonly WorldForce[]): void {
@@ -392,6 +478,7 @@ export class ResourceMetabolism {
       }
       birth.end();
     }
+    if ((settings.bondStrength ?? 0) > 0) this.encodeBonds(encoder, chunks);
     this.replenishGroup ??= this.device.createBindGroup({ layout: this.replenishPipeline.getBindGroupLayout(0), entries: [
       { binding: 4, resource: { buffer: this.food } }, { binding: 5, resource: { buffer: this.counts } }, { binding: 6, resource: { buffer: this.fieldUniform } }
     ] });
@@ -474,6 +561,9 @@ export class ResourceMetabolism {
 
   destroy(): void {
     for (const buffer of [this.energy, ...this.lineage, ...this.activity, this.food, this.counts, this.fieldUniform, this.foodRegionUniform, ...this.uniforms]) buffer.destroy();
+    for (const scratch of this.bondScratch ?? []) { scratch.positions.destroy(); scratch.impulses.destroy(); }
+    this.bondScratch = undefined;
+    this.bondGroups = [];
     this.groups = [];
     this.replenishGroup = undefined;
     this.diffusionGroups = [];
