@@ -3241,19 +3241,27 @@ export function App() {
     finally { renderBusyRef.current = false; }
   }, [acquireWorldRenderer]);
 
-  const saveWorld = useCallback(async () => {
+  const captureWorldCheckpoint = useCallback(async () => {
     await acquireWorldRenderer();
     try {
       const state = await liveRendererRef.current.captureWorld();
       const controls = smoothedRenderControls(controlsRef.current, cameraRef.current);
-      const blob = encodeWorldSnapshot({ state, controls });
-      await savePerformanceFile(`world-${state.timestep}.lifesim-world`, blob);
+      return { blob: encodeWorldSnapshot({ state, controls }), tick: state.timestep };
     } finally {
       renderBusyRef.current = false;
     }
   }, [acquireWorldRenderer]);
 
-  const loadWorld = useCallback(async (file: File) => {
+  const saveWorld = useCallback(async () => {
+    const { blob, tick } = await captureWorldCheckpoint();
+    await savePerformanceFile(`world-${tick}.lifesim-world`, blob);
+  }, [captureWorldCheckpoint]);
+
+  const exportWorldCheckpoint = useCallback(async (blob: Blob, tick: number) => {
+    await savePerformanceFile(`world-${tick}.lifesim-world`, blob);
+  }, []);
+
+  const loadWorld = useCallback(async (file: Blob) => {
     const snapshot = await decodeWorldSnapshot(file);
     const config = sanitizeLiveConfig(snapshot.state.config);
     if (config.particleCount !== snapshot.state.config.particleCount || config.width !== snapshot.state.config.width ||
@@ -4130,7 +4138,7 @@ export function App() {
           <CohortRulePanel cohorts={liveConfig.cohorts} selectedCohort={inspectionCohort} rules={liveConfig.cohortRules ?? []} defaults={liveConfig} update={cohortRules => updateLiveConfig({ cohortRules })} />
         </ControlGroup>
         <ControlGroup title="World snapshots">
-          <WorldSnapshotPanel save={saveWorld} load={loadWorld} />
+          <WorldSnapshotPanel save={saveWorld} load={loadWorld} capture={captureWorldCheckpoint} exportCheckpoint={exportWorldCheckpoint} />
         </ControlGroup>
         <ControlGroup title="Interact">
           <Checkbox label="Inspect Cohorts" checked={inspectionMode} testId="inspection-mode-checkbox" onChange={(enabled) => { inspectionModeRef.current = enabled; setInspectionMode(enabled); }} />
