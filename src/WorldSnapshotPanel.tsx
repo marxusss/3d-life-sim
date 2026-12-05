@@ -1,10 +1,23 @@
 import { useRef, useState } from "react";
+import { WorldCheckpointHistory, type CapturedCheckpoint, type WorldCheckpoint } from "./worldCheckpointHistory";
 
-export function WorldSnapshotPanel({ save, load }: { save: () => Promise<void>; load: (file: File) => Promise<void> }) {
+type Props = {
+  save: () => Promise<void>;
+  load: (blob: Blob) => Promise<void>;
+  capture: () => Promise<CapturedCheckpoint>;
+  exportCheckpoint: (blob: Blob, tick: number) => Promise<void>;
+};
+
+export function WorldSnapshotPanel({ save, load, capture, exportCheckpoint }: Props) {
   const input = useRef<HTMLInputElement>(null);
+  const [history] = useState(() => new WorldCheckpointHistory());
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const busyRef = useRef(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const execute = async (action: () => Promise<void>, success: string) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setStatus("");
     try {
@@ -13,17 +26,56 @@ export function WorldSnapshotPanel({ save, load }: { save: () => Promise<void>; 
     } catch (error) {
       setStatus(error instanceof Error ? error.message : String(error));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
+  const restore = async (node: WorldCheckpoint) => {
+    await load(node.blob);
+    history.select(node.id);
+    setSelectedId(node.id);
+  };
+  const selected = history.get(selectedId);
+  const undo = history.undoTarget;
+  const redo = history.redoTarget;
   return <div className="settings-actions">
     <button type="button" data-testid="world-save" disabled={busy} onClick={() => void execute(save, "World saved")}>Save world</button>
     <button type="button" data-testid="world-load" disabled={busy} onClick={() => input.current?.click()}>Load world</button>
     <input ref={input} type="file" accept=".lifesim-world" data-testid="world-file" hidden onChange={(event) => {
       const file = event.currentTarget.files?.[0];
       event.currentTarget.value = "";
-      if (file) void execute(() => load(file), "World restored (paused)");
+      if (file) void execute(async () => {
+        await load(file);
+        history.detach();
+        setSelectedId(null);
+      }, "World restored (paused)");
     }} />
+    <button type="button" data-testid="checkpoint-capture" disabled={busy} onClick={() => void execute(async () => {
+      const node = history.add(await capture());
+      setSelectedId(node.id);
+    }, "Checkpoint captured")}>Capture checkpoint</button>
+    <p>Manual checkpoints retain branches for this session. Capture live changes before restoring another checkpoint.</p>
+    <label>Checkpoint
+      <select data-testid="checkpoint-select" disabled={busy || history.entries.length === 0} value={selectedId ?? ""} onChange={event => setSelectedId(event.target.value ? Number(event.target.value) : null)}>
+        <option value="">Choose checkpoint</option>
+        {history.entries.map(node => <option key={node.id} value={node.id}>#{node.id} · tick {node.tick} · {node.parent === null ? "root" : "from #" + node.parent}{node.id === history.current?.id ? " (current branch)" : ""}</option>)}
+      </select>
+    </label>
+    <button type="button" data-testid="checkpoint-restore" disabled={busy || !selected} onClick={() => selected && void execute(() => restore(selected), "Checkpoint restored (paused)")}>Restore selected</button>
+    <button type="button" data-testid="checkpoint-undo" disabled={busy || !undo} onClick={() => undo && void execute(() => restore(undo), "Previous checkpoint restored (paused)")}>Undo checkpoint</button>
+    <button type="button" data-testid="checkpoint-redo" disabled={busy || !redo} onClick={() => redo && void execute(() => restore(redo), "Next checkpoint restored (paused)")}>Redo checkpoint</button>
+    <button type="button" disabled={busy || !selected} onClick={() => selected && void execute(() => exportCheckpoint(selected.blob, selected.tick), "Checkpoint exported")}>Export selected</button>
+    <button type="button" disabled={busy || !history.current} onClick={() => {
+      history.detach();
+      setSelectedId(null);
+      setStatus("Next capture starts a new root");
+    }}>New root</button>
+    <button type="button" disabled={busy || history.entries.length === 0} onClick={() => {
+      history.clear();
+      setSelectedId(null);
+      setStatus("Checkpoint history cleared");
+    }}>Clear history</button>
+    <p>{history.entries.length} checkpoints · {(history.bytes / (1024 * 1024)).toFixed(1)} MiB</p>
     <p role="status" data-testid="world-status">{busy ? "Processing world…" : status}</p>
   </div>;
 }
