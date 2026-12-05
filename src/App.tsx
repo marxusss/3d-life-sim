@@ -19,6 +19,8 @@ import { editParticleRegion, regionParticleIndices, type RegionSelection, type R
 import type { WorldCheckpointHistory } from "./worldCheckpointHistory";
 import { WorldSnapshotPanel } from "./WorldSnapshotPanel";
 import { WorldForcePanel } from "./WorldForcePanel";
+import { ParticleSensorOverlay, SensorReadingPanel } from "./ParticleSensorOverlay";
+import type { ParticleSensorReading } from "./particleSensorProbe";
 import { ResourceMetabolismPanel } from "./ResourceMetabolismPanel";
 import type { FoodSliceAxis } from "./foodSlice";
 import { EvolutionLabPanel } from "./EvolutionLabPanel";
@@ -1087,11 +1089,17 @@ export function App() {
   const followPinnedRef = useRef(false);
   const [pinned, setPinned] = useState(false);
   const [followPinned, setFollowPinned] = useState(false);
+  const [sensorReading,setSensorReading] = useState<ParticleSensorReading|null>(null);
+  const [liveSensors,setLiveSensors] = useState(false);
+  const liveSensorsRef = useRef(false);
+  const sensorRequestRef = useRef(0);
   const releasePin = useCallback(() => {
     pinRef.current = null;
     followPinnedRef.current = false;
     setPinned(false);
     setFollowPinned(false);
+    liveSensorsRef.current = false;
+    setLiveSensors(false);
   }, []);
   const [singleParticle, setSingleParticle] = useState(false);
   const isolatedParticleRef = useRef<number | null>(null);
@@ -1101,6 +1109,8 @@ export function App() {
     isolatedParticleRef.current = null;
     setPickedParticle(null);
     setPickedLifetime(null);
+    sensorRequestRef.current++;
+    setSensorReading(null);
     setLifetimeMessage("");
     setSingleParticle(false);
   }, [releasePin]);
@@ -2164,6 +2174,16 @@ export function App() {
               } else {
                 setPickedLifetime(reading.lifetime);
                 setPickedParticle(reading.particle);
+                if (liveSensorsRef.current) {
+                  try {
+                    const sample = await liveRendererRef.current.inspectParticleSensors(pin.id);
+                    if (pinRef.current === pin && liveSensorsRef.current) setSensorReading(sample);
+                  } catch (error) {
+                    liveSensorsRef.current = false;
+                    setLiveSensors(false);
+                    setLifetimeMessage(error instanceof Error ? error.message : String(error));
+                  }
+                }
                 if (followPinnedRef.current && !dragRef.current.active) {
                   const camera = cameraRef.current;
                   const view = worldToCamera(reading.particle.position, { yaw: camera.yaw, pitch: camera.pitch, distance: camera.distance, aspect });
@@ -3252,6 +3272,22 @@ export function App() {
     } catch (error) { setLifetimeMessage(error instanceof Error ? error.message : String(error)); }
   }, [acquireWorldRenderer]);
 
+  const inspectSelectedSensors = useCallback(async (id: number) => {
+    const request = ++sensorRequestRef.current;
+    try {
+      await acquireWorldRenderer();
+      try {
+        const pin = pinRef.current;
+        if (pin && !await liveRendererRef.current.inspectPinnedLifetime(pin.id,pin.serial,pin.epoch)) throw new Error("Pinned lifetime no longer exists");
+        const reading = await liveRendererRef.current.inspectParticleSensors(id);
+        if (sensorRequestRef.current === request) {
+          setSensorReading(reading);
+          setLifetimeMessage(reading ? "" : "No active particle in the selected slot.");
+        }
+      } finally { renderBusyRef.current = false; }
+    } catch (error) { if (sensorRequestRef.current === request) setLifetimeMessage(error instanceof Error ? error.message : String(error)); }
+  }, [acquireWorldRenderer]);
+
   const runLabComparison = useCallback(async (settings: EvolutionExperiment) => {
     await acquireWorldRenderer();
     const wasPlaying = playingRef.current;
@@ -4075,6 +4111,7 @@ export function App() {
           onLostPointerCapture={endTumble}
           onAuxClick={(event) => event.preventDefault()}
         />
+        {inspectionMode && sensorReading && <ParticleSensorOverlay canvas={canvasRef} camera={cameraRef} reading={sensorReading} />}
         {worldEditor && <WorldObjectOverlay canvas={canvasRef} camera={cameraRef} forces={liveConfig.worldForces ?? []} selected={liveConfig.worldForces?.some(item => item.id === selectedWorldForce) ? selectedWorldForce : liveConfig.worldForces?.[0]?.id ?? ""} select={setSelectedWorldForce} update={worldForces => updateLiveConfig({ worldForces: sanitizeWorldForces(worldForces) })} />}
         {pointerTool !== "orbit" ? (
           <div className="pointer-tool-hint" data-testid="pointer-tool-hint" role="status">
@@ -4264,6 +4301,9 @@ export function App() {
                 isolatedParticleRef.current = enabled ? pickedParticle.id : null;
                 setSingleParticle(enabled);
               }} /> Isolate individual</label>
+              <button type="button" data-testid="measure-particle-sensors" onClick={() => void inspectSelectedSensors(pickedParticle.id)}>Measure sensors and rule</button>
+              {pinned && <label><input type="checkbox" checked={liveSensors} onChange={event => { liveSensorsRef.current=event.target.checked; setLiveSensors(event.target.checked); lastPinSampleRef.current=0; }} />Live sensor samples (8 Hz maximum)</label>}
+              {sensorReading && <><SensorReadingPanel reading={sensorReading} /><button type="button" onClick={() => { liveSensorsRef.current=false;setLiveSensors(false);sensorRequestRef.current++;setSensorReading(null); }}>Hide sensor overlay</button></>}
               <button type="button" onClick={clearPickedParticle}>Clear particle</button>
             </div>}
             {lifetimeMessage && <p role="status" data-testid="lifetime-status">{lifetimeMessage}</p>}
