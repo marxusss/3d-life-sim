@@ -8,7 +8,7 @@ export const WORLD_FILTER_START_WORD = WORLD_MATERIAL_START_WORD + 8;
 export const WORLD_FORCE_UNIFORM_BYTES = (WORLD_FILTER_START_WORD + MAX_WORLD_FORCES*4)*4;
 export const MAX_PORTAL_COOLDOWN_TICKS = 0xffffff;
 
-export const worldForceKinds = ["attract", "repel", "vortex", "solid-sphere", "solid-box", "permeable", "nutrient", "absorber", "viscosity", "sticky", "cohort-barrier", "portal", "time-region", "emitter", "hazard", "food-source", "food-sink"] as const;
+export const worldForceKinds = ["attract", "repel", "vortex", "solid-sphere", "solid-box", "permeable", "nutrient", "absorber", "viscosity", "sticky", "cohort-barrier", "portal", "time-region", "emitter", "hazard", "food-source", "food-sink", "mutagen", "surface-attract", "surface-repel"] as const;
 export type WorldForceKind = typeof worldForceKinds[number];
 export type WorldForce = {
   id: string;
@@ -26,6 +26,7 @@ export type WorldForce = {
   cohortFilter?: number[];
   portalCooldownTicks?: number;
   emittedCohort?: number;
+  surfaceRange?: number;
 };
 
 function bounded(value: unknown, min: number, max: number, fallback: number): number {
@@ -52,7 +53,7 @@ export function sanitizeWorldForces(input: unknown): WorldForce[] {
       id: value.id, kind: value.kind,
       center: [bounded(center[0], -1, 1, 0), bounded(center[1], -1, 1, 0), bounded(center[2], -1, 1, 0)],
       radius: bounded(value.radius, 0.02, 2, 0.28),
-      strength: value.kind === "time-region" ? bounded(value.strength, 0, 2, 1) : value.kind === "emitter" || value.kind === "hazard" || isFoodRegion(value.kind) ? bounded(value.strength, 0, 1, 0) : bounded(value.strength, 0, 4, 0.6),
+      strength: value.kind === "time-region" ? bounded(value.strength, 0, 2, 1) : value.kind === "emitter" || value.kind === "hazard" || value.kind === "mutagen" || isFoodRegion(value.kind) ? bounded(value.strength, 0, 1, 0) : bounded(value.strength, 0, 4, 0.6),
       enabled: value.enabled !== false,
       shape: value.shape === "box" ? "box" : "sphere",
       blockedCohort: Math.floor(bounded(value.blockedCohort, 0, 127, 0)),
@@ -60,6 +61,7 @@ export function sanitizeWorldForces(input: unknown): WorldForce[] {
       portalCohort: Math.floor(bounded(value.portalCohort, -1, 127, -1)),
       ...(Array.isArray(value.cohortFilter) ? { cohortFilter: [...new Set<number>(value.cohortFilter.filter((n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < 128))].sort((a,b)=>a-b) } : {}),
       portalCooldownTicks: Math.floor(bounded(value.portalCooldownTicks,0,MAX_PORTAL_COOLDOWN_TICKS,0)),
+      surfaceRange: bounded(value.surfaceRange,0.005,2,0.2),
       emittedCohort: Math.floor(bounded(value.emittedCohort, 0, 127, 0)),
       halfExtents: [bounded(extents[0], 0.02, 2, 0.28), bounded(extents[1], 0.02, 2, 0.28), bounded(extents[2], 0.02, 2, 0.28)],
       rotation: [bounded(rotation[0], -Math.PI, Math.PI, 0), bounded(rotation[1], -Math.PI, Math.PI, 0), bounded(rotation[2], -Math.PI, Math.PI, 0)]
@@ -107,7 +109,7 @@ export function writeWorldForceUniforms(f32: Float32Array, u32: Uint32Array, for
       f32[base + 15] = target + 1;
       if (target >= 0) portalCount++;
     } else {
-      f32[base + 15] = 0;
+      f32[base + 15] = force.kind === 'surface-attract' || force.kind === 'surface-repel' ? bounded(force.surfaceRange,0.005,2,0.2) : 0;
     }
     count++;
     if (isSolidWorldObject(force)) solidCount++;
