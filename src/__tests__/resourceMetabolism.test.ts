@@ -1,11 +1,19 @@
 import { sanitizeWorldForces } from "../worldForces";
 import { describe, expect, it } from "vitest";
-import { RESOURCE_UNIT, defaultMetabolism, resourceShare, resourceUnits, sanitizeMetabolism, reproductionTransfer, reproductionPair, diffuseResourcePair, ACTIVITY_UNIT, MIN_ACTIVITY, MAX_ACTIVITY, activityScaledUnits, mutateActivity, packFoodRegions, FOOD_REGION_BYTES, ACTIVITY_BINS, activityBin } from "../resourceMetabolism";
+import { RESOURCE_UNIT, defaultMetabolism, resourceShare, resourceUnits, sanitizeMetabolism, reproductionTransfer, reproductionPair, diffuseResourcePair, ACTIVITY_UNIT, MIN_ACTIVITY, MAX_ACTIVITY, activityScaledUnits, mutateActivity, packFoodRegions, FOOD_REGION_BYTES, ACTIVITY_BINS, activityBin, replenishmentAtTick } from "../resourceMetabolism";
 
 describe("fixed-point metabolism", () => {
   it("is disabled by default and clamps invalid settings", () => {
     expect(sanitizeMetabolism(undefined)).toEqual(defaultMetabolism);
     expect(sanitizeMetabolism({ enabled: true, initialFood: -2, intake: 3, movementCost: 5, basalCost: NaN })).toMatchObject({ enabled: true, initialFood: 0, intake: 1, movementCost: 4, basalCost: defaultMetabolism.basalCost });
+  });
+  it("makes global food cycles periodic and disabled by default", () => {
+    const settings = sanitizeMetabolism({ replenishment: 0.125, replenishmentCycleAmplitude: 1, replenishmentCyclePeriod: 4 });
+    expect([0,1,2,3,4].map(tick => resourceUnits(replenishmentAtTick(settings,tick)))).toEqual([8192,4096,0,4096,8192]);
+    expect(replenishmentAtTick({ ...settings, replenishmentCycleAmplitude: 0 }, 2)).toBe(0.125);
+    expect(sanitizeMetabolism({ replenishmentCycleAmplitude: 3, replenishmentCyclePeriod: 1 })).toMatchObject({ replenishmentCycleAmplitude: 1, replenishmentCyclePeriod: 120 });
+    expect(sanitizeMetabolism({ replenishmentCyclePeriod: 123456789 })).toMatchObject({ replenishmentCyclePeriod: 123456789 });
+    expect(defaultMetabolism.replenishmentCycleAmplitude).toBe(0);
   });
   it("keeps lineage bonds disabled by default and bounds their geometry", () => {
     expect(defaultMetabolism.bondStrength).toBe(0);
