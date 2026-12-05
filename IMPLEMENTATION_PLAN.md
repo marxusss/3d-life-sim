@@ -278,3 +278,11 @@ An opt-in two-pass spatial encounter grid selects at most one hunter/prey pair p
 ### Current verification gate
 
 The old sensor run 47501403821 is queued under a mismatched runner label; corrected integrated sensor run 47502408121 was blocked behind it. The runner workflow requires the MAXPC hostname and RTX 5090. Preserve the independently merged gizmo changes when constructing the combined candidate. General automatic edit history, full representative performance sweeps and native matched comparisons remain open; do not close the roadmap on candidate implementation alone.
+
+### Measured-rule cloning and regional mutation/surface forces (editor candidate)
+
+The cohort editor accepts the most recently sampled effective GPU Fourier rule as a live target-cohort rule. This copies the sampled coefficients and authored cohort traits, not the selected lifetime's memory or energy. Mutagen regions optionally change one packed behavioral gene per local-time probability event in living genome-enabled particles; surface attraction and repulsion use the signed distance and normal of editable primitive geometry with independent range. All new material types require explicit placement. This editor branch extends combined-validation but has not been built or GPU-verified. General automatic edit history and representative/native performance comparisons are still outstanding.
+
+### Combined validation status
+
+Combined-validation source 859adf699ca93e760caad4274198645fdf127c3c retains both independent gizmo-fix files from main. Run 47504222241 was queued before setup on the maxpc label. Obsolete run 47501403821 was canceled by the Life Sim workflow's own concurrency group, not by touching unrelated jobs. Historical successful runs used the rivet-pc1 label while verifying the MAXPC hostname, so the precise reason for current runner unavailability has not been established. No new build or GPU acceptance is recorded. Do not merge or mark the roadmap complete without the required evidence.
