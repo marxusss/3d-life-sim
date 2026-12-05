@@ -568,6 +568,8 @@ export class RealtimeGpuSim3d {
   private brushBuffer?: GPUBuffer;
   private ruleBuffer?: GPUBuffer;
   private metabolism?: ResourceMetabolism;
+  private lifetimeEpoch = 0;
+  get currentLifetimeEpoch(): number { return this.lifetimeEpoch; }
   private metabolicMotionPipelines: Partial<Record<"buffer" | "texture" | "ecology", GPUComputePipeline>> = {};
   private metabolicMotionBindGroups: Partial<Record<"buffer" | "texture" | "ecology", GPUBindGroup[][]>> = {};
   private simUniformBuffer?: GPUBuffer;
@@ -1778,6 +1780,7 @@ export class RealtimeGpuSim3d {
       this.metabolism = await ResourceMetabolism.create(this.device, config, this.particleChunks.map(({ offset, count }) => ({ offset, count })), metabolismSettings);
     } else if (!metabolismSettings.enabled && this.metabolism) {
       this.metabolism.destroy();
+      this.lifetimeEpoch++;
       this.metabolism = undefined;
       this.metabolicMotionBindGroups = {};
     }
@@ -1960,6 +1963,7 @@ export class RealtimeGpuSim3d {
   }
 
   private destroyBuffers(): void {
+    this.lifetimeEpoch++;
     for (const buffer of [...this.particleChunks.flatMap((chunk) => chunk.buffers), ...this.fieldBuffers, ...this.visualFieldBuffers]) {
       buffer.destroy();
     }
@@ -3342,6 +3346,16 @@ export class RealtimeGpuSim3d {
   }
 
   async inspectLifetime(id: number): Promise<LifetimeRecord | null> { return this.metabolism?.inspectLifetime(id) ?? null; }
+
+  async inspectPinnedLifetime(id: number, serial: number, epoch: number): Promise<{ particle: ParticlePick; lifetime: LifetimeRecord } | null> {
+    if (!this.device || epoch !== this.lifetimeEpoch || serial >= 0xffffffff) return null;
+    const lifetime = await this.inspectLifetime(id);
+    if (!lifetime || lifetime.lifetime !== serial) return null;
+    const chunk = this.particleChunks.find(candidate => id >= candidate.offset && id < candidate.offset + candidate.count);
+    if (!chunk) return null;
+    const particle = await pickGpuParticle(this.device, [{ current: chunk.buffers[this.readIndex], previous: chunk.buffers[this.writeIndex], ids: chunk.sortIdBuffer, count: chunk.count }], { origin: [0,0,0], direction: [0,0,1] }, 0, 1, null, id, 0.35, true);
+    return particle && epoch === this.lifetimeEpoch ? { particle, lifetime } : null;
+  }
 
   async captureFoodSlice(axis: FoodSliceAxis, fraction: number): Promise<FoodSlice & { tick: number }> {
     if (!this.metabolism) throw new Error("Resource metabolism is not enabled");
