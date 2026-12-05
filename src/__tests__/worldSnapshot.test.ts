@@ -88,3 +88,18 @@ describe("binary world snapshots", () => {
     expect(() => encodeWorldSnapshot(invalid)).toThrow("non-finite simulation data");
   });
 });
+
+describe("timed portal snapshots",()=>{
+  it("round-trips cooldown and optional lifetime serial with and without metabolism",async()=>{
+    const original=sample();
+    original.state.config.worldForces=[{id:"a",kind:"portal",center:[-0.5,0,0],radius:0.1,strength:0,enabled:true,portalTargetId:"b",portalCooldownTicks:3},{id:"b",kind:"portal",center:[0.5,0,0],radius:0.1,strength:0,enabled:true}];
+    original.state.portalState=new Uint32Array(256);
+    original.state.portalState.set([3,1],254);
+    expect(await decodeWorldSnapshot(encodeWorldSnapshot(original))).toEqual(original);
+    original.state.config.metabolism={...defaultMetabolism,enabled:true};
+    original.state.metabolism={energy:new Uint32Array(128),food:new Uint32Array(32**3),lineage:new Uint32Array(128*LINEAGE_WORDS),activity:new Uint32Array(128).fill(1024)};
+    expect(await decodeWorldSnapshot(encodeWorldSnapshot(original))).toEqual(original);
+    original.state.portalState[254]=0xffffffff;
+    expect(()=>encodeWorldSnapshot(original)).toThrow("Invalid portal state");
+  });
+});
