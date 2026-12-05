@@ -420,6 +420,19 @@ try {
       !replenished || replenished.activeAfter !== 0 || replenished.metabolismStats?.foodUnits !== 64 ** 3 * 0.125 * u ||
       !fedTwoSteps || !restoredFed || JSON.stringify(fedTwoSteps.metabolismStats) !== JSON.stringify(restoredFed.metabolismStats) ||
       JSON.stringify(fedTwoSteps.activePositions) !== JSON.stringify(restoredFed.activePositions)) throw new Error("Resource metabolism or snapshot replay regression");
+  const cycleOptions = { ...foodOptions, seedParticles: [], config: { ...metabolicConfig, metabolism: { ...starve, replenishment: 0.125, replenishmentCycleAmplitude: 1, replenishmentCyclePeriod: 4 } } };
+  const cycleTwo = await probeMaterial([], { ...cycleOptions, steps: 2 });
+  const cycleFour = await probeMaterial([], { ...cycleOptions, steps: 2, settleSteps: 2 });
+  const cycleReplay = await probeMaterial([], { ...cycleOptions, steps: 2, settleSteps: 2, snapshotRoundTrip: true });
+  const constantFood = await probeMaterial([], { ...cycleOptions, steps: 4, config: { ...cycleOptions.config, metabolism: { ...cycleOptions.config.metabolism, replenishmentCycleAmplitude: 0 } } });
+  if (!cycleTwo || !cycleFour || !cycleReplay || !constantFood ||
+      cycleTwo.metabolismStats?.foodUnits !== 64**3 * 0.1875*u ||
+      cycleFour.metabolismStats?.foodUnits !== 64**3 * 0.25*u ||
+      constantFood.metabolismStats?.foodUnits !== 64**3 * 0.5*u ||
+      JSON.stringify(cycleFour.metabolismStats) !== JSON.stringify(cycleReplay.metabolismStats)) throw new Error("Seasonal food replenishment or snapshot phase replay regression");
+  report.replenishmentCycle = { two: cycleTwo.metabolismStats, four: cycleFour.metabolismStats, replay: cycleReplay.metabolismStats, constant: constantFood.metabolismStats };
+  console.log("REPLENISHMENT_CYCLE " + JSON.stringify(report.replenishmentCycle));
+  await save();
   const diffusionOptions = { ...foodOptions, config: { ...metabolicConfig, metabolism: { ...metabolicConfig.metabolism, diffusion: 1 } } };
   const spread = await probeMaterial([], diffusionOptions);
   const spreadNext = await probeMaterial([], { ...diffusionOptions, settleSteps: 1 });
