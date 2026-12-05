@@ -17,7 +17,7 @@ fn contact_cell(position:vec3f)->u32{
   return (cell.z*side+cell.y)*side+cell.x;
 }
 fn contact_alive(local_id:u32)->bool{
-  return bond_positions[local_id].w>=0.0&&lineage_by_id[local_id].x!=0u;
+  return bond_positions[local_id].w>=0.0&&lineage_by_id[local_id].x!=0u&&lineage_by_id[local_id].x!=0xffffffffu;
 }
 
 @compute @workgroup_size(256)
