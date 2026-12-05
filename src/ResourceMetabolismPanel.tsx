@@ -39,6 +39,11 @@ export function ResourceMetabolismPanel({ settings, update, inspect, inspectFood
         <p>Inherited metabolic activity scales both maximum food intake and basal energy cost. Mutations change activity within 0.5–1.5×. A zero mutation probability preserves the parental activity.</p>
         <p>Eligible parents share energy with a vacant slot, producing a child of the same cohort. No birth at full capacity. Slot pairing rotates each tick.</p>
       </>}
+      <label><input type="checkbox" checked={settings.behavioralGenomes===true} onChange={event=>update({...settings,behavioralGenomes:event.target.checked})}/> Inherit individual behavioral genomes</label>
+      {settings.behavioralGenomes&&<>
+        {([{key:"genomeMutationProbability",label:"Behavior mutation probability",fallback:0},{key:"genomeMutationMagnitude",label:"Behavior mutation magnitude",fallback:0.1},{key:"sensorAdaptation",label:"Sensitivity adaptation to remembered density",fallback:0},{key:"sensorMemoryRetention",label:"Sensor memory retained per active tick",fallback:0.8}] as const).map(item=><label key={item.key}>{item.label}<input type="range" min={0} max={1} step={0.01} value={settings[item.key]??item.fallback} onChange={event=>update({...settings,[item.key]:Number(event.target.value)})}/><output>{(settings[item.key]??item.fallback).toFixed(2)}</output></label>)}
+        <p>Each lifetime inherits sensor range, gain, trail emission and a seeded Fourier-rule variation. Mutation changes these genes independently of the cohort. Remembered density adjusts sensitivity; offspring begin with empty memory. Disabling genomes discards individual genes.</p>
+      </>}
       <label>Dormancy energy threshold<input type="range" min={0} max={1} step={0.01} value={settings.dormancyThreshold ?? 0} onChange={event => update({ ...settings, dormancyThreshold: Number(event.target.value) })} /><output>{((settings.dormancyThreshold ?? 0)*100).toFixed(0)}%</output></label>
       {(settings.dormancyThreshold ?? 0) > 0 && <>
         <label>Dormant motion rate<input type="range" min={0} max={1} step={0.01} value={settings.dormancyMotionRate ?? 0} onChange={event => update({ ...settings, dormancyMotionRate: Number(event.target.value) })} /><output>{((settings.dormancyMotionRate ?? 0)*100).toFixed(0)}%</output></label>
