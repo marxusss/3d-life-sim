@@ -163,6 +163,7 @@ struct FoodRegions {
 @group(0) @binding(9) var<uniform> food_regions: FoodRegions;
 @group(0) @binding(10) var<storage, read_write> bond_positions: array<vec4f>;
 @group(0) @binding(11) var<storage, read_write> bond_impulses: array<atomic<i32>>;
+@group(0) @binding(12) var<storage, read_write> portal_state: array<vec2u>;
 const ACTIVITY_UNIT = ${ACTIVITY_UNIT}u;
 const MIN_ACTIVITY = ${MIN_ACTIVITY}u;
 const MAX_ACTIVITY = ${MAX_ACTIVITY}u;
@@ -189,6 +190,20 @@ fn food_cell(position: vec3f) -> u32 {
   let dims = vec3u(params.width, params.height, params.depth);
   let cell = vec3u(clamp((position + vec3f(1.0)) * 0.5 * vec3f(dims), vec3f(0.0), vec3f(dims) - vec3f(1.0)));
   return (cell.z * params.height + cell.y) * params.width + cell.x;
+}
+
+@compute @workgroup_size(256)
+fn sync_portal_lifetime(@builtin(global_invocation_id) gid:vec3u) {
+  if(gid.x >= params.count){ return; }
+  let id=params.identity_offset+gid.x;
+  let serial=lineage_by_id[gid.x].x;
+  let previous=portal_state[id];
+  let alive=energy_by_id[id]>0u;
+  if(!alive || (previous.y!=0u && previous.y!=serial) || (previous.y==0u && lineage_by_id[gid.x].y!=0u)){
+    portal_state[id]=vec2u(0u,serial);
+  }else{
+    portal_state[id].y=serial;
+  }
 }
 
 @compute @workgroup_size(256)
@@ -389,6 +404,9 @@ export class ResourceMetabolism {
   private feedPipeline!: GPUComputePipeline;
   private replenishPipeline!: GPUComputePipeline;
   private reproductionPipeline!: GPUComputePipeline;
+  private portalSyncPipeline?: GPUComputePipeline;
+  private portalSyncBuffer?: GPUBuffer;
+  private portalSyncGroups: GPUBindGroup[] = [];
   private bondPipelines: GPUComputePipeline[] = [];
   private bondScratch?: { positions: GPUBuffer; impulses: GPUBuffer }[];
   private bondGroups: { current: GPUBuffer; ids: GPUBuffer; groups: GPUBindGroup[] }[][] = [];
@@ -491,6 +509,25 @@ export class ResourceMetabolism {
       }
       pass.end();
     }
+  }
+
+  async ensurePortalSync(): Promise<void> {
+    this.portalSyncPipeline ??= await this.device.createComputePipelineAsync({layout:"auto",compute:{module:this.device.createShaderModule({code:shader}),entryPoint:"sync_portal_lifetime"}});
+  }
+
+  encodePortalSync(encoder:GPUCommandEncoder,buffer:GPUBuffer):void {
+    const pipeline=this.portalSyncPipeline;
+    if(!pipeline)throw new Error("Portal lifetime synchronization unavailable");
+    if(this.portalSyncBuffer!==buffer){
+      this.portalSyncBuffer=buffer;
+      this.portalSyncGroups=this.chunks.map((_,index)=>this.device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[
+        {binding:3,resource:{buffer:this.energy}},{binding:6,resource:{buffer:this.uniforms[index]}},{binding:7,resource:{buffer:this.lineage[index]}},{binding:12,resource:{buffer}}
+      ]}));
+    }
+    const pass=encoder.beginComputePass({label:"Portal lifetime synchronization"});
+    pass.setPipeline(pipeline);
+    this.chunks.forEach((chunk,index)=>{pass.setBindGroup(0,this.portalSyncGroups[index]);pass.dispatchWorkgroups(Math.ceil(chunk.count/256));});
+    pass.end();
   }
 
   encode(encoder: GPUCommandEncoder, chunks: Chunk[], settings: MetabolismConfig, elapsed: number, tick: number, forces?: readonly WorldForce[]): void {
