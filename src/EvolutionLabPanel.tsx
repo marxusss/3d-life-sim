@@ -42,6 +42,7 @@ export function EvolutionLabPanel({ run }: Props) {
       <table><thead><tr><th>Final measurement</th><th>A</th><th>B</th></tr></thead><tbody>
       <tr><td>Mutation probability</td>{rows.map((t,i)=><td key={i}>{(100*t.mutation).toFixed(0)}%</td>)}</tr>
       {([{key:"population",label:"Population"},{key:"descendants",label:"Descendants"},{key:"generation",label:"Max generation"},{key:"meanActivity",label:"Mean activity"},{key:"energy",label:"Energy"},{key:"food",label:"Food stock"}] as const).map(row => <tr key={row.key}><td>{row.label}</td>{rows.map((trial,i)=><td key={i}>{row.key === "meanActivity" && !trial.samples.at(-1)!.population ? "—" : trial.samples.at(-1)![row.key].toLocaleString(undefined,{maximumFractionDigits:3})}</td>)}</tr>)}
+      {([{ key: "recordedStarts", label: "Recorded lifetime starts" }, { key: "recordedEnds", label: "Recorded lifetime ends" }] as const).map(row => <tr key={row.key}><td>{row.label}</td>{rows.map((trial,i) => <td key={i}>{BigInt(trial.samples.at(-1)![row.key]).toLocaleString()}</td>)}</tr>)}
       </tbody></table>
       <button type="button" onClick={() => { const url = URL.createObjectURL(new Blob([JSON.stringify(result,null,2)],{type:"application/json"})); const a = document.createElement("a"); a.href=url; a.download=`evolution-${result.settings.seed}.json`; a.click(); URL.revokeObjectURL(url); }}>Export experiment JSON</button>
     </div>}
