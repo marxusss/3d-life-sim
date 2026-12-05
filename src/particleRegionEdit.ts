@@ -60,6 +60,7 @@ export function editParticleRegion(state: WorldState, selection: RegionSelection
     state.particles.set(position,targetBase);
     if (edit.kind === "recolor") state.particles[targetBase+3] = edit.cohort;
     state.previousParticles.set(state.particles.subarray(targetBase,targetBase+PARTICLE_STRIDE),targetBase);
+    if(edit.kind === "duplicate" && state.metabolism?.genome)state.metabolism.genome.fill(0,state.ids[target]*4,state.ids[target]*4+4);
     if(edit.kind === "duplicate" && state.portalState)state.portalState.fill(0,state.ids[target]*2,state.ids[target]*2+2);
     if (edit.kind === "duplicate" && state.metabolism) {
       const id = state.ids[target];
