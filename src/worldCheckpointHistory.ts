@@ -26,11 +26,21 @@ export class WorldCheckpointHistory {
     return this.nodes.find(node => node.id === id);
   }
 
-  add(capture: CapturedCheckpoint): WorldCheckpoint {
-    if (this.nodes.length >= this.countLimit || this.used + capture.blob.size > this.byteLimit) {
+  requireCapacity(captures: readonly CapturedCheckpoint[]): void {
+    if (this.nodes.length + captures.length > this.countLimit || this.used + captures.reduce((sum,capture) => sum + capture.blob.size,0) > this.byteLimit) {
       throw new Error("Checkpoint history is full. Export needed checkpoints or clear history before capturing another.");
     }
-    if (!Number.isSafeInteger(capture.tick) || capture.tick < 0 || capture.blob.size <= 0) throw new Error("Invalid checkpoint");
+    if (captures.some(capture => !Number.isSafeInteger(capture.tick) || capture.tick < 0 || capture.blob.size <= 0)) throw new Error("Invalid checkpoint");
+  }
+
+  addPair(before: CapturedCheckpoint, after: CapturedCheckpoint): WorldCheckpoint {
+    this.requireCapacity([before,after]);
+    this.add(before);
+    return this.add(after);
+  }
+
+  add(capture: CapturedCheckpoint): WorldCheckpoint {
+    this.requireCapacity([capture]);
     const node = { ...capture, id: this.nextId++, parent: this.cursor };
     this.nodes = [...this.nodes, node];
     this.used += node.blob.size;
