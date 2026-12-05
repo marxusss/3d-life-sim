@@ -4288,7 +4288,7 @@ export function App() {
           <WorldForcePanel forces={liveConfig.worldForces ?? []} cohorts={liveConfig.cohorts} showEditor={() => setWorldEditor(true)} selected={selectedWorldForce} select={setSelectedWorldForce} update={worldForces => updateLiveConfig({ worldForces: sanitizeWorldForces(worldForces) })} brushCenter={() => lastBrushPoint.current} />
         </ControlGroup>
         <ControlGroup title="Cohort genotypes">
-          <CohortRulePanel cohorts={liveConfig.cohorts} selectedCohort={inspectionCohort} rules={liveConfig.cohortRules ?? []} defaults={liveConfig} update={cohortRules => updateLiveConfig({ cohortRules })} />
+          <CohortRulePanel cohorts={liveConfig.cohorts} selectedCohort={inspectionCohort} rules={liveConfig.cohortRules ?? []} defaults={liveConfig} measuredRule={sensorReading} update={cohortRules => updateLiveConfig({ cohortRules })} />
         </ControlGroup>
         <ControlGroup title="World snapshots">
           <WorldSnapshotPanel save={saveWorld} load={loadWorld} capture={captureWorldCheckpoint} exportCheckpoint={exportWorldCheckpoint} exportArchive={exportWorldGraph} cohorts={liveConfig.cohorts} brushCenter={() => lastBrushPoint.current} inspectRegion={inspectParticleRegion} editRegion={applyParticleRegionEdit} />
