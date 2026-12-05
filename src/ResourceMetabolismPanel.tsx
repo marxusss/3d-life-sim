@@ -32,6 +32,12 @@ export function ResourceMetabolismPanel({ settings, update, inspect }: Props) {
         <p>Inherited metabolic activity scales both maximum food intake and basal energy cost. Mutations change activity within 0.5–1.5×. A zero mutation probability preserves the parental activity.</p>
         <p>Eligible parents share energy with a vacant slot, producing a child of the same cohort. No birth at full capacity. Slot pairing rotates each tick.</p>
       </>}
+      <label>Lineage bond strength<input type="range" min={0} max={1} step={0.01} value={settings.bondStrength ?? 0} onChange={event => update({ ...settings, bondStrength: Number(event.target.value) })} /><output>{(settings.bondStrength ?? 0).toFixed(2)}</output></label>
+      {(settings.bondStrength ?? 0) > 0 && <>
+        <label>Bond rest length<input type="range" min={0} max={1} step={0.005} value={settings.bondRestLength ?? 0.025} onChange={event => { const length = Number(event.target.value); update({ ...settings, bondRestLength: length, bondRange: Math.max(length, settings.bondRange ?? 0.15) }); }} /><output>{(settings.bondRestLength ?? 0.025).toFixed(3)}</output></label>
+        <label>Bond interaction range<input type="range" min={settings.bondRestLength ?? 0.025} max={1} step={0.005} value={settings.bondRange ?? 0.15} onChange={event => update({ ...settings, bondRange: Number(event.target.value) })} /><output>{(settings.bondRange ?? 0.15).toFixed(3)}</output></label>
+        <p>Living parents and offspring exert equal and opposite spring impulses within range. A reused parent slot does not inherit the bond. Separated relatives can reconnect when they return within range.</p>
+      </>}
       <p>Food diffusion exchanges stock between adjacent voxels without adding or removing food. Food stock is finite. Particles in the same voxel share it equally, pay energy costs and deactivate at zero energy. Initial food applies when the resource field is created. Disabling the feature discards the resource and energy state.</p>
       <button type="button" disabled={busy} onClick={async () => {
         setBusy(true); setError("");
