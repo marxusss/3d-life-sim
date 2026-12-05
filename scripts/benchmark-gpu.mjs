@@ -213,6 +213,81 @@ try {
   } finally {
     await stretchPage.close();
   }
+  const parityPage = await browser.newPage({ viewport: { width: 640, height: 480 }, deviceScaleFactor: 1 });
+  report.scanlineParity = [];
+  try {
+    await parityPage.goto(url + "/?skipAppCompute=1&particles=8192&profileGpu=1");
+    await parityPage.waitForFunction(() => window.__lifesimDiagnostics()?.renderer?.renderer === "webgpu-live-3d", null, { timeout: 120000 });
+    await parityPage.evaluate(() => window.__lifesimSetPlaying(false));
+    await parityPage.waitForFunction(() => window.__lifesimDiagnostics()?.playing === false);
+    for (const fixture of [
+      { width: 640, height: 480, count: 64, spread: 0.95, particleSizePx: 2 },
+      { width: 1280, height: 720, count: 4096, spread: 0.30, particleSizePx: 12 }
+    ]) {
+      await parityPage.setViewportSize({ width: fixture.width, height: fixture.height });
+      for (const stretch of [0, 1.4, 3, 6]) {
+        const result = await parityPage.evaluate(async ({ fixture, stretch }) => {
+          let state = 42;
+          const rand = () => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return state / 4294967296; };
+          const particles = Array.from({ length: fixture.count }, (_, i) => {
+            const angle = i * Math.PI * (3 - Math.sqrt(5));
+            return { x: (2*rand()-1)*fixture.spread, y: (2*rand()-1)*fixture.spread, z: (2*rand()-1)*0.4,
+              cohort: i % 4, velocity: [Math.cos(angle)*0.05, Math.sin(angle)*0.05, (2*rand()-1)*0.05] };
+          });
+          const spec = {
+            camera: { yaw: 0, pitch: 0, distance: 3, panX: 0, panY: 0, fov: 60, focusDistance: 1, aperture: 0, dofBlur: 0, dofEnabled: false },
+            particles, seedField: false, inactiveUnused: true,
+            renderControls: { renderLayer: "particles", particleBlendMode: "additive", fastParticleRender: true, particleDensityCutoff: 0, particleDensityNormalize: 0, particleSupportMask: 0, dofEnabled: false, dofDebug: false, ribbonFraction: 0, particleVelocityStretch: stretch > 0, particleStretchMin: stretch, particleStretch: stretch, rayResolution: fixture.height, particleSizePx: fixture.particleSizePx, particleMinPx: 0.5, particleMaxPx: 24, particleGlowCore: 0.4, particleHotCore: 0.3, bloomStrength: 0 }
+          };
+          window.__lifesimSetSplatPrepass(true);
+          window.__lifesimSetComputeSplat(true);
+          const capture = async enabled => {
+            window.__lifesimSetSplatScanline(enabled);
+            const result = await window.__lifesimLoadParityScene(spec);
+            const hdr = result.hdr;
+            if (!hdr || result.hdrError || window.__lifesimDiagnostics()?.renderer?.splatPath !== "compute") throw new Error("Compute HDR capture unavailable: " + result.hdrError);
+            const binary = Uint8Array.from(atob(hdr.pixelsB64), c => c.charCodeAt(0));
+            if (binary.byteLength !== hdr.width * hdr.height * 16) throw new Error("Invalid HDR dimensions");
+            return { width: hdr.width, height: hdr.height, pixels: new Float32Array(binary.buffer) };
+          };
+          const reference = await capture(false);
+          const candidate = await capture(true);
+          const repeated = await capture(false);
+          if (reference.width !== candidate.width || reference.height !== candidate.height ||
+              reference.width !== repeated.width || reference.height !== repeated.height) throw new Error("HDR dimensions changed");
+          let litPixels = 0, differentPixels = 0, repeatDifferentPixels = 0, maxAbsDifference = 0, sumSquare = 0;
+          for (let i = 0; i < reference.pixels.length; i += 4) {
+            let lit = false, different = false, repeatDifferent = false;
+            for (let c = 0; c < 3; c++) {
+              const a = reference.pixels[i+c], b = candidate.pixels[i+c], r = repeated.pixels[i+c];
+              if (![a,b,r].every(Number.isFinite)) throw new Error("Nonfinite HDR sample");
+              lit ||= a > 0.01;
+              different ||= a !== b;
+              repeatDifferent ||= a !== r;
+              const delta = Math.abs(a-b);
+              maxAbsDifference = Math.max(maxAbsDifference,delta);
+              sumSquare += delta*delta;
+            }
+            litPixels += Number(lit);
+            differentPixels += Number(different);
+            repeatDifferentPixels += Number(repeatDifferent);
+          }
+          return { width: reference.width, height: reference.height, litPixels, differentPixels, repeatDifferentPixels, maxAbsDifference, rmse: Math.sqrt(sumSquare/(reference.width*reference.height*3)) };
+        }, { fixture, stretch });
+        if (result.litPixels === 0 || result.repeatDifferentPixels !== 0) throw new Error("HDR reference blank or nondeterministic: " + JSON.stringify(result));
+        const row = { fixture, stretch, ...result, exact: result.differentPixels === 0 };
+        report.scanlineParity.push(row);
+        await save();
+        console.log("SCANLINE_PARITY " + JSON.stringify(row));
+      }
+    }
+  } catch (error) {
+    report.scanlineParityInvalid = String(error);
+    console.log("SCANLINE_PARITY_INVALID " + report.scanlineParityInvalid);
+    await save();
+  } finally {
+    await parityPage.close();
+  }
   for (const ecology of [false, true]) {
     const opts = { particleCount: 8192, steps: 12, config: { width: 32, height: 32, depth: 32, seed: 42, speciesForce: ecology ? 0.5 : 0, predator: 0, alarm: 0, cyclicPursuit: 0 } };
     await setFlags(defaults);
@@ -383,6 +458,11 @@ try {
   await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
   const picked = page.getByTestId("picked-particle");
   await picked.getByText("Speed at selection: 0.20000", { exact: true }).waitFor({ timeout: 15000 });
+  await page.getByTestId("measure-particle-sensors").click();
+  await page.getByTestId("particle-sensor-reading").waitFor({timeout:15000});
+  await page.getByTestId("particle-sensor-overlay").waitFor({timeout:15000});
+  await page.getByRole("button",{name:"Hide sensor overlay",exact:true}).click();
+
   await page.getByTestId("isolate-particle").check();
   await page.waitForTimeout(400);
   if (!(await page.getByTestId("isolate-particle").isChecked())) throw new Error("Individual isolation failed");
@@ -504,6 +584,25 @@ try {
   const traitSamples = [0,1,2].map(cohort => traitProbe?.activePositions?.find(p => p[3] === cohort));
   const dragSamples = [0,1,2].map(cohort => dragProbe?.activePositions?.find(p => p[3] === cohort));
   if (!traitProbe || traitProbe.activeAfter !== 3 || traitSamples.some(p => !p) || velocityDelta(traitSamples[0], traitSamples[1]) <= 0.0001 || velocityDelta(traitSamples[1], traitSamples[2]) > 0.00001 || !silent || !emitting || silent.fieldDensitySum !== 0 || !(emitting.fieldDensitySum > 0) || !dragProbe || dragProbe.activeAfter !== 3 || dragSamples.some(p => !p) || Math.abs(dragSamples[0][6] - 0.01) > 0.00001 || Math.abs(dragSamples[1][6] - 0.02) > 0.00001 || velocityDelta(dragSamples[1], dragSamples[2]) > 0.00001) throw new Error("Independent cohort trait regression");
+  const sensorProbe = await probeMaterial([], {
+    config:{...traitConfig,globalForceMult:0,depositMass:1,sensorDistance:2,sensorAngle:0.25,sensorGain:1,cohortRules:[{cohort:0,coefficients:zeroRule,traits:{sensorDistance:2,sensorGain:1}},{cohort:1,coefficients:lateralRule,traits:{sensorDistance:3,sensorGain:0.5}}]},
+    seedParticles:[{position:[0,0,0],velocity:[0,0,0.02],cohort:0},{position:[0.4,0,0],velocity:[0,0,0.02],cohort:1}], sensorProbes:[0,1,2]
+  });
+  const firstSensor=sensorProbe?.sensorReadings?.[0], secondSensor=sensorProbe?.sensorReadings?.[1];
+  console.log("SENSOR_INSPECTION_RAW "+JSON.stringify(sensorProbe?.sensorReadings));
+  const distanceOf=(tap,reading)=>Math.hypot(...tap.position.map((v,i)=>v-reading.position[i]));
+  if (!firstSensor || !secondSensor || sensorProbe.sensorReadings[2]!==null ||
+      !firstSensor.authoredRule || !secondSensor.authoredRule ||
+      firstSensor.taps.length!==4 || secondSensor.taps.length!==4 ||
+      firstSensor.taps.some(t=>Math.abs(distanceOf(t,firstSensor)-0.02)>0.00001) ||
+      secondSensor.taps.some(t=>Math.abs(distanceOf(t,secondSensor)-0.03)>0.00001) ||
+      Math.abs(firstSensor.sensorScaling-19.4275)>0.00001 || Math.abs(secondSensor.sensorScaling-19.4275/2)>0.00001 ||
+      firstSensor.rule.flatMap(r=>[...r.frequency,...r.amplitude]).some(v=>v!==0) ||
+      !secondSensor.rule.flatMap(r=>[...r.frequency,...r.amplitude]).some(v=>v!==0) ||
+      !firstSensor.taps.some(t=>t.density>0) || firstSensor.force.some(v=>v!==0) || secondSensor.force.some(v=>v!==0)) throw new Error("Sensor geometry, authored coefficients, field sampling or vacant ID regression");
+  report.sensorInspection={first:firstSensor,second:secondSensor};
+  console.log("SENSOR_INSPECTION "+JSON.stringify(report.sensorInspection));
+  await save();
   const metabolicConfig = { ...traitConfig, width: 64, height: 64, depth: 64, globalForceMult: 0, cohortRules: [{ cohort: 0, coefficients: zeroRule }], metabolism: { enabled: true, initialFood: 1, initialEnergy: 0.25, basalCost: 0, movementCost: 0, intake: 1, replenishment: 0 } };
   const fedSeeds = [0, 1].map(() => ({ position: [0,0,0], velocity: [0,0,0.001], cohort: 0 }));
   const foodOptions = { config: metabolicConfig, seedParticles: fedSeeds, initialPopulationFraction: 0, steps: 1, measureMetabolism: true };
