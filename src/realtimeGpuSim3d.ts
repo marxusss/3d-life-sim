@@ -1,8 +1,9 @@
 import type { ParticleBlendMode, ParticleColorMode, RenderControls, TrailColorMode } from "./renderControls";
 import { PARTICLE_STRIDE } from "./particleInspection";
 import type { WorldState } from "./worldSnapshot";
-import { ResourceMetabolism, sanitizeMetabolism, metabolicMotionEnabled, type LifetimeRecord, type MetabolismConfig } from "./resourceMetabolism";
+import { ResourceMetabolism, sanitizeMetabolism, metabolicMotionEnabled, resourceUnits, type LifetimeRecord, type MetabolismConfig } from "./resourceMetabolism";
 import { summarizeMetabolism, type MetabolismStats } from "./metabolismStatistics";
+import { decodeSensorReading, sensorProbeSource, SENSOR_PROBE_FLOATS, type ParticleSensorReading } from "./particleSensorProbe";
 import type { FoodSlice, FoodSliceAxis } from "./foodSlice";
 import { pickGpuParticle, type ParticlePick } from "./gpuParticlePicking";
 import type { Ray } from "./cameraTracking";
@@ -568,6 +569,7 @@ export class RealtimeGpuSim3d {
   private brushBuffer?: GPUBuffer;
   private ruleBuffer?: GPUBuffer;
   private metabolism?: ResourceMetabolism;
+  private sensorProbePipeline?: GPUComputePipeline;
   private lifetimeEpoch = 0;
   get currentLifetimeEpoch(): number { return this.lifetimeEpoch; }
   private metabolicMotionPipelines: Partial<Record<"buffer" | "texture" | "ecology", GPUComputePipeline>> = {};
@@ -928,6 +930,7 @@ export class RealtimeGpuSim3d {
     this.depositPipeline = undefined;
     this.visualDepositPipeline = undefined;
     this.updatePipeline = undefined;
+    this.sensorProbePipeline = undefined;
     this.metabolicMotionPipelines = {};
     this.metabolicMotionBindGroups = {};
     this.ecologyDepositPipeline = undefined;
@@ -3355,6 +3358,48 @@ export class RealtimeGpuSim3d {
     if (!chunk) return null;
     const particle = await pickGpuParticle(this.device, [{ current: chunk.buffers[this.readIndex], previous: chunk.buffers[this.writeIndex], ids: chunk.sortIdBuffer, count: chunk.count }], { origin: [0,0,0], direction: [0,0,1] }, 0, 1, null, id, 0.35, true);
     return particle && epoch === this.lifetimeEpoch ? { particle, lifetime } : null;
+  }
+
+  async inspectParticleSensors(id: number): Promise<ParticleSensorReading | null> {
+    const device = this.device;
+    if (!device || !Number.isInteger(id) || id < 0 || id >= this.config.particleCount || !this.ruleBuffer || !this.fieldBuffers[this.readIndex]) return null;
+    if (!this.sensorProbePipeline) {
+      const trait = (key: string) => COHORT_TRAITS.findIndex(item => item.key === key);
+      const source = sensorProbeSource(makeLiveComputeParticleShader(false),trait("sensorAngle"),trait("sensorDistance"),trait("sensorGain"),trait("globalForceMult"));
+      this.sensorProbePipeline = await device.createComputePipelineAsync({ layout:"auto",compute:{module:device.createShaderModule({code:source}),entryPoint:"inspect_particle_sensors"} });
+    }
+    const pipeline = this.sensorProbePipeline;
+    const output = device.createBuffer({size:SENSOR_PROBE_FLOATS*4,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC});
+    const target = device.createBuffer({size:16,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+    try {
+      const words = new Uint32Array(4);
+      words[0] = id;
+      const settings = sanitizeMetabolism(this.config.metabolism);
+      const lifetime = metabolicMotionEnabled(settings) ? await this.inspectLifetime(id) : null;
+      const rate = lifetime && lifetime.energyUnits <= resourceUnits(settings.dormancyThreshold ?? 0) ? settings.dormancyMotionRate ?? 0 : 1;
+      new Float32Array(words.buffer)[2] = rate;
+      device.queue.writeBuffer(target,0,words);
+      const encoder = device.createCommandEncoder();
+      const pass = encoder.beginComputePass({label:"inspect selected particle sensors"});
+      pass.setPipeline(pipeline);
+      for (const [index,chunk] of this.particleChunks.entries()) {
+        device.queue.writeBuffer(this.chunkSimUniformBuffers[index],0,encodeSimUniforms(this.config,this.timestep,1,chunk.offset,chunk.count));
+        const group = device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[
+          {binding:0,resource:{buffer:chunk.buffers[this.readIndex]}},
+          {binding:1,resource:{buffer:this.fieldBuffers[this.readIndex]}},
+          {binding:3,resource:{buffer:this.chunkSimUniformBuffers[index]}},
+          {binding:4,resource:{buffer:this.ruleBuffer}},
+          {binding:5,resource:{buffer:chunk.sortIdBuffer}},
+          {binding:9,resource:{buffer:output}},
+          {binding:10,resource:{buffer:target}}
+        ]});
+        pass.setBindGroup(0,group);
+        pass.dispatchWorkgroups(Math.ceil(chunk.count/256));
+      }
+      pass.end();
+      device.queue.submit([encoder.finish()]);
+      return decodeSensorReading(id,this.timestep,await this.readBackF32(output,SENSOR_PROBE_FLOATS));
+    } finally { output.destroy();target.destroy(); }
   }
 
   async captureFoodSlice(axis: FoodSliceAxis, fraction: number): Promise<FoodSlice & { tick: number }> {
