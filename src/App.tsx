@@ -1076,10 +1076,29 @@ export function App() {
   const [pickedParticle, setPickedParticle] = useState<ParticlePick | null>(null);
   const [pickedLifetime, setPickedLifetime] = useState<LifetimeRecord | null>(null);
   const [lifetimeMessage, setLifetimeMessage] = useState("");
-  useEffect(() => { setPickedLifetime(null); setLifetimeMessage(""); }, [pickedParticle]);
+  const pickedEpochRef = useRef<number | null>(null);
+  const pinRef = useRef<{ id: number; serial: number; epoch: number } | null>(null);
+  const lastPinSampleRef = useRef(0);
+  const followPinnedRef = useRef(false);
+  const [pinned, setPinned] = useState(false);
+  const [followPinned, setFollowPinned] = useState(false);
+  const releasePin = useCallback(() => {
+    pinRef.current = null;
+    followPinnedRef.current = false;
+    setPinned(false);
+    setFollowPinned(false);
+  }, []);
   const [singleParticle, setSingleParticle] = useState(false);
   const isolatedParticleRef = useRef<number | null>(null);
-  const clearPickedParticle = useCallback(() => { isolatedParticleRef.current = null; setPickedParticle(null); setSingleParticle(false); }, []);
+  const clearPickedParticle = useCallback(() => {
+    releasePin();
+    pickedEpochRef.current = null;
+    isolatedParticleRef.current = null;
+    setPickedParticle(null);
+    setPickedLifetime(null);
+    setLifetimeMessage("");
+    setSingleParticle(false);
+  }, [releasePin]);
   const selectInspectionCohort = useCallback((cohort: number | null) => {
     inspectionCohortRef.current = cohort;
     setInspectionCohort(cohort);
@@ -2125,7 +2144,30 @@ export function App() {
             cameraRef.current.yaw = orbitedYaw;
             cameraRef.current.targetYaw = orbitedYaw;
           }
-          applyTrackingToCamera(cameraRef.current, trackerRef.current, trackingRef.current, followSpringRef.current, aspect, followDt);
+          if (!followPinnedRef.current) applyTrackingToCamera(cameraRef.current, trackerRef.current, trackingRef.current, followSpringRef.current, aspect, followDt);
+          const pin = pinRef.current;
+          if (pin && (pendingLiveResetRef.current || pin.epoch !== liveRendererRef.current.currentLifetimeEpoch || !liveConfigRef.current.metabolism?.enabled)) {
+            clearPickedParticle();
+            setLifetimeMessage("Pinned lifetime released because the world changed.");
+          } else if (pin && nowMs - lastPinSampleRef.current >= 125) {
+            lastPinSampleRef.current = nowMs;
+            const reading = await liveRendererRef.current.inspectPinnedLifetime(pin.id, pin.serial, pin.epoch);
+            if (pinRef.current === pin) {
+              if (!reading) {
+                clearPickedParticle();
+                setLifetimeMessage("Pinned lifetime ended or no longer exists. The replacement slot was not followed.");
+              } else {
+                setPickedLifetime(reading.lifetime);
+                setPickedParticle(reading.particle);
+                if (followPinnedRef.current && !dragRef.current.active) {
+                  const camera = cameraRef.current;
+                  const view = worldToCamera(reading.particle.position, { yaw: camera.yaw, pitch: camera.pitch, distance: camera.distance, aspect });
+                  camera.targetPanX = clamp(-view[0], minCameraPan, maxCameraPan);
+                  camera.targetPanY = clamp(-view[1], minCameraPan, maxCameraPan);
+                }
+              }
+            }
+          }
           const currentControls = inspectionRenderControls(smoothedRenderControls(controlsRef.current, cameraRef.current), inspectionModeRef.current, inspectionCohortRef.current !== null && inspectionCohortRef.current < liveConfigRef.current.cohorts ? inspectionCohortRef.current : null, inspectionIsolationRef.current, isolatedParticleRef.current);
           const isPlaying = playingRef.current;
           const isOverlay = overlayRef.current;
@@ -3195,6 +3237,7 @@ export function App() {
       await acquireWorldRenderer();
       try {
         const record = await liveRendererRef.current.inspectLifetime(id);
+        pickedEpochRef.current = record ? liveRendererRef.current.currentLifetimeEpoch : null;
         setPickedLifetime(record);
         setLifetimeMessage(record ? "" : "No current energized lifetime in this slot.");
       } finally { renderBusyRef.current = false; }
@@ -3800,6 +3843,9 @@ export function App() {
           if (selected && inspectionModeRef.current) {
             selectInspectionCohort(selected.cohort);
             setPickedParticle(selected);
+            const record = await liveRendererRef.current.inspectLifetime(selected.id);
+            pickedEpochRef.current = record ? liveRendererRef.current.currentLifetimeEpoch : null;
+            setPickedLifetime(record);
           }
         } finally {
           renderBusyRef.current = false;
@@ -4141,7 +4187,7 @@ export function App() {
           <WorldSnapshotPanel save={saveWorld} load={loadWorld} capture={captureWorldCheckpoint} exportCheckpoint={exportWorldCheckpoint} />
         </ControlGroup>
         <ControlGroup title="Interact">
-          <Checkbox label="Inspect Cohorts" checked={inspectionMode} testId="inspection-mode-checkbox" onChange={(enabled) => { inspectionModeRef.current = enabled; setInspectionMode(enabled); }} />
+          <Checkbox label="Inspect Cohorts" checked={inspectionMode} testId="inspection-mode-checkbox" onChange={(enabled) => { inspectionModeRef.current = enabled; setInspectionMode(enabled); if (!enabled) clearPickedParticle(); }} />
           {inspectionMode && <>
             <label>Selected cohort <select data-testid="inspection-cohort-select" value={inspectionCohort !== null && inspectionCohort < liveConfig.cohorts ? String(inspectionCohort) : ""} onChange={(event) => selectInspectionCohort(event.target.value === "" ? null : Number(event.target.value))}>
               <option value="">All cohorts</option>
@@ -4154,17 +4200,31 @@ export function App() {
               <p>Particle #{pickedParticle.id} · Cohort {pickedParticle.cohort + 1}</p>
               <p>Speed at selection: {Math.hypot(...pickedParticle.velocity).toFixed(5)}</p>
               {liveConfig.metabolism?.enabled && <>
-                <button type="button" onClick={() => void inspectPickedLifetime(pickedParticle.id)}>Read current slot lifetime</button>
-                {pickedLifetime?.slotId === pickedParticle.id && <div><p>Lifetime {pickedLifetime.lifetime} · Generation {pickedLifetime.generation}</p><p>Parent: {pickedLifetime.parentSlotId === null ? "Founder" : `#${pickedLifetime.parentSlotId}, lifetime ${pickedLifetime.parentLifetime}`}</p><p>Energy: {(pickedLifetime.energyUnits / RESOURCE_UNIT).toFixed(4)}</p><p>Metabolic activity: {(pickedLifetime.metabolicActivity ?? 1).toFixed(3)}×</p><p>Last manual reading; a reused slot can contain a different individual.</p></div>}
-                {lifetimeMessage && <p>{lifetimeMessage}</p>}
+                {!pinned && <button type="button" onClick={() => void inspectPickedLifetime(pickedParticle.id)}>Read current slot lifetime</button>}
+                {!pinned && pickedLifetime && pickedLifetime.lifetime < 0xffffffff && <button type="button" data-testid="pin-lifetime" onClick={() => {
+                  const epoch = pickedEpochRef.current;
+                  if (epoch === null || epoch !== liveRendererRef.current.currentLifetimeEpoch) {
+                    clearPickedParticle();
+                    setLifetimeMessage("World changed. Select the particle again.");
+                    return;
+                  }
+                  pinRef.current = { id: pickedLifetime.slotId, serial: pickedLifetime.lifetime, epoch };
+                  lastPinSampleRef.current = 0;
+                  isolatedParticleRef.current = null;
+                  setSingleParticle(false);
+                  setPinned(true);
+                }}>Pin lifetime</button>}
+                {pinned && <><p data-testid="pinned-lifetime">Pinned lifetime #{pickedLifetime?.slotId}:{pickedLifetime?.lifetime}</p><label><input type="checkbox" data-testid="follow-lifetime" checked={followPinned} onChange={event => { followPinnedRef.current = event.target.checked; setFollowPinned(event.target.checked); lastPinSampleRef.current = 0; }} />Follow pinned lifetime</label><button type="button" onClick={releasePin}>Release pin</button></>}
+                {pickedLifetime?.slotId === pickedParticle.id && <div><p>Lifetime {pickedLifetime.lifetime} · Generation {pickedLifetime.generation}</p><p>Parent: {pickedLifetime.parentSlotId === null ? "Founder" : `#${pickedLifetime.parentSlotId}, lifetime ${pickedLifetime.parentLifetime}`}</p><p>Energy: {(pickedLifetime.energyUnits / RESOURCE_UNIT).toFixed(4)}</p><p>Metabolic activity: {(pickedLifetime.metabolicActivity ?? 1).toFixed(3)}×</p><p>{pinned ? "Live sampled reading; tracking stops when this lifetime ends." : "Last reading; a reused slot can contain a different individual."}</p></div>}
               </>}
-              <label><input type="checkbox" data-testid="isolate-particle" checked={singleParticle} onChange={(event) => {
+              <label><input type="checkbox" data-testid="isolate-particle" disabled={pinned} checked={singleParticle} onChange={(event) => {
                 const enabled = event.target.checked;
                 isolatedParticleRef.current = enabled ? pickedParticle.id : null;
                 setSingleParticle(enabled);
               }} /> Isolate individual</label>
               <button type="button" onClick={clearPickedParticle}>Clear particle</button>
             </div>}
+            {lifetimeMessage && <p role="status" data-testid="lifetime-status">{lifetimeMessage}</p>}
             <p className="pointer-tool-description">Click a particle with Orbit selected. The GPU searches every particle, including those outside the CPU tracking sample. Selection changes only the view.</p>
           </>}
           <div className="pointer-tool-palette settings-actions" role="group" aria-label="Pointer tool">
