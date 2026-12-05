@@ -7796,6 +7796,19 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
     let density=max(0.0,center_field.w);
     let sample=density/(1.0+density);
     behavioral_genomes[genome_index].w=bitcast<u32>(clamp(mix(sample,bitcast<f32>(genome.w),genome_settings.y),0.0,1.0));
+    for(var j=0u;j<config.world_force_count;j++){
+      let region=config.world_forces[j];
+      if(region.mode!=18u||object_sdf(object_local(particle.pos_cohort.xyz,region),region)>0.0){continue;}
+      let random=genome_hash(particle_id^genome_hash(config.timestep)^genome_hash(j));
+      if(f32(random&65535u)/65536.0>=world_event_probability(region.strength,time_scale)){continue;}
+      let gene=(random>>16u)&3u;
+      let shift=gene*8u;
+      let packed=behavioral_genomes[genome_index].z;
+      let value=(packed>>shift)&255u;
+      let delta=select(-16,16,(random&0x80000000u)!=0u);
+      let changed=u32(clamp(i32(value)+delta,0,255));
+      behavioral_genomes[genome_index].z=(packed&~(255u<<shift))|(changed<<shift);
+    }
   }`:""}
   let ltap = sample_field(particle.pos_cohort.xyz + horizontal_left_offset).xyz * sensor_scaling;
   let rtap = sample_field(particle.pos_cohort.xyz + horizontal_right_offset).xyz * sensor_scaling;
@@ -8008,6 +8021,18 @@ fn update_particles(@builtin(global_invocation_id) gid: vec3u) {
     var world_push = vec3f(0.0);
     for (var f = 0u; f < min(config.world_force_count, ${MAX_WORLD_FORCES}u); f += 1u) {
       let force = config.world_forces[f];
+      if(force.mode==19u||force.mode==20u){
+        let local=object_local(particle.pos_cohort.xyz,force);
+        let distance_to_surface=object_sdf(local,force);
+        let reach=max(0.005,force.half_extents.w);
+        if(abs(distance_to_surface)<reach&&abs(distance_to_surface)>0.000001){
+          let normal=object_rotate(object_normal(local,force),object_orientation(force));
+          let falloff=1.0-abs(distance_to_surface)/reach;
+          let direction=normal*sign(distance_to_surface)*select(-1.0,1.0,force.mode==20u);
+          world_push+=direction*falloff*falloff*force.strength*POINTER_PUSH;
+        }
+        continue;
+      }
       if (force.mode > 3u) { continue; }
       let delta = particle.pos_cohort.xyz - force.center_radius.xyz;
       let d = length(delta);
