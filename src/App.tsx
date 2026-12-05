@@ -240,7 +240,7 @@ declare global {
       measureField?: boolean;
       measureMetabolism?: boolean;
       snapshotRoundTrip?: boolean;
-      seedParticles?: { position: [number, number, number]; velocity: [number, number, number]; cohort: number; metabolicActivity?: number; storedEnergy?: number }[];
+      seedParticles?: { position: [number, number, number]; velocity: [number, number, number]; cohort: number; metabolicActivity?: number; storedEnergy?: number; lifetime?: number; parentSeedIndex?: number; parentLifetime?: number }[];
       config?: Partial<LiveGpu3dConfig>;
       stepConfig?: Partial<LiveGpu3dConfig>;
     }) => Promise<{
@@ -2674,14 +2674,24 @@ export function App() {
           for (let i = 0; i < Math.min(options.seedParticles.length, state.ids.length); i++) {
             const item = options.seedParticles[i];
             state.particles.set([...item.position, item.cohort, ...item.velocity, 0], i * PARTICLE_STRIDE);
-            if (item.metabolicActivity !== undefined || item.storedEnergy !== undefined) {
-              if (!state.metabolism?.lineage || !state.metabolism.activity) throw new Error("Seeded activity requires enabled metabolism");
+            if (item.metabolicActivity !== undefined || item.storedEnergy !== undefined || item.lifetime !== undefined || item.parentSeedIndex !== undefined || item.parentLifetime !== undefined) {
+              if (!state.metabolism?.lineage || !state.metabolism.activity) throw new Error("Seeded lifetime requires enabled metabolism");
               const id = state.ids[i];
               const activity = item.metabolicActivity ?? 1;
               const energy = item.storedEnergy ?? probeConfig.metabolism?.initialEnergy ?? 0.5;
               if (!Number.isFinite(activity) || !Number.isFinite(energy) || energy <= 0 || energy > 1) throw new Error("Invalid seeded lifetime");
               state.metabolism.energy[id] = Math.max(1, Math.round(energy * RESOURCE_UNIT));
-              state.metabolism.lineage[id * LINEAGE_WORDS] = 1;
+              const serial = item.lifetime ?? 1;
+              if (!Number.isInteger(serial) || serial < 1 || serial > 0xffffffff) throw new Error("Invalid seeded lifetime serial");
+              let parent = 0, parentSerial = 0;
+              if (item.parentSeedIndex !== undefined) {
+                const index = item.parentSeedIndex;
+                if (!Number.isInteger(index) || index < 0 || index >= Math.min(options.seedParticles.length, state.ids.length) || index === i) throw new Error("Invalid seeded parent index");
+                parent = state.ids[index] + 1;
+                parentSerial = item.parentLifetime ?? options.seedParticles[index].lifetime ?? 1;
+                if (!Number.isInteger(parentSerial) || parentSerial < 1 || parentSerial > 0xffffffff) throw new Error("Invalid seeded parent serial");
+              } else if (item.parentLifetime !== undefined) throw new Error("Seeded parent serial requires a parent");
+              state.metabolism.lineage.set([serial, parent, parentSerial, parent ? 1 : 0], id * LINEAGE_WORDS);
               state.metabolism.activity[id] = Math.max(MIN_ACTIVITY, Math.min(MAX_ACTIVITY, Math.round(activity * ACTIVITY_UNIT)));
             }
           }
