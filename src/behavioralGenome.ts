@@ -7,7 +7,7 @@ export function decodeBehavioralGenome(words:Uint32Array,offset:number):Behavior
   if(offset<0||offset+GENOME_WORDS>words.length||words[offset]===0)return null;
   const packed=words[offset+2];
   const trait=(i:number)=>((packed>>>(i*8)&255)-128)/256+1;
-  const memory=new Float32Array(new Uint32Array([words[offset+3]]).buffer)[0];
+  const memory=new Float32Array(words.buffer,words.byteOffset,words.length)[offset+3];
   if(!Number.isFinite(memory)||memory<0||memory>1)throw new Error("Invalid sensor memory");
   return {seed:words[offset+1],sensorRange:trait(0),sensorGain:trait(1),emission:trait(2),ruleVariation:((packed>>>24)-128)/128,sensorMemory:memory};
 }
@@ -31,6 +31,7 @@ fn genome_variation(record:vec4u,index:u32)->vec4f {
   return (vec4f(f32(key&255u),f32((key>>8u)&255u),f32((key>>16u)&255u),f32(key>>24u))/127.5-1.0)*scale;
 }
 fn genome_rule(base:Rule,record:vec4u)->Rule {
+  if(record.x==0u||(record.z>>24u)==128u){return base;}
   var result=base;
   for(var i=0u;i<10u;i++){
     result.centers[i].frequency=clamp(base.centers[i].frequency+genome_variation(record,i*2u),vec4f(-16.0),vec4f(16.0));
