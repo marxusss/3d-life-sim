@@ -741,6 +741,29 @@ try {
   const reproductiveSettings = { enabled: true, initialFood: 0, initialEnergy: 0.75, basalCost: 0, movementCost: 0, intake: 0, replenishment: 0, reproduction: true, reproductionThreshold: 0.5, offspringEnergy: 0.25 };
   const birthConfig = { ...metabolicConfig, cohortRules: [{ cohort: 2, coefficients: zeroRule }], metabolism: reproductiveSettings };
   const birthOptions = { ...foodOptions, config: birthConfig, seedParticles: [{ position: [0,0,0], velocity: [0,0,0.001], cohort: 2 }] };
+  const genomeSettings={...reproductiveSettings,behavioralGenomes:true,genomeMutationProbability:0,sensorAdaptation:1,sensorMemoryRetention:1};
+  const gene={seed:123456,packed:0xc0a08040,memory:0.5};
+  const geneOptions={...birthOptions,config:{...birthConfig,metabolism:genomeSettings},seedParticles:[{...birthOptions.seedParticles[0],storedEnergy:0.75,genome:gene}],measureMetabolism:true};
+  const inherited=await probeMaterial([],geneOptions);
+  const mutated=await probeMaterial([],{...geneOptions,config:{...geneOptions.config,metabolism:{...genomeSettings,genomeMutationProbability:1,genomeMutationMagnitude:1}}});
+  const inheritedNext=await probeMaterial([],{...geneOptions,settleSteps:1});
+  const inheritedReplay=await probeMaterial([],{...geneOptions,settleSteps:1,snapshotRoundTrip:true});
+  const parent=inherited?.metabolismStats?.lifetimes?.find(l=>l.generation===0)?.behavioralGenome;
+  const child=inherited?.metabolismStats?.lifetimes?.find(l=>l.generation===1)?.behavioralGenome;
+  const mutant=mutated?.metabolismStats?.lifetimes?.find(l=>l.generation===1)?.behavioralGenome;
+  if(!parent||!child||!mutant||JSON.stringify({...parent,sensorMemory:0})!==JSON.stringify(child)||child.seed!==gene.seed||child.sensorMemory!==0||parent.sensorMemory!==0.5||JSON.stringify(mutant)===JSON.stringify(child)||JSON.stringify(inheritedNext?.metabolismStats)!==JSON.stringify(inheritedReplay?.metabolismStats))throw new Error("Behavioral genome inheritance, mutation, memory reset or replay regression");
+  const individualGenes=await probeMaterial([],{
+    ...geneOptions,
+    config:{...geneOptions.config,sensorDistance:2,sensorGain:1,metabolism:{...genomeSettings,reproduction:false}},
+    seedParticles:[{position:[-0.4,0,0],velocity:[0,0,0.02],cohort:2,storedEnergy:0.5,genome:gene},{position:[0.4,0,0],velocity:[0,0,0.02],cohort:2,storedEnergy:0.5,genome:{seed:123456,packed:0x80808080,memory:0}}],
+    sensorProbes:[0,1]
+  });
+  const g1=individualGenes?.sensorReadings?.[0],g2=individualGenes?.sensorReadings?.[1];
+  const distance=(tap,reading)=>Math.hypot(...tap.position.map((v,i)=>v-reading.position[i]));
+  if(!g1||!g2||g1.cohort!==g2.cohort||Math.abs(g1.sensorScaling-19.4275/1.5)>1e-4||Math.abs(g2.sensorScaling-19.4275)>1e-4||g1.taps.some(t=>Math.abs(distance(t,g1)-0.015)>1e-5)||g2.taps.some(t=>Math.abs(distance(t,g2)-0.02)>1e-5)||JSON.stringify(g1.rule)===JSON.stringify(g2.rule))throw new Error("Independent lifetime rule, range or memory adaptation regression");
+  report.behavioralGenomes={parent,child,mutant,individualGenes:individualGenes.sensorReadings};
+  console.log("BEHAVIORAL_GENOMES "+JSON.stringify(report.behavioralGenomes));
+  await save();
   const born = await probeMaterial([], birthOptions);
   const birthsDisabled = await probeMaterial([], { ...birthOptions, config: { ...birthConfig, metabolism: { ...reproductiveSettings, reproduction: false } } });
   const insufficient = await probeMaterial([], { ...birthOptions, config: { ...birthConfig, metabolism: { ...reproductiveSettings, reproductionThreshold: 0.9 } } });
