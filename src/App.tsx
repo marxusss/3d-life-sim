@@ -2747,6 +2747,9 @@ export function App() {
         await sim.reset();
         await sim.render(canvas, controlsRef.current, overlayRef.current, false, probeConfig, profileGpu);
         if (options.seedParticles || options.seedPheromones) {
+          // render(stepSimulation=false) does not create the ecology volume, but a single step
+          // on the just-reset (empty) world does, so pheromone fixtures can seed it before capture.
+          if (options.seedPheromones) await sim.advanceSteps(canvas, probeConfig, 1);
           const state = await sim.captureWorld();
           if(options.seedPheromones){
             if(!state.ecology)throw new Error("Pheromone fixtures require the ecology field");
