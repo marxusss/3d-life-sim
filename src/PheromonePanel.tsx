@@ -4,7 +4,7 @@ import { sanitizePheromones,type ChannelVector,type PheromoneConfig,type Pheromo
 export function PheromonePanel({settings,cohorts,update}:{settings:PheromoneConfig;cohorts:number;update:(value:PheromoneConfig)=>void}) {
   const [selected,setSelected]=useState(0);
   const cohort=Math.min(Math.max(0,cohorts-1),selected);
-  const rule=settings.rules.find(r=>r.cohort===cohort)??{cohort,emission:[0,0,0,0],response:[0,0,0,0]};
+  const rule:PheromoneRule=settings.rules.find(r=>r.cohort===cohort)??{cohort,emission:[0,0,0,0],response:[0,0,0,0]};
   const setChannel=(key:"emission"|"response",index:number,value:number)=>{
     const values=[...rule[key]] as ChannelVector;
     values[index]=value;
