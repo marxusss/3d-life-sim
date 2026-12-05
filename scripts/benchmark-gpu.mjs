@@ -448,6 +448,24 @@ try {
       JSON.stringify(nextBirth.metabolismStats) !== JSON.stringify(replayBirth.metabolismStats) ||
       JSON.stringify(nextBirth.activePositions) !== JSON.stringify(replayBirth.activePositions) ||
       !full || full.activeAfter !== 8192 || full.metabolismStats?.energyUnits !== 8192*0.75*u) throw new Error("Energy-funded reproduction or replay regression");
+  const bondConfig = { ...birthConfig, metabolism: { ...reproductiveSettings, bondStrength: 1, bondRestLength: 0.025, bondRange: 0.15 } };
+  const bondOptions = { ...birthOptions, config: bondConfig };
+  const bonded = await probeMaterial([], bondOptions);
+  const bondedNext = await probeMaterial([], { ...bondOptions, settleSteps: 1 });
+  const bondedReplay = await probeMaterial([], { ...bondOptions, settleSteps: 1, snapshotRoundTrip: true });
+  const unrelated = await probeMaterial([], { ...bondOptions, config: { ...bondConfig, metabolism: { ...bondConfig.metabolism, reproduction: false } }, seedParticles: Array.from({ length: 2 }, () => ({ position: [0,0,0], velocity: [0,0,0.001], cohort: 2 })) });
+  const bondVelocities = bonded?.activePositions?.map(p => p.slice(4,7));
+  const baselineVelocities = born.activePositions?.map(p => p.slice(4,7));
+  if (!bonded || bonded.activeAfter !== 2 || bonded.metabolismStats?.energyUnits !== born.metabolismStats.energyUnits ||
+      !bondVelocities || bondVelocities.length !== 2 || !baselineVelocities || baselineVelocities.length !== 2 ||
+      Math.hypot(...bondVelocities[0].map((v,i) => v-bondVelocities[1][i])) < 0.02 ||
+      Math.hypot(...bondVelocities[0].map((v,i) => v+bondVelocities[1][i]-baselineVelocities[0][i]-baselineVelocities[1][i])) > 0.00001 ||
+      !unrelated || unrelated.activeAfter !== 2 || unrelated.activePositions?.some(p => Math.abs(p[4]) > 0.00001 || Math.abs(p[5]) > 0.00001 || Math.abs(p[6]-0.001) > 0.00001) ||
+      !bondedNext || !bondedReplay || JSON.stringify(bondedNext.activePositions) !== JSON.stringify(bondedReplay.activePositions) ||
+      JSON.stringify(bondedNext.metabolismStats) !== JSON.stringify(bondedReplay.metabolismStats)) throw new Error("Lineage spring momentum, unrelated founders or snapshot replay regression");
+  report.lineageBonds = { bonded, bondedNext, bondedReplay, unrelated };
+  console.log("LINEAGE_BONDS " + JSON.stringify(report.lineageBonds));
+  await save();
   const founding = born?.metabolismStats?.lifetimes?.find(l => l.generation === 0);
   const offspring = born?.metabolismStats?.lifetimes?.find(l => l.generation === 1);
   const secondGeneration = nextBirth?.metabolismStats?.lifetimes;
