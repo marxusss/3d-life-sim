@@ -1,3 +1,4 @@
+import { foodSliceGeometry, packFoodSlice, foodSliceShader, type FoodSlice, type FoodSliceAxis } from "./foodSlice";
 import { MAX_WORLD_FORCES, isBoxWorldObject, isFoodRegion, worldObjectQuaternion, type WorldForce } from "./worldForces";
 
 export const RESOURCE_UNIT = 65536;
@@ -359,6 +360,7 @@ export class ResourceMetabolism {
   private readonly uniforms: GPUBuffer[];
   private readonly fieldUniform: GPUBuffer;
   private readonly foodRegionUniform: GPUBuffer;
+  private foodSlicePipeline?: Promise<GPUComputePipeline>;
   private foodRegionPipeline!: GPUComputePipeline;
   private foodRegionGroup?: GPUBindGroup;
   private countPipeline!: GPUComputePipeline;
@@ -536,6 +538,34 @@ export class ResourceMetabolism {
         await staging.mapAsync(GPUMapMode.READ);
         return new Uint32Array(staging.getMappedRange().slice(0));
       } finally { staging.destroy(); }
+  }
+
+  async captureFoodSlice(axis: FoodSliceAxis, fraction: number): Promise<FoodSlice> {
+    const geometry = foodSliceGeometry(this.dims, axis, fraction);
+    if (!this.foodSlicePipeline) {
+      const module = this.device.createShaderModule({ label: "food slice probe", code: foodSliceShader });
+      this.foodSlicePipeline = this.device.createComputePipelineAsync({ layout: "auto", compute: { module, entryPoint: "extract_food_slice" } }).catch(error => {
+        this.foodSlicePipeline = undefined;
+        throw error;
+      });
+    }
+    const pipeline = await this.foodSlicePipeline;
+    const output = this.device.createBuffer({ size: geometry.width * geometry.height * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+    const uniform = this.device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    try {
+      this.device.queue.writeBuffer(uniform, 0, packFoodSlice(this.dims, geometry));
+      const group = this.device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [
+        { binding: 0, resource: { buffer: this.food } }, { binding: 1, resource: { buffer: output } }, { binding: 2, resource: { buffer: uniform } }
+      ] });
+      const encoder = this.device.createCommandEncoder();
+      const pass = encoder.beginComputePass({ label: "extract requested food slice" });
+      pass.setPipeline(pipeline);
+      pass.setBindGroup(0, group);
+      pass.dispatchWorkgroups(Math.ceil(geometry.width / 8), Math.ceil(geometry.height / 8));
+      pass.end();
+      this.device.queue.submit([encoder.finish()]);
+      return { ...geometry, values: await this.read(output) };
+    } finally { output.destroy(); uniform.destroy(); }
   }
 
   async inspectLifetime(id: number): Promise<LifetimeRecord | null> {
