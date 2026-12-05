@@ -3105,7 +3105,7 @@ export function App() {
         ...controlsRef.current,
         ...overrides,
         cameraYaw: c.yaw, cameraPitch: c.pitch, cameraDistance: c.distance,
-        cameraPanX: c.panX, cameraPanY: c.panY,
+        cameraPanX: c.panX, cameraPanY: c.panY, fov: c.fov,
         focusDistance: c.focusDistance, aperture: c.aperture,
         dofBlur: c.dofBlur, dofEnabled: c.dofEnabled ?? overrides.dofEnabled ?? controlsRef.current.dofEnabled,
         renderLayer: overrides.renderLayer ?? "particles",
@@ -3132,6 +3132,7 @@ export function App() {
 
       const canvas = canvasRef.current;
       if (!canvas) throw new Error("Parity canvas unavailable");
+      sim.snapDiagnosticColorMode(nextControls.particleColorMode);
       const diagnostics = await sim.render(canvas, nextControls, false, false, liveConfigRef.current, profileGpu);
       liveDiagnosticsRef.current = diagnostics;
       setLiveDiagnostics(diagnostics);
