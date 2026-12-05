@@ -159,3 +159,11 @@ MAXPC RTX 5090 (driver 621.14), run 47470255519, exact source 5ba777004cd5f2e8ca
 ### Population and resource telemetry
 
 Manual state readback now reports exact recorded lifetime starts and ends by summing stable-slot lifetime serials and subtracting currently recorded living slots. This counts founders and external activations as well as reproduction; it cannot reconstruct history preceding old checkpoints or separate historical event types. Saturated lifetime counters are flagged. Added ten-bin energy and food histograms, tick-indexed population and activity histories, and equivalent observations to paired laboratory JSON exports. Repeated tick samples replace each other; detectable rewind clears history. No per-frame GPU allocations or passes. Unit tests and seeded GPU conservation, starvation, reproduction and replay assertions added. Hardware verification pending.
+
+### Hardware verification — population and resource telemetry
+
+MAXPC RTX 5090 run 47470639245, exact source c14a8834c25e219fc3bdc7d21ba9ea14f505d8e0: 318/318 tests, production build and full GPU suite passed. Recorded starts/ends/living were 2/0/2 after feeding, 2/2/0 after starvation, and 3/0/3 after reproduction and replay. Histogram totals matched the living population and grid size; evolution comparisons remained reproducible.
+
+### Environmental food cycles and spatial resource inspection
+
+Global replenishment can optionally vary from its configured peak to a periodic trough using a user-controlled depth and integer period in world ticks. The zero-depth default preserves the previous rate exactly. Local time, regional resource sources and sinks, and existing fixed-point capacity limits remain independent. Cycle phase derives from the checkpoint timestep, with no new persistent GPU state or simulation dispatches. Added a manual orthogonal food-stock plane probe with a lazy GPU extraction pipeline, temporary plane-sized buffers, and an exact fixed-point heatmap. Probe samples carry the measured tick and voxel coordinates; no continuous readback or world mutation. Unit tests and seeded GPU assertions cover cycle phase replay, exact stock, orthogonal coordinates and noncubic plane geometry. Hardware verification pending.
