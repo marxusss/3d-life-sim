@@ -241,3 +241,20 @@ A lazy diagnostic compute entry point reuses the actual buffer-sensing shader he
 ### Render parity repair
 
 Diagnostic capture now owns the renderer across upload, render and HDR readback, uses the fixture FOV/resolution and snaps time-dependent color crossfades. Unused fixture slots are inactive and the lit-pixel test excludes the clear color. Inconclusive repeat-reference comparisons are recorded separately from application regression failures. The scanline path remains opt-in until valid evidence. Verification pending.
+
+
+### Scanline evidence and sensor verification status
+
+MAXPC run 47500907377 produced exact HDR RGB agreement between the baseline and scanline candidate across eight controlled fixtures, with zero repeat-reference differences. The run later failed the sensor acceptance assertion: its second authored distance was 4, outside the existing supported 0–3 range. Candidate c65cd7fae790e878ec00457d089218c69de040bd corrects that fixture and logs raw sensor readings. Run 47501403821 is queued. No scanline default or sensor merge is authorized by the failed run.
+
+### Multi-cohort filters and timed portals (candidate)
+
+Custom 128-cohort masks replace the single-value acceptance test when explicitly selected; old settings retain single/all semantics. The optional timed variant tracks remaining world ticks by stable identity, clears cooldown on vacancy/lifetime replacement, and carries it in snapshot version 5. The legacy zero-cooldown path allocates no cooldown buffer. Unit and GPU regression fixtures cover custom admission, chained portals, decay and exact replay. Verification pending.
+
+### Bounded mesh collision import (candidate)
+
+The editor accepts OBJ, ASCII/binary STL and static embedded GLB 2.0 triangle meshes, including nested node transformations. A cancelable worker normalizes mesh bounds, conservatively marks intersected voxels and optionally flood-fills enclosed volume, then greedily merges occupied voxels into editable solid boxes. Conversion reduces the grid resolution from at most 16³ to fit the existing 16-object capacity, or reports failure. This is an approximation, not imported visual geometry; concave OBJ polygon faces are fan-triangulated, animated/skinned/morphed/compressed GLB geometry is unsupported, and cavities can close at coarse resolutions. File size and triangle counts are bounded. Unit tests added; full build, UI and GPU verification pending.
+
+### Remaining gates
+
+Latest verified roadmap application source is bc36d237820f5680cf4e2f95abda2816a9a800fb (332/332 tests and GPU suite). Main subsequently received the independent world-gizmo fix 9d76e3f86be113012fb4a673623453ace873fac5. Candidate branches diverge by that independent commit; retain it when integrating and verify the exact combined tree before merging. Further open items include general automatic edit undo, independently controlled pheromone channels, independent inherited behavioral genomes, adaptive sensors and memory, differentiation, contact bonds, further evolution experiments and the remaining performance/native comparison gates. Do not count unverified candidates as completed.
