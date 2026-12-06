@@ -302,6 +302,14 @@ all 12 fixtures (3 layouts x velocity stretch 0/1.4/3/6) passed the repeat-refer
 candidate was bit-exact (0 differing pixels, RMSE 0) against the reference HDR frame.
 Evidence: `benchmarks/results/rtx5090-render-parity-scanline.json`.
 
+Active-simulation parity (verified): `scripts/parity-active.mjs` drives the existing deterministic replay
+hooks (`__lifesimReplayBegin/Frame/End`) to reset a fixed seeded config, advance exactly 48 simulation
+steps (`advanceSteps`: fixed count, no accumulator, no real-time clock) and capture the post-processed HDR
+frame under the suspended live loop. On the RTX 5090 all 12 fixtures (3 layouts x stretch 0/1.4/3/6) passed
+the repeat-reference gate and the scanline candidate was bit-exact (0 differing pixels, RMSE 0). The
+paused-only equivalence therefore extends to the running simulation path. Evidence:
+`benchmarks/results/rtx5090-render-parity-active-scanline.json`.
+
 Scanline performance (measured, kept opt-in): paired off/on/on/off A/B at stretch 0/3/6, sparse 65536 and
 dense 524288 particles, 1080p paused renders show no measurable difference (queue-wait median ratio
 0.92-1.06, within run noise). The earlier round's larger apparent scanline win did not reproduce under

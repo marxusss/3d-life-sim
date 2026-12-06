@@ -1,0 +1,709 @@
+{
+  "schema": 1,
+  "kind": "init-and-steady-cost",
+  "sha": "7af494a731193154b630ec39ea803bfba0d1a8a8",
+  "host": "MAXPC",
+  "started": "2026-12-05T22:58:11.878Z",
+  "port": 4348,
+  "gpu": "NVIDIA GeForce RTX 5090, 621.14",
+  "runs": [
+    {
+      "density": "sparse",
+      "particles": 65536,
+      "volume": 64,
+      "wallMsGotoToFirstRenderedFrame": 8730,
+      "navigation": {
+        "domContentLoadedMs": 59.80000001192093,
+        "responseEndMs": 5.199999988079071,
+        "durationMs": 60.30000001192093
+      },
+      "firstFrame": {
+        "startupError": null,
+        "ensureMs": 8461.800000011921,
+        "renderFrame": 1,
+        "pageLoadMs": 8730.599999964237
+      },
+      "adapterProbe": {
+        "tAdapterMs": 0.3999999761581421,
+        "tDeviceMs": 25.900000035762787,
+        "description": "",
+        "vendor": "nvidia",
+        "architecture": "blackwell",
+        "device": "",
+        "fallback": false,
+        "limits": {
+          "maxTextureDimension2D": 16384,
+          "maxStorageBufferBindingSize": 2147483644,
+          "maxComputeWorkgroupStorageSize": 32768,
+          "maxComputeInvocationsPerWorkgroup": 1024,
+          "maxComputeWorkgroupsPerDimension": 65535,
+          "maxBufferSize": 2147483648,
+          "timestampQuery": false,
+          "subgroupSize": null
+        },
+        "features": [
+          "depth32float-stencil8",
+          "rg11b10ufloat-renderable",
+          "bgra8unorm-storage",
+          "texture-formats-tier1",
+          "chromium-experimental-multi-draw-indirect",
+          "texture-compression-bc",
+          "dual-source-blending",
+          "core-features-and-limits",
+          "chromium-experimental-sampling-resource-table",
+          "chromium-experimental-timestamp-query-inside-passes",
+          "float32-filterable",
+          "indirect-first-instance",
+          "float32-blendable",
+          "atomic-vec2u-min-max",
+          "subgroup-size-control",
+          "texture-compression-unaligned",
+          "depth-clip-control",
+          "texture-compression-bc-sliced-3d",
+          "clip-distances",
+          "texture-formats-tier2",
+          "timestamp-query",
+          "shader-f16",
+          "primitive-index",
+          "texture-component-swizzle",
+          "subgroups"
+        ]
+      },
+      "memory": {
+        "crossOriginIsolated": false,
+        "performanceMemory": {
+          "usedJSHeapSize": 8197320,
+          "totalJSHeapSize": 17916392,
+          "jsHeapSizeLimit": 4395630592
+        }
+      },
+      "paused": {
+        "frames": 24,
+        "queueWaitMs": {
+          "median": 4,
+          "p95": 4.9849999964237215,
+          "min": 3.600000023841858,
+          "max": 5.200000047683716,
+          "n": 24
+        },
+        "frameMs": {
+          "median": 4.199999988079071,
+          "p95": 5.184999993443489,
+          "min": 3.800000011920929,
+          "max": 5.300000011920929,
+          "n": 24
+        },
+        "cpuFrameMs": {
+          "median": 0.19999998807907104,
+          "p95": 0.30000001192092896,
+          "min": 0,
+          "max": 0.30000001192092896,
+          "n": 24
+        },
+        "gpuPassMs": {
+          "clearBrushMs": {
+            "median": 0,
+            "p95": 0,
+            "min": 0,
+            "max": 0,
+            "n": 24
+          },
+          "depositMs": {
+            "median": 0,
+            "p95": 0,
+            "min": 0,
+            "max": 0,
+            "n": 24
+          },
+          "particleUpdateMs": {
+            "median": 0,
+            "p95": 0,
+            "min": 0,
+            "max": 0,
+            "n": 24
+          },
+          "fieldUpdateMs": {
+            "median": 0,
+            "p95": 0,
+            "min": 0,
+            "max": 0,
+            "n": 24
+          },
+          "particleSupportClearMs": {
+            "median": 0.000064,
+            "p95": 0.000064,
+            "min": 0.000064,
+            "max": 0.000064,
+            "n": 24
+          },
+          "particleSupportBuildMs": {
+            "median": 0.00672,
+            "p95": 0.00672,
+            "min": 0.00672,
+            "max": 0.00672,
+            "n": 24
+          },
+          "particleSupportResolveMs": {
+            "median": 0.005312,
+            "p95": 0.005312,
+            "min": 0.005312,
+            "max": 0.005312,
+            "n": 24
+          },
+          "densitySmallMs": {
+            "median": 0,
+            "p95": 0,
+            "min": 0,
+            "max": 0,
+            "n": 24
+          },
+          "densityLargeMs": {
+            "median": 0,
+            "p95": 0,
+            "min": 0,
+            "max": 0,
+            "n": 24
+          },
+          "densityCompositeMs": {
+            "median": 0,
+            "p95": 0,
+            "min": 0,
+            "max": 0,
+            "n": 24
+          },
+          "accumulationSplatMs": {
+            "median": 0,
+            "p95": 0,
+            "min": 0,
+            "max": 0,
+            "n": 24
+          },
+          "accumulationCompositeMs": {
+            "median": 0,
+            "p95": 0,
+            "min": 0,
+            "max": 0,
+            "n": 24
+          },
+          "volumeDensityClearMs": {
+            "median": 0,
+            "p95": 0,
+            "min": 0,
+            "max": 0,
+            "n": 24
+          },
+          "volumeDensityDepositMs": {
+            "median": 0,
+            "p95": 0,
+            "min": 0,
+            "max": 0,
+            "n": 24
+          },
+          "any": 24
+        }
+      },
+      "interactive": {
+        "frames": 24,
+        "stepsPerSecond": 22.5,
+        "simulationSpeed": 0.38,
+        "timestepDeltas": {
+          "median": 0,
+          "p95": 1,
+          "min": 0,
+          "max": 1,
+          "n": 24
+        },
+        "frameIntervalsMs": {
+          "median": 16.94999998807907,
+          "p95": 21.69999998807907,
+          "min": 11.300000011920929,
+          "max": 22,
+          "n": 24
+        },
+        "queueWaitMs": {
+          "median": 4,
+          "p95": 4.369999977946281,
+          "min": 1.699999988079071,
+          "max": 5.199999988079071,
+          "n": 24
+        },
+        "encodeStepMs": {
+          "median": 0,
+          "p95": 0.09999996423721313,
+          "min": 0,
+          "max": 0.10000002384185791,
+          "n": 24
+        },
+        "frameMs": {
+          "median": 4.200000017881393,
+          "p95": 4.4849999964237215,
+          "min": 2,
+          "max": 5.5,
+          "n": 24
+        },
+        "cpuFrameMs": {
+          "median": 0.19999998807907104,
+          "p95": 0.30000001192092896,
+          "min": 0.09999996423721313,
+          "max": 0.30000001192092896,
+          "n": 24
+        },
+        "gpuPassMs": {
+          "clearBrushMs": {
+            "median": 0,
+            "p95": 0,
+            "min": 0,
+            "max": 0,
+            "n": 24
+          },
+          "depositMs": {
+            "median": 0,
+            "p95": 0,
+            "min": 0,
+            "max": 0,
+            "n": 24
+          },
+          "particleUpdateMs": {
+            "median": 0,
+            "p95": 0,
+            "min": 0,
+            "max": 0,
+            "n": 24
+          },
+          "fieldUpdateMs": {
+            "median": 0,
+            "p95": 0,
+            "min": 0,
+            "max": 0,
+            "n": 24
+          },
+          "particleSupportClearMs": {
+            "median": 0.000064,
+            "p95": 0.000064,
+            "min": 0.000064,
+            "max": 0.000064,
+            "n": 24
+          },
+          "particleSupportBuildMs": {
+            "median": 0.00672,
+            "p95": 0.00672,
+            "min": 0.00672,
+            "max": 0.00672,
+            "n": 24
+          },
+          "particleSupportResolveMs": {
+            "median": 0.005312,
+            "p95": 0.005312,
+            "min": 0.005312,
+            "max": 0.005312,
+            "n": 24
+          },
+          "densitySmallMs": {
+            "median": 0,
+            "p95": 0,
+            "min": 0,
+            "max": 0,
+            "n": 24
+          },
+          "densityLargeMs": {
+            "median": 0,
+            "p95": 0,
+            "min": 0,
+            "max": 0,
+            "n": 24
+          },
+          "densityCompositeMs": {
+            "median": 0,
+            "p95": 0,
+            "min": 0,
+            "max": 0,
+            "n": 24
+          },
+          "accumulationSplatMs": {
+            "median": 0,
+            "p95": 0,
+            "min": 0,
+            "max": 0,
+            "n": 24
+          },
+          "accumulationCompositeMs": {
+            "median": 0,
+            "p95": 0,
+            "min": 0,
+            "max": 0,
+            "n": 24
+          },
+          "volumeDensityClearMs": {
+            "median": 0,
+            "p95": 0,
+            "min": 0,
+            "max": 0,
+            "n": 24
+          },
+          "volumeDensityDepositMs": {
+            "median": 0,
+            "p95": 0,
+            "min": 0,
+            "max": 0,
+            "n": 24
+          },
+          "any": 24
+        }
+      },
+      "memoryAfterSampling": {
+        "usedJSHeapSize": 10921268,
+        "totalJSHeapSize": 18837564
+      }
+    },
+    {
+      "density": "dense",
+      "particles": 524288,
+      "volume": 128,
+      "wallMsGotoToFirstRenderedFrame": 8544,
+      "navigation": {
+        "domContentLoadedMs": 43.19999998807907,
+        "responseEndMs": 3.199999988079071,
+        "durationMs": 43.30000001192093
+      },
+      "firstFrame": {
+        "startupError": null,
+        "ensureMs": 8416.800000011921,
+        "renderFrame": 1,
+        "pageLoadMs": 8543.300000011921
+      },
+      "adapterProbe": {
+        "tAdapterMs": 0.30000001192092896,
+        "tDeviceMs": 26.399999976158142,
+        "description": "",
+        "vendor": "nvidia",
+        "architecture": "blackwell",
+        "device": "",
+        "fallback": false,
+        "limits": {
+          "maxTextureDimension2D": 16384,
+          "maxStorageBufferBindingSize": 2147483644,
+          "maxComputeWorkgroupStorageSize": 32768,
+          "maxComputeInvocationsPerWorkgroup": 1024,
+          "maxComputeWorkgroupsPerDimension": 65535,
+          "maxBufferSize": 2147483648,
+          "timestampQuery": false,
+          "subgroupSize": null
+        },
+        "features": [
+          "depth32float-stencil8",
+          "rg11b10ufloat-renderable",
+          "bgra8unorm-storage",
+          "texture-formats-tier1",
+          "chromium-experimental-multi-draw-indirect",
+          "texture-compression-bc",
+          "dual-source-blending",
+          "core-features-and-limits",
+          "chromium-experimental-sampling-resource-table",
+          "chromium-experimental-timestamp-query-inside-passes",
+          "float32-filterable",
+          "indirect-first-instance",
+          "float32-blendable",
+          "atomic-vec2u-min-max",
+          "subgroup-size-control",
+          "texture-compression-unaligned",
+          "depth-clip-control",
+          "texture-compression-bc-sliced-3d",
+          "shader-f16",
+          "timestamp-query",
+          "clip-distances",
+          "texture-formats-tier2",
+          "primitive-index",
+          "texture-component-swizzle",
+          "subgroups"
+        ]
+      },
+      "memory": {
+        "crossOriginIsolated": false,
+        "performanceMemory": {
+          "usedJSHeapSize": 10061991,
+          "totalJSHeapSize": 19484287,
+          "jsHeapSizeLimit": 4395630592
+        }
+      },
+      "paused": {
+        "frames": 24,
+        "queueWaitMs": {
+          "median": 4.100000023841858,
+          "p95": 5.084999969601631,
+          "min": 3.699999988079071,
+          "max": 5.199999988079071,
+          "n": 24
+        },
+        "frameMs": {
+          "median": 4.300000011920929,
+          "p95": 5.399999976158142,
+          "min": 3.899999976158142,
+          "max": 5.399999976158142,
+          "n": 24
+        },
+        "cpuFrameMs": {
+          "median": 0.19999998807907104,
+          "p95": 0.30000001192092896,
+          "min": 0.09999996423721313,
+          "max": 0.3999999761581421,
+          "n": 24
+        },
+        "gpuPassMs": {
+          "clearBrushMs": {
+            "median": 0,
+            "p95": 0,
+            "min": 0,
+            "max": 0,
+            "n": 24
+          },
+          "depositMs": {
+            "median": 0,
+            "p95": 0,
+            "min": 0,
+            "max": 0,
+            "n": 24
+          },
+          "particleUpdateMs": {
+            "median": 0,
+            "p95": 0,
+            "min": 0,
+            "max": 0,
+            "n": 24
+          },
+          "fieldUpdateMs": {
+            "median": 0,
+            "p95": 0,
+            "min": 0,
+            "max": 0,
+            "n": 24
+          },
+          "particleSupportClearMs": {
+            "median": 0.000064,
+            "p95": 0.000064,
+            "min": 0.000064,
+            "max": 0.000064,
+            "n": 24
+          },
+          "particleSupportBuildMs": {
+            "median": 0.031552,
+            "p95": 0.031552,
+            "min": 0.031552,
+            "max": 0.03168,
+            "n": 24
+          },
+          "particleSupportResolveMs": {
+            "median": 0.026176,
+            "p95": 0.026176,
+            "min": 0.026176,
+            "max": 0.026432,
+            "n": 24
+          },
+          "densitySmallMs": {
+            "median": 0,
+            "p95": 0,
+            "min": 0,
+            "max": 0,
+            "n": 24
+          },
+          "densityLargeMs": {
+            "median": 0,
+            "p95": 0,
+            "min": 0,
+            "max": 0,
+            "n": 24
+          },
+          "densityCompositeMs": {
+            "median": 0,
+            "p95": 0,
+            "min": 0,
+            "max": 0,
+            "n": 24
+          },
+          "accumulationSplatMs": {
+            "median": 0,
+            "p95": 0,
+            "min": 0,
+            "max": 0,
+            "n": 24
+          },
+          "accumulationCompositeMs": {
+            "median": 0,
+            "p95": 0,
+            "min": 0,
+            "max": 0,
+            "n": 24
+          },
+          "volumeDensityClearMs": {
+            "median": 0,
+            "p95": 0,
+            "min": 0,
+            "max": 0,
+            "n": 24
+          },
+          "volumeDensityDepositMs": {
+            "median": 0,
+            "p95": 0,
+            "min": 0,
+            "max": 0,
+            "n": 24
+          },
+          "any": 24
+        }
+      },
+      "interactive": {
+        "frames": 24,
+        "stepsPerSecond": 22.2662048497413,
+        "simulationSpeed": 0.38,
+        "timestepDeltas": {
+          "median": 0,
+          "p95": 1,
+          "min": 0,
+          "max": 1,
+          "n": 24
+        },
+        "frameIntervalsMs": {
+          "median": 16.69999998807907,
+          "p95": 17.854999974370003,
+          "min": 15.399999976158142,
+          "max": 20.80000001192093,
+          "n": 24
+        },
+        "queueWaitMs": {
+          "median": 4.550000011920929,
+          "p95": 5.2850000083446504,
+          "min": 3.900000035762787,
+          "max": 5.300000011920929,
+          "n": 24
+        },
+        "encodeStepMs": {
+          "median": 0,
+          "p95": 0.10000002384185791,
+          "min": 0,
+          "max": 0.19999998807907104,
+          "n": 24
+        },
+        "frameMs": {
+          "median": 4.800000011920929,
+          "p95": 5.5,
+          "min": 4.100000023841858,
+          "max": 5.599999964237213,
+          "n": 24
+        },
+        "cpuFrameMs": {
+          "median": 0.19999998807907104,
+          "p95": 0.30000001192092896,
+          "min": 0.09999996423721313,
+          "max": 0.30000001192092896,
+          "n": 24
+        },
+        "gpuPassMs": {
+          "clearBrushMs": {
+            "median": 0.02784,
+            "p95": 0.02784,
+            "min": 0.02784,
+            "max": 0.02784,
+            "n": 24
+          },
+          "depositMs": {
+            "median": 0.205536,
+            "p95": 0.205536,
+            "min": 0.205536,
+            "max": 0.205536,
+            "n": 24
+          },
+          "particleUpdateMs": {
+            "median": 0.866464,
+            "p95": 0.866464,
+            "min": 0.866464,
+            "max": 0.866464,
+            "n": 24
+          },
+          "fieldUpdateMs": {
+            "median": 0.1312,
+            "p95": 0.1312,
+            "min": 0.1312,
+            "max": 0.1312,
+            "n": 24
+          },
+          "particleSupportClearMs": {
+            "median": 0.000064,
+            "p95": 0.000064,
+            "min": 0.000064,
+            "max": 0.000064,
+            "n": 24
+          },
+          "particleSupportBuildMs": {
+            "median": 0.051552,
+            "p95": 0.051552,
+            "min": 0.051552,
+            "max": 0.051552,
+            "n": 24
+          },
+          "particleSupportResolveMs": {
+            "median": 0.027328,
+            "p95": 0.027328,
+            "min": 0.027328,
+            "max": 0.027328,
+            "n": 24
+          },
+          "densitySmallMs": {
+            "median": 0,
+            "p95": 0,
+            "min": 0,
+            "max": 0,
+            "n": 24
+          },
+          "densityLargeMs": {
+            "median": 0,
+            "p95": 0,
+            "min": 0,
+            "max": 0,
+            "n": 24
+          },
+          "densityCompositeMs": {
+            "median": 0,
+            "p95": 0,
+            "min": 0,
+            "max": 0,
+            "n": 24
+          },
+          "accumulationSplatMs": {
+            "median": 0,
+            "p95": 0,
+            "min": 0,
+            "max": 0,
+            "n": 24
+          },
+          "accumulationCompositeMs": {
+            "median": 0,
+            "p95": 0,
+            "min": 0,
+            "max": 0,
+            "n": 24
+          },
+          "volumeDensityClearMs": {
+            "median": 0,
+            "p95": 0,
+            "min": 0,
+            "max": 0,
+            "n": 24
+          },
+          "volumeDensityDepositMs": {
+            "median": 0,
+            "p95": 0,
+            "min": 0,
+            "max": 0,
+            "n": 24
+          },
+          "any": 24
+        }
+      },
+      "memoryAfterSampling": {
+        "usedJSHeapSize": 9428082,
+        "totalJSHeapSize": 19071942
+      }
+    }
+  ],
+  "error": null,
+  "browser": "158.0.4370.61"
+}
