@@ -321,3 +321,185 @@ describe("motion audio synthesis mappings", () => {
     expect(first).toEqual(second);
   });
 });
+
+describe("motion audio engine edge-case telemetry", () => {
+  const finite = (value: number): boolean => Number.isFinite(value);
+
+  const assertNoNaN = (kit: ReturnType<typeof harness>, engine: ReturnType<typeof createMotionAudioEngine>): void => {
+    const state = engine.getState();
+    for (const value of [state.volume, state.activeVoices, state.voiceCap]) {
+      expect(finite(value), `state.${value}`).toBe(true);
+    }
+    for (const call of kit.automation) {
+      expect(finite(call.value), `automation value ${call.value}`).toBe(true);
+      expect(finite(call.time), `automation time ${call.time}`).toBe(true);
+      expect(finite(call.tau), `automation tau ${call.tau}`).toBe(true);
+    }
+    for (const osc of kit.oscillators) {
+      for (const event of osc.starts) {
+        expect(finite(event.freq), `start freq ${event.freq}`).toBe(true);
+        if (event.time !== undefined) expect(finite(event.time), `start time ${event.time}`).toBe(true);
+      }
+    }
+  };
+
+  const scheduledVoices = (kit: ReturnType<typeof harness>): number =>
+    kit.oscillators.filter((osc) => osc.starts.some((event) => event.time !== undefined)).length;
+
+  // The mock context never runs on real time, so voices are never reclaimed by onended.
+  // Fire the handlers to simulate the notes finishing before checking the voice budget.
+  const drainVoices = (kit: ReturnType<typeof harness>): void => {
+    for (const osc of kit.oscillators) {
+      if (osc.starts.some((event) => event.time !== undefined)) osc.onended?.();
+    }
+  };
+
+  it("survives empty groups without voices, NaN or a false equilibrium", async () => {
+    const kit = harness();
+    const engine = createMotionAudioEngine({ createContext: () => kit.context as unknown as AudioContext, now: kit.clock });
+    await engine.setEnabled(true);
+
+    for (let i = 0; i <= 24; i++) {
+      engine.update(frame(0.3, []));
+      kit.advance(0.25);
+    }
+
+    const state = engine.getState();
+    expect(state.paused).toBe(false);
+    expect(state.equilibrium).toBe(false); // no observations at all: nothing has settled yet
+    expect(state.activeVoices).toBe(0);
+    expect(scheduledVoices(kit)).toBe(0); // only the persistent pad exists
+    assertNoNaN(kit, engine);
+  });
+
+  it("treats silence after real motion as equilibrium once the window spans", async () => {
+    const kit = harness();
+    const engine = createMotionAudioEngine({
+      createContext: () => kit.context as unknown as AudioContext,
+      now: kit.clock
+    }, { equilibrium: { windowSec: 2, enterSpeed: 0.2, exitSpeed: 0.6, exitHoldSec: 0.5, smoothingTauSec: 0.1 } });
+    await engine.setEnabled(true);
+
+    for (let i = 0; i <= 12; i++) {
+      engine.update(frame(0.6, [{ group: 0, meanSpeed: 0.8 }]));
+      kit.advance(0.25);
+    }
+    expect(engine.getState().equilibrium).toBe(false);
+
+    // Groups vanish: the detector keeps the window and must reach equilibrium from calm air.
+    for (let i = 0; i <= 12; i++) {
+      engine.update(frame(0.1, []));
+      kit.advance(0.25);
+    }
+    drainVoices(kit);
+    expect(engine.getState().equilibrium).toBe(true);
+    expect(engine.getState().activeVoices).toBe(0);
+    assertNoNaN(kit, engine);
+  });
+
+  it("settles a single low-speed group into equilibrium without voices", async () => {
+    const kit = harness();
+    const engine = createMotionAudioEngine({
+      createContext: () => kit.context as unknown as AudioContext,
+      now: kit.clock
+    }, { equilibrium: { windowSec: 2, enterSpeed: 0.2, exitSpeed: 0.6, exitHoldSec: 0.5, smoothingTauSec: 0.1 } });
+    await engine.setEnabled(true);
+
+    for (let i = 0; i <= 20; i++) {
+      engine.update(frame(0.08, [{ group: 0, meanSpeed: 0.04 }]));
+      kit.advance(0.25);
+    }
+
+    const state = engine.getState();
+    expect(state.equilibrium).toBe(true);
+    expect(state.activeVoices).toBe(0);
+    expect(scheduledVoices(kit)).toBe(0);
+    assertNoNaN(kit, engine);
+  });
+
+  it("drives bounded voices from a small fast group and leaves equilibrium", async () => {
+    const kit = harness();
+    const engine = createMotionAudioEngine({
+      createContext: () => kit.context as unknown as AudioContext,
+      now: kit.clock
+    }, { equilibrium: { windowSec: 2, enterSpeed: 0.2, exitSpeed: 0.6, exitHoldSec: 0.5, smoothingTauSec: 0.1 } });
+    await engine.setEnabled(true);
+
+    for (let i = 0; i <= 16; i++) {
+      engine.update(frame(0.7, [
+        { group: 0, meanSpeed: 0.95 },
+        { group: 1, meanSpeed: 0.9 }
+      ]));
+      kit.advance(0.25);
+      expect(engine.getState().activeVoices).toBeLessThanOrEqual(6);
+    }
+
+    const state = engine.getState();
+    expect(state.equilibrium).toBe(false);
+    expect(state.activeVoices).toBeGreaterThan(0);
+    expect(state.activeVoices).toBeLessThanOrEqual(state.voiceCap);
+    // Both groups keep distinct, finite pentatonic pitches.
+    const freqs = new Set(kit.oscillators.flatMap((osc) => osc.starts.map((event) => event.freq)));
+    expect(freqs.size).toBeGreaterThanOrEqual(2);
+    assertNoNaN(kit, engine);
+  });
+
+  it("holds paused and near-zero motion silent, calm and NaN-free", async () => {
+    const kit = harness();
+    const engine = createMotionAudioEngine({
+      createContext: () => kit.context as unknown as AudioContext,
+      now: kit.clock
+    }, { equilibrium: { windowSec: 2, enterSpeed: 0.2, exitSpeed: 0.6, exitHoldSec: 0.5, smoothingTauSec: 0.1 } });
+    await engine.setEnabled(true);
+
+    // Paused: everything fades to silence-held and no pulses are scheduled.
+    const before = scheduledVoices(kit);
+    for (let i = 0; i <= 8; i++) {
+      engine.update(frame(0.4, [{ group: 0, meanSpeed: 0.6 }], true));
+      kit.advance(0.25);
+    }
+    expect(engine.getState().paused).toBe(true);
+    expect(scheduledVoices(kit)).toBe(before);
+    const pausedRelease = [...kit.automation].reverse().find((call) => call.tau === 0.5);
+    expect(pausedRelease).toBeDefined();
+    expect(pausedRelease!.value).toBeLessThan(0.001);
+
+    // Near-zero motion after resume: settles into equilibrium with zero voices.
+    for (let i = 0; i <= 20; i++) {
+      engine.update(frame(0.002, [{ group: 0, meanSpeed: 0.001 }], false));
+      kit.advance(0.25);
+      expect(engine.getState().activeVoices).toBeLessThanOrEqual(6);
+    }
+    // The resume transient crosses the pulse floor once before decaying below it; after the
+    // notes finish, near-zero motion must leave the voice budget empty.
+    drainVoices(kit);
+    const state = engine.getState();
+    expect(state.paused).toBe(false);
+    expect(state.equilibrium).toBe(true);
+    expect(state.activeVoices).toBe(0);
+    assertNoNaN(kit, engine);
+  });
+
+  it("keeps the voice budget bounded over a long fast run with accents", async () => {
+    const kit = harness();
+    const engine = createMotionAudioEngine({ createContext: () => kit.context as unknown as AudioContext, now: kit.clock });
+    await engine.setEnabled(true);
+
+    for (let i = 0; i <= 120; i++) {
+      engine.update(frame(0.8, [
+        { group: 0, meanSpeed: 0.9, change: i % 5 === 0 ? 0.9 : 0 },
+        { group: 1, meanSpeed: 0.85, change: i % 7 === 0 ? 0.8 : 0 },
+        { group: 2, meanSpeed: 0.8 },
+        { group: 3, meanSpeed: 0.75 }
+      ]));
+      kit.advance(0.25);
+      expect(engine.getState().activeVoices).toBeLessThanOrEqual(6);
+      assertNoNaN(kit, engine);
+    }
+
+    const state = engine.getState();
+    expect(state.activeVoices).toBeLessThanOrEqual(state.voiceCap);
+    // 120 updates x up to 4 pulse families: the scheduler produced voices but never leaked past the caps.
+    expect(scheduledVoices(kit)).toBeGreaterThan(20);
+  });
+});
