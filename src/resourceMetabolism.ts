@@ -185,11 +185,17 @@ struct FoodRegions {
 @group(0) @binding(11) var<storage, read_write> bond_impulses: array<atomic<i32>>;
 @group(0) @binding(12) var<storage, read_write> portal_state: array<vec2u>;
 @group(0) @binding(13) var<storage,read_write> genomes:array<vec4u>;
-// Exact energy ledger: [0] = resource units created since the last world restore (respawn credits,
-// food replenishment, food-region growth), [1] = resource units burned (basal + movement drain).
-// Predation, reproduction and food intake transfer units between pools and never touch the ledger,
-// so E + F - baseline == created - burned must hold exactly (integer units of 1/65536).
-@group(0) @binding(16) var<storage,read_write> ledger:array<atomic<u64>>;
+// Exact energy ledger, 64-bit counters as hi/lo u32 words: [0]=created_lo [1]=created_hi
+// [2]=burned_lo [3]=burned_hi. Created counts resource units added since the last world restore
+// (respawn credits, food replenishment, food-region growth); burned counts basal + movement drain.
+// Predation, reproduction and food intake only transfer units and never touch the ledger, so
+// E + F - baseline == created - burned must hold exactly (integer units of 1/65536).
+// atomicAdd returns the pre-add value, so per-add carry detection is exact and order-independent.
+@group(0) @binding(16) var<storage,read_write> ledger:array<atomic<u32>>;
+fn ledger_add(index: u32, delta: u32) {
+  let prev = atomicAdd(&ledger[index], delta);
+  atomicAdd(&ledger[index + 1u], select(0u, 1u, prev + delta < prev));
+}
 const ACTIVITY_UNIT = ${ACTIVITY_UNIT}u;
 const MIN_ACTIVITY = ${MIN_ACTIVITY}u;
 const MAX_ACTIVITY = ${MAX_ACTIVITY}u;
@@ -277,7 +283,7 @@ fn feed_agents(@builtin(global_invocation_id) gid: vec3u) {
   let dormant = previously_living && stored <= u32(round(params.dormancy.x * f32(CAPACITY)));
   if (stored == 0u || old_agents[i].pos_cohort.w < 0.0) {
     stored = params.initial_energy;
-    atomicAdd(&ledger[0u], u64(params.initial_energy));
+    ledger_add(0u, params.initial_energy);
     activity_by_id[identity - params.identity_offset] = ACTIVITY_UNIT;
     lineage_by_id[identity - params.identity_offset] = vec4u(next_lifetime(lineage_by_id[identity - params.identity_offset].x), 0u, 0u, 0u);
   } else if (lineage_by_id[identity - params.identity_offset].x == 0u) {
@@ -294,7 +300,7 @@ fn feed_agents(@builtin(global_invocation_id) gid: vec3u) {
   let movement = u32(round(clamp(length(agents[i].vel_id.xyz) * params.movement_cost * params.elapsed * movement_rate, 0.0, 1.0) * f32(CAPACITY)));
   let drain = min(CAPACITY, basal + movement);
   let burned = min(stored, drain);
-  atomicAdd(&ledger[1u], u64(burned));
+  ledger_add(2u, burned);
   let remaining = stored - burned;
   let cell = food_cell(agents[i].pos_cohort.xyz);
   let occupants = max(1u, atomicLoad(&voxel_counts[cell * 2u]));
@@ -394,9 +400,13 @@ fn replenish_food(@builtin(global_invocation_id) gid: vec3u) {
   if (cell >= params.width * params.height * params.depth) { return; }
   let consumed = atomicLoad(&voxel_counts[cell * 2u + 1u]);
   let stock = food_grid[cell];
-  let next = min(CAPACITY, stock - min(stock, consumed) + params.replenishment);
-  if (next > stock) { atomicAdd(&ledger[0u], u64(next - stock)); }
-  food_grid[cell] = next;
+  // Ledger the gross replenishment, not the net voxel delta: a voxel that eats more than it
+  // regrows still received the replenishment inside a negative delta, and the identity
+  // dF == created - consumed must stay exact.
+  let after_consumption = stock - min(stock, consumed);
+  let replenished = min(params.replenishment, CAPACITY - after_consumption);
+  food_grid[cell] = after_consumption + replenished;
+  if (replenished > 0u) { ledger_add(0u, replenished); }
 }
 
 fn region_contains(position: vec3f, region: FoodRegion) -> bool {
@@ -422,7 +432,9 @@ fn apply_food_regions(@builtin(global_invocation_id) gid: vec3u) {
   }
   let before = food_grid[cell];
   let next = u32(clamp(i32(before) + amount, 0i, i32(CAPACITY)));
-  if (next > before) { atomicAdd(&ledger[0u], u64(next - before)); }
+  // Growth counts as created; a regional sink removes food, which the burned word accounts for.
+  if (next > before) { ledger_add(0u, next - before); }
+  if (next < before) { ledger_add(2u, before - next); }
   food_grid[cell] = next;
 }
 
@@ -913,8 +925,9 @@ export class ResourceMetabolism {
       encoder.copyBufferToBuffer(this.ledger, 0, staging, 0, 16);
       this.device.queue.submit([encoder.finish()]);
       await staging.mapAsync(GPUMapMode.READ);
-      const values = new BigUint64Array(staging.getMappedRange());
-      return { created: values[0], burned: values[1] };
+      const [createdLo, createdHi, burnedLo, burnedHi] = new Uint32Array(staging.getMappedRange());
+      const word = (lo: number, hi: number) => BigInt(hi) * 4294967296n + BigInt(lo);
+      return { created: word(createdLo, createdHi), burned: word(burnedLo, burnedHi) };
     } finally { staging.destroy(); }
   }
 
