@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { MAX_WORLD_FORCES, WORLD_FORCE_COUNT_WORD, WORLD_SOLID_COUNT_WORD, WORLD_MATERIAL_START_WORD, WORLD_FORCE_START_WORD, WORLD_FORCE_WORDS, WORLD_FORCE_UNIFORM_BYTES, WORLD_FILTER_START_WORD, hasTimedPortals, blocksWorldCohort, worldObjectSignedDistance, sanitizeWorldForces, writeWorldForceUniforms } from "../worldForces";
+import { ADD_CLUSTERS, MAX_WORLD_FORCES, WORLD_FORCE_COUNT_WORD, WORLD_SOLID_COUNT_WORD, WORLD_MATERIAL_START_WORD, WORLD_FORCE_START_WORD, WORLD_FORCE_WORDS, WORLD_FORCE_UNIFORM_BYTES, WORLD_FILTER_START_WORD, hasTimedPortals, blocksWorldCohort, worldObjectSignedDistance, sanitizeWorldForces, writeWorldForceUniforms, worldForceKinds } from "../worldForces";
 
 describe("world forces", () => {
+  it("add clusters cover every world force kind exactly once", () => {
+    const listed = ADD_CLUSTERS.flatMap(group => group.kinds);
+    expect(new Set(listed).size).toBe(listed.length);
+    expect([...listed].sort()).toEqual([...worldForceKinds].sort());
+  });
+
   it("packs enabled forces in the aligned GPU uniform layout", () => {
     const forces = sanitizeWorldForces([
       { id: "a", kind: "attract", center: [0.25, 0, -0.5], radius: 0.5, strength: 2 },

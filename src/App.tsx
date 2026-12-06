@@ -5390,13 +5390,14 @@ function ControlGroup(props: { title: string; children: ReactNode }) {
             className="section-randomize"
             data-testid={`randomize-section-${section.id}`}
             title="Randomize the included values in this section"
+            aria-label="Randomize the included values in this section"
             onClick={(event) => {
               event.preventDefault();
               event.stopPropagation();
               randomizeSection();
             }}
           >
-            Randomize
+            <RandomizeIcon />
           </button>
         </summary>
         {props.children}
@@ -5455,6 +5456,19 @@ function RandomizeInclude(props: { row: RandomizeRow | null }) {
   );
 }
 
+function RandomizeIcon() {
+  return (
+    <svg className="randomize-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+      <rect x="1.6" y="1.6" width="12.8" height="12.8" rx="3" />
+      <circle cx="5.2" cy="5.2" r="1.1" />
+      <circle cx="10.8" cy="5.2" r="1.1" />
+      <circle cx="8" cy="8" r="1.1" />
+      <circle cx="5.2" cy="10.8" r="1.1" />
+      <circle cx="10.8" cy="10.8" r="1.1" />
+    </svg>
+  );
+}
+
 function RandomizeButton(props: { row: RandomizeRow | null }) {
   if (!props.row) return null;
   return (
@@ -5466,14 +5480,7 @@ function RandomizeButton(props: { row: RandomizeRow | null }) {
       title={`Randomize ${props.row.label}`}
       onClick={() => props.row?.randomize()}
     >
-      <svg className="randomize-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-        <rect x="1.6" y="1.6" width="12.8" height="12.8" rx="3" />
-        <circle cx="5.2" cy="5.2" r="1.1" />
-        <circle cx="10.8" cy="5.2" r="1.1" />
-        <circle cx="8" cy="8" r="1.1" />
-        <circle cx="5.2" cy="10.8" r="1.1" />
-        <circle cx="10.8" cy="10.8" r="1.1" />
-      </svg>
+      <RandomizeIcon />
     </button>
   );
 }

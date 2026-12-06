@@ -10,6 +10,15 @@ export const MAX_PORTAL_COOLDOWN_TICKS = 0xffffff;
 
 export const worldForceKinds = ["attract", "repel", "vortex", "solid-sphere", "solid-box", "permeable", "nutrient", "absorber", "viscosity", "sticky", "cohort-barrier", "portal", "time-region", "emitter", "hazard", "food-source", "food-sink", "mutagen", "surface-attract", "surface-repel"] as const;
 export type WorldForceKind = typeof worldForceKinds[number];
+
+// Presentation grouping for the world-object add buttons: every kind exactly once.
+export const ADD_CLUSTERS: { label: string; kinds: WorldForceKind[] }[] = [
+  { label: "Forces", kinds: ["attract", "repel", "vortex", "time-region"] },
+  { label: "Fields and media", kinds: ["nutrient", "absorber", "viscosity", "sticky", "permeable", "emitter", "hazard"] },
+  { label: "Solids and barriers", kinds: ["solid-sphere", "solid-box", "cohort-barrier"] },
+  { label: "Food and genes", kinds: ["food-source", "food-sink", "mutagen"] },
+  { label: "Surfaces and portals", kinds: ["surface-attract", "surface-repel", "portal"] },
+];
 export type WorldForce = {
   id: string;
   kind: WorldForceKind;

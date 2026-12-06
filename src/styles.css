@@ -271,7 +271,7 @@ select {
 }
 
 .app-shell.is-mobile .control-row {
-  grid-template-columns: 80px minmax(0, 1fr) 44px;
+  grid-template-columns: 80px minmax(0, 1fr) minmax(44px, 95px);
   gap: 7px;
   min-height: 30px;
   font-size: 11px;
@@ -283,7 +283,7 @@ select {
 }
 
 .app-shell.is-mobile .control-row.has-randomize {
-  grid-template-columns: 92px minmax(0, 1fr) 38px 18px;
+  grid-template-columns: 92px minmax(0, 1fr) minmax(38px, 95px) 18px;
   gap: 6px;
 }
 
@@ -297,10 +297,10 @@ select {
   padding-left: 87px;
 }
 
-/* The mobile menu is a right-side drawer: half the screen, but never too
-   narrow for the control rows on small phones. */
+/* The mobile menu is a right-side drawer: half the screen on large phones,
+   but never narrower than 320px so value columns can show full precision. */
 .app-shell.is-mobile .control-panel {
-  width: max(50vw, 280px);
+  width: max(50vw, 320px);
   max-width: 100vw;
   padding-bottom: calc(14px + env(safe-area-inset-bottom));
 }
@@ -333,6 +333,34 @@ button.active {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+}
+
+.add-cluster + .add-cluster {
+  margin-top: 10px;
+}
+
+.add-cluster-label {
+  display: block;
+  margin-bottom: 5px;
+  color: #8fa5aa;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.mesh-help > summary {
+  color: #8fa5aa;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.mesh-help > summary:hover,
+.mesh-help > summary:focus-visible {
+  color: #f8f1e7;
+}
+
+.mesh-help > p {
+  margin-top: 6px;
 }
 
 .settings-actions button {
@@ -1027,27 +1055,29 @@ button.active {
 
 .section-randomize {
   margin-left: auto;
-  min-height: 20px;
-  padding: 1px 7px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  min-height: 22px;
+  padding: 0;
   color: #8fa5aa;
   background: transparent;
   border: 1px solid rgba(170, 223, 211, 0.22);
   border-radius: 4px;
-  font-size: 9px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 
-.section-randomize:hover {
+.section-randomize:hover,
+.section-randomize:focus-visible {
   color: #f8f1e7;
   background: rgba(170, 223, 211, 0.12);
   border-color: #aadfd3;
 }
 
 .app-shell.is-mobile .control-panel .section-randomize {
-  min-height: 20px;
-  padding: 1px 6px;
-  font-size: 9px;
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
 }
 
 .control-group-collapsible > summary::-webkit-details-marker {

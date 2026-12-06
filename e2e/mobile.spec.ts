@@ -51,8 +51,9 @@ test.describe("mobile cockpit", () => {
     const viewport = page.viewportSize();
     if (!viewport) throw new Error("viewport size unavailable");
     // Right-side drawer: full height, half the screen wide but never narrower
-    // than 280px. Poll so the 180ms slide-in transition finishes first.
-    const expectedWidth = Math.max(viewport.width / 2, 280);
+    // than 320px so value columns can show full precision. Poll so the 180ms
+    // slide-in transition finishes first.
+    const expectedWidth = Math.max(viewport.width / 2, 320);
     await expect(async () => {
       const box = await page.locator("#control-panel").boundingBox();
       if (!box) throw new Error("control panel has no bounding box");

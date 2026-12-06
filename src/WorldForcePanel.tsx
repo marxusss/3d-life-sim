@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from "react";
-import { MAX_WORLD_FORCES, MAX_PORTAL_COOLDOWN_TICKS, worldCohortFilter, isBoxWorldObject, isSolidWorldObject, isFoodRegion, worldForceKinds, type WorldForce, type WorldForceKind } from "./worldForces";
+import { ADD_CLUSTERS, MAX_WORLD_FORCES, MAX_PORTAL_COOLDOWN_TICKS, worldCohortFilter, isBoxWorldObject, isSolidWorldObject, isFoodRegion, worldForceKinds, type WorldForce, type WorldForceKind } from "./worldForces";
 
 export function WorldForcePanel({ forces, cohorts, selected, select, update, brushCenter, showEditor }: { forces: WorldForce[]; cohorts: number; selected: string; select: (id: string) => void; update: (next: WorldForce[]) => void; brushCenter: () => [number, number, number] | null; showEditor: () => void }) {
   const [placementMessage, setPlacementMessage] = useState("");
@@ -53,8 +53,15 @@ export function WorldForcePanel({ forces, cohorts, selected, select, update, bru
   const portalDestination = forces.find(item => item.kind === "portal" && item.id !== force?.id && item.id === force?.portalTargetId);
   const objectName = (item: WorldForce) => `${forces.indexOf(item) + 1}: ${item.kind.replaceAll("-", " ")}${item.enabled ? "" : " (off)"}`;
   return <div className="editor-panel" data-testid="world-force-panel">
-    <div className="settings-actions">
-      {worldForceKinds.map(kind => <button type="button" key={kind} data-testid={`add-force-${kind}`} disabled={forces.length >= MAX_WORLD_FORCES} onClick={() => add(kind)}>Add {kind.replaceAll("-", " ")}</button>)}
+    <div className="add-clusters">
+      {ADD_CLUSTERS.map(group => (
+        <div className="add-cluster" key={group.label}>
+          <span className="add-cluster-label">{group.label}</span>
+          <div className="settings-actions">
+            {group.kinds.map(kind => <button type="button" key={kind} data-testid={`add-force-${kind}`} disabled={forces.length >= MAX_WORLD_FORCES} onClick={() => add(kind)}>Add {kind.replaceAll("-", " ")}</button>)}
+          </div>
+        </div>
+      ))}
     </div>
     <div className="settings-actions">
       <input ref={meshInput} type="file" accept=".obj,.stl,.glb" hidden onChange={event=>{const file=event.target.files?.[0];event.target.value="";if(file)void importMesh(file);}}/>
@@ -62,7 +69,10 @@ export function WorldForcePanel({ forces, cohorts, selected, select, update, bru
       {meshBusy&&<button type="button" onClick={()=>{meshJob.current?.terminate();meshJob.current=null;setMeshBusy(false);setPlacementMessage("Mesh conversion canceled.");}}>Cancel conversion</button>}
       <label><input type="checkbox" checked={meshFill} onChange={event=>setMeshFill(event.target.checked)} disabled={meshBusy}/> Fill enclosed cavities</label>
     </div>
-    <p>OBJ, STL and static embedded GLB meshes are fitted into the world and voxelized into editable solid boxes. This is an approximate collision proxy, not imported render geometry. Resolution is reduced to fit the available object slots.</p>
+    <details className="mesh-help">
+      <summary>Mesh import help</summary>
+      <p>OBJ, STL and static embedded GLB meshes are fitted into the world and voxelized into editable solid boxes. This is an approximate collision proxy, not imported render geometry. Resolution is reduced to fit the available object slots.</p>
+    </details>
     <p>{forces.length} / {MAX_WORLD_FORCES} world objects. New objects appear at the origin; move them with the editor handles or position controls.</p>
     {force && <>
       <label>Object <select aria-label="Object" data-testid="world-force-select" value={force.id} onChange={event => { select(event.target.value); setPlacementMessage(""); }}>
