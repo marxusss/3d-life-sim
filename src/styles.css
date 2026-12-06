@@ -1356,3 +1356,15 @@ button.active {
 .audio-target-body .slider-modulation-body {
   margin-top: 0;
 }
+
+.motion-audio-panel .audio-target-row {
+  grid-template-columns: 84px minmax(0, 1fr) 44px;
+}
+
+.motion-audio-panel .audio-target-row output {
+  text-align: right;
+}
+
+.motion-audio-panel .audio-panel-title strong {
+  white-space: nowrap;
+}

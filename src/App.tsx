@@ -98,6 +98,16 @@ import {
 } from "./micAudio";
 import { type AudioAnalysisFrame } from "./audioReactive";
 import {
+  createMotionAudioEngine,
+  type MotionAudioEngine,
+  type MotionAudioState
+} from "./motionAudio";
+import {
+  computeMotionFeatures,
+  meanSpeedByGroup,
+  type MotionTelemetryPrevious
+} from "./motionTelemetry";
+import {
   applyAudioModulation,
   audioBuckets,
   createAudioModulationRuntime,
@@ -321,6 +331,7 @@ type SavedUiState = {
   overlay: boolean;
   viewLocked: boolean;
   showWorldObjects: boolean;
+  motionAudio: { muted: boolean; volume: number };
   demoMode: boolean;
   frameCap: number;
   cameraOrbit: {
@@ -555,6 +566,8 @@ const POINTER_RELEASE_TAIL_MS = 110;
 const defaultPointerStrength = 0.6;
 const defaultPointerRadius = 0.28;
 const RECLUSTER_INTERVAL_MS = 66; // ~15 Hz
+const MOTION_TELEMETRY_LIMIT = 4096;
+const MOTION_TELEMETRY_INTERVAL_MS = 250;
 const TRACKING_PARTICLE_READBACK_LIMIT = 262144;
 const liveParticleFloatCount = PARTICLE_STRIDE;
 
@@ -1304,6 +1317,71 @@ export function App() {
   const [overlay, setOverlay] = useState(pendingRestore?.settings.ui.overlay ?? false);
   // Presentational only: hides world-object visuals and editor gizmos without touching physics.
   const [showWorldObjects, setShowWorldObjects] = useState(pendingRestore?.settings.ui.showWorldObjects ?? true);
+  // Motion audio: opt-in Web Audio synth driven by group motion. Muted/volume persist with the
+  // autosave UI state; enabled stays gesture-only and never restores.
+  const [motionAudioEnabled, setMotionAudioEnabled] = useState(false);
+  const [motionAudioMuted, setMotionAudioMuted] = useState(pendingRestore?.settings.ui.motionAudio.muted ?? false);
+  const [motionAudioVolume, setMotionAudioVolume] = useState(pendingRestore?.settings.ui.motionAudio.volume ?? 0.7);
+  const [motionAudioUiState, setMotionAudioUiState] = useState<MotionAudioState | null>(null);
+  const motionAudioEngineRef = useRef<MotionAudioEngine | null>(null);
+  const motionTelemetryPrevRef = useRef<MotionTelemetryPrevious | undefined>(undefined);
+  const toggleMotionAudio = useCallback(async () => {
+    let engine = motionAudioEngineRef.current;
+    if (!engine) {
+      engine = createMotionAudioEngine({}, { volume: motionAudioVolume });
+      motionAudioEngineRef.current = engine;
+      engine.setMuted(motionAudioMuted);
+    }
+    const next = !motionAudioEnabled;
+    await engine.setEnabled(next);
+    setMotionAudioEnabled(next);
+    setMotionAudioUiState(engine.getState());
+  }, [motionAudioEnabled, motionAudioMuted, motionAudioVolume]);
+  useEffect(() => {
+    motionAudioEngineRef.current?.setMuted(motionAudioMuted);
+  }, [motionAudioMuted]);
+  useEffect(() => {
+    motionAudioEngineRef.current?.setVolume(motionAudioVolume);
+  }, [motionAudioVolume]);
+  useEffect(() => () => {
+    void motionAudioEngineRef.current?.dispose();
+  }, []);
+  // Low-rate telemetry: a bounded particle readback at ~4 Hz feeds the engine while sound is on.
+  useEffect(() => {
+    if (!motionAudioEnabled) return;
+    let cancelled = false;
+    let busy = false;
+    let timer = 0;
+    const tick = async () => {
+      const engine = motionAudioEngineRef.current;
+      if (cancelled || !engine || busy) {
+        if (!cancelled) timer = window.setTimeout(() => { void tick(); }, MOTION_TELEMETRY_INTERVAL_MS);
+        return;
+      }
+      busy = true;
+      try {
+        const particles = await liveRendererRef.current.captureParticles(MOTION_TELEMETRY_LIMIT);
+        if (particles && !cancelled) {
+          const count = Math.floor(particles.length / PARTICLE_STRIDE);
+          const frame = computeMotionFeatures(particles, count, liveConfigRef.current.cohorts, motionTelemetryPrevRef.current);
+          frame.paused = !playingRef.current;
+          engine.update(frame);
+          motionTelemetryPrevRef.current = meanSpeedByGroup(frame);
+          setMotionAudioUiState(engine.getState());
+        }
+      } catch (error) {
+        console.warn("[3d-life-sim] Motion telemetry readback failed", error);
+      } finally {
+        busy = false;
+      }
+      if (!cancelled) timer = window.setTimeout(() => { void tick(); }, MOTION_TELEMETRY_INTERVAL_MS);
+    };
+    timer = window.setTimeout(() => { void tick(); }, MOTION_TELEMETRY_INTERVAL_MS);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [motionAudioEnabled]);
   const [dragMode, setDragMode] = useState<ViewportDragMode | null>(null);
   const [pointerTool, setPointerTool] = useState<PointerTool>("orbit");
   const [pointerStrength, setPointerStrength] = useState(defaultPointerStrength);
@@ -1443,6 +1521,8 @@ export function App() {
     playing,
     overlay,
     showWorldObjects,
+    motionAudioMuted,
+    motionAudioVolume,
     demoMode,
     frameCap,
     cameraOrbitEnabled: cameraOrbit,
@@ -1450,7 +1530,7 @@ export function App() {
     timelineEnabled,
     timeline,
     trackingControls
-  }), [cameraOrbit, cameraOrbitSpeed, demoMode, frameCap, overlay, playing, showWorldObjects, timeline, timelineEnabled, trackingControls]);
+  }), [cameraOrbit, cameraOrbitSpeed, demoMode, frameCap, motionAudioMuted, motionAudioVolume, overlay, playing, showWorldObjects, timeline, timelineEnabled, trackingControls]);
   const currentSavedAudio = useMemo(() => buildSavedAudioState({
     panel: audioPanel,
     sliders: sliderModulations
@@ -1504,6 +1584,8 @@ export function App() {
     playing,
     overlay,
     showWorldObjects,
+    motionAudioMuted,
+    motionAudioVolume,
     demoMode,
     frameCap,
     cameraOrbit,
@@ -1514,7 +1596,7 @@ export function App() {
     timeline.playbackSpeed,
     timeline.playing,
     trackingControls
-  ], [playing, overlay, showWorldObjects, demoMode, frameCap, cameraOrbit, cameraOrbitSpeed, timelineEnabled, timeline.loopIn, timeline.loopOut, timeline.playbackSpeed, timeline.playing, trackingControls]);
+  ], [playing, overlay, showWorldObjects, motionAudioMuted, motionAudioVolume, demoMode, frameCap, cameraOrbit, cameraOrbitSpeed, timelineEnabled, timeline.loopIn, timeline.loopOut, timeline.playbackSpeed, timeline.playing, trackingControls]);
 
   const saveAutoSettings = useCallback(() => {
     if (!autoSavePolicy.write) return;
@@ -4651,6 +4733,15 @@ export function App() {
             setMidiActiveInputId(inputId);
           }}
         />
+        <MotionAudioPanel
+          enabled={motionAudioEnabled}
+          muted={motionAudioMuted}
+          volume={motionAudioVolume}
+          state={motionAudioUiState}
+          onToggle={() => { void toggleMotionAudio(); }}
+          onMutedChange={setMotionAudioMuted}
+          onVolumeChange={setMotionAudioVolume}
+        />
 
       </aside>
       {!embedLaunch ? (
@@ -4859,6 +4950,71 @@ function browserAudioStatusLabel(status: BrowserAudioStatus): string {
   if (status === "error") return "Error";
   if (status === "unsupported") return "Unavailable";
   return "Off";
+}
+
+function MotionAudioPanel(props: {
+  enabled: boolean;
+  muted: boolean;
+  volume: number;
+  state: MotionAudioState | null;
+  onToggle: () => void;
+  onMutedChange: (muted: boolean) => void;
+  onVolumeChange: (volume: number) => void;
+}) {
+  const status = !props.enabled
+    ? "Off"
+    : props.state
+      ? `${props.state.paused ? "Paused" : props.state.equilibrium ? "Equilibrium" : "Active"} · ${props.state.activeVoices}/${props.state.voiceCap} voices`
+      : "Starting…";
+  return (
+    <details className="motion-audio-panel audio-panel control-group-collapsible" data-testid="motion-audio-panel">
+      <summary className="motion-audio-title audio-panel-title">
+        <span>Motion audio</span>
+        <strong data-testid="motion-audio-status" data-state={props.enabled ? (props.state?.equilibrium ? "equilibrium" : "active") : "off"}>
+          {status}
+        </strong>
+      </summary>
+      <div className="audio-capture-strip">
+        <button
+          className={props.enabled ? "audio-capture-toggle active" : "audio-capture-toggle"}
+          data-testid="motion-audio-toggle"
+          type="button"
+          onClick={props.onToggle}
+        >
+          {props.enabled ? "Stop motion audio" : "Start motion audio"}
+        </button>
+        <span>Synthesized from group motion</span>
+      </div>
+      <label className="audio-enable-row">
+        <span>Mute</span>
+        <input
+          data-testid="motion-audio-mute"
+          type="checkbox"
+          checked={props.muted}
+          onChange={(event) => props.onMutedChange(event.currentTarget.checked)}
+        />
+      </label>
+      <label className="audio-target-row">
+        <span>Volume</span>
+        <input
+          data-testid="motion-audio-volume"
+          type="range"
+          min={0}
+          max={1}
+          step={0.05}
+          value={props.volume}
+          onInput={(event) => props.onVolumeChange(Number(event.currentTarget.value))}
+          onChange={(event) => props.onVolumeChange(Number(event.currentTarget.value))}
+        />
+        <output>{props.volume.toFixed(2)}</output>
+      </label>
+      <p>
+        An ambient pad follows group activity; faster motion adds gentle pentatonic pulses, and settled
+        motion crossfades into a calmer sustained harmony until motion rises past a separate exit
+        threshold. Separate from microphone input and from simulation pause.
+      </p>
+    </details>
+  );
 }
 
 function MidiPanel(props: {
@@ -6079,6 +6235,8 @@ function buildSavedUiState(value: {
   playing: boolean;
   overlay: boolean;
   showWorldObjects: boolean;
+  motionAudioMuted: boolean;
+  motionAudioVolume: number;
   demoMode: boolean;
   frameCap: number;
   cameraOrbitEnabled: boolean;
@@ -6092,6 +6250,7 @@ function buildSavedUiState(value: {
     overlay: value.overlay,
     viewLocked: false,
     showWorldObjects: value.showWorldObjects,
+    motionAudio: { muted: value.motionAudioMuted, volume: value.motionAudioVolume },
     demoMode: value.demoMode,
     frameCap: value.frameCap,
     cameraOrbit: {
@@ -6301,6 +6460,10 @@ function sanitizeSavedUiState(value: unknown, fallbackPlaying = false): SavedUiS
     overlay: typeof source.overlay === "boolean" ? source.overlay : false,
     viewLocked: false,
     showWorldObjects: typeof source.showWorldObjects === "boolean" ? source.showWorldObjects : true,
+    motionAudio: {
+      muted: isRecord(source.motionAudio) && typeof source.motionAudio.muted === "boolean" ? source.motionAudio.muted : false,
+      volume: isRecord(source.motionAudio) ? clamp(finiteNumber(source.motionAudio.volume, 0.7), 0, 1) : 0.7
+    },
     demoMode: typeof source.demoMode === "boolean" ? source.demoMode : false,
     frameCap: clamp(finiteNumber(source.frameCap, 60), 0, 120),
     cameraOrbit: {
