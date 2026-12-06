@@ -188,6 +188,166 @@ try {
   report.sections.lifetimeIdentity = { observed, rejected: pinProbe.lifetimeProbes.slice(1), replay: pinReplay.lifetimeProbes, death: pinDeath.lifetimeProbes };
   ok("lifetime-identity-rejections");
 
+  // 5. Reference-value cross-check: overlay DOM values vs an independent CPU decode of the
+  //    same raw GPU probe payload, at camera distances 1.5 / 3.15 / 8 and sparse/dense populations.
+  //    Tolerance: exact string equality at the displayed precision (both sides format the same
+  //    float32 payload; f32->f64 conversion is exact, so any mismatch is a real defect).
+  const independentDecode = (raw) => {
+    if (!raw || raw.length !== 128 || !(raw[3] > 0)) return null;
+    const v3 = word => raw.slice(word * 4, word * 4 + 3);
+    return {
+      cohort: raw[3] - 1,
+      position: v3(0),
+      velocity: v3(1),
+      localRate: raw[7],
+      force: v3(2),
+      authoredRule: raw[11] > 0,
+      strafe: v3(3),
+      gain: raw[15],
+      taps: [0, 1, 2, 3].map(i => ({ label: ["Left", "Right", "Up", "Down"][i], position: v3(4 + i), density: raw[(4 + i) * 4 + 3], signal: v3(8 + i) })),
+      rule: Array.from({ length: 10 }, (_, i) => ({ frequency: raw.slice((12 + i * 2) * 4, (13 + i * 2) * 4), amplitude: raw.slice((13 + i * 2) * 4, (14 + i * 2) * 4) }))
+    };
+  };
+  const fmt = arr => arr.map(n => n.toFixed(4)).join(", ");
+  const cellTexts = async (testid) => {
+    const rows = page.getByTestId(testid).locator("tbody tr");
+    const count = await rows.count();
+    const out = [];
+    for (let r = 0; r < count; r++) {
+      const cells = rows.nth(r).locator("td");
+      const cn = await cells.count();
+      const row = [];
+      for (let c = 0; c < cn; c++) row.push(((await cells.nth(c).textContent()) ?? "").trim());
+      out.push(row);
+    }
+    return out;
+  };
+  let prng = 987654321;
+  const rnd = () => { prng = (prng * 1103515245 + 12345) & 0x7fffffff; return prng / 0x7fffffff; };
+  const densePopulation = [{ x: 0, y: 0, z: 0, cohort: 0, velocity: [0.1, 0, 0] }];
+  for (let n = 0; n < 2000; n++) densePopulation.push({ x: (rnd() - 0.5) * 1.2, y: (rnd() - 0.5) * 1.2, z: (rnd() - 0.5) * 1.2, cohort: n % 4, velocity: [(rnd() - 0.5) * 0.1, (rnd() - 0.5) * 0.1, (rnd() - 0.5) * 0.1] });
+  const sparsePopulation = [
+    { x: 0, y: 0, z: 0, cohort: 0, velocity: [0.1, 0, 0] },
+    { x: 0, y: 0, z: -0.4, cohort: 0, velocity: [0.2, 0, 0] },
+    { x: 0.8, y: 0, z: -0.8, cohort: 0, velocity: [0.3, 0, 0] }
+  ];
+  const crossChecks = [];
+  for (const [populationName, population] of [["sparse", sparsePopulation], ["dense", densePopulation]]) {
+    for (const distance of [1.5, 3.15, 8]) {
+      const step = name => console.log(`CC_STEP ${populationName}@${distance} ${name}`);
+      await page.evaluate(async spec => {
+        await window.__lifesimLoadParityScene(spec);
+      }, {
+        camera: { yaw: 0, pitch: 0, distance, panX: 0, panY: 0, fov: 60, focusDistance: 1, aperture: 0, dofBlur: 0, dofEnabled: false },
+        particles: population
+      });
+      step("scene-loaded");
+      await openGroup("Interact");
+      if (!(await inspect.isChecked())) await inspect.check();
+      await page.waitForTimeout(250);
+      await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+      await page.getByTestId("picked-particle").waitFor({ timeout: 15000 });
+      step("picked");
+      await page.getByTestId("measure-particle-sensors").click({ timeout: 10000 });
+      await page.getByTestId("particle-sensor-reading").waitFor({ timeout: 15000 });
+      const overlayNow = page.getByTestId("particle-sensor-overlay");
+      await overlayNow.waitFor({ timeout: 15000 });
+      step("measured");
+      const tickText = await overlayNow.getByTestId("sensor-tick-label").first().textContent({ timeout: 10000 });
+      step("tick");
+      const pickedId = Number(/selected individual #(\d+)/.exec(tickText ?? "")?.[1]);
+      if (!Number.isInteger(pickedId)) throw new Error(`No picked individual id in "${tickText}"`);
+      const panel = page.getByTestId("particle-sensor-reading");
+      const densityRows = await cellTexts("sensor-density-table");
+      step("density-table");
+      await page.getByText("Effective Fourier coefficients").click({ timeout: 10000 });
+      const coeffRows = await cellTexts("sensor-coefficient-table");
+      step("coefficients");
+      const forceText = ((await panel.locator("p", { hasText: "Rule force:" }).textContent()) ?? "").replace("Rule force:", "").trim();
+      const strafeText = ((await panel.locator("p", { hasText: "Strafe:" }).textContent()) ?? "").replace("Strafe:", "").trim();
+      const barLabels = {};
+      for (const label of ["Left", "Right", "Up", "Down"]) {
+        barLabels[label] = ((await overlayNow.getByTestId(`sensor-density-label-${label}`).first().textContent({ timeout: 10000 })) ?? "").trim();
+      }
+      step("bars");
+      step("vectors");
+      const raw = await page.evaluate(id => window.__lifesimReadSensorRaw(id), pickedId);
+      step("raw");
+      const expected = independentDecode(raw);
+      if (!expected) throw new Error(`Independent decode failed for picked id ${pickedId} (raw ${raw ? "inactive/short" : "null"})`);
+      const mismatches = [];
+      const compare = (field, domValue, expectedValue) => { if (domValue !== expectedValue) mismatches.push({ field, dom: domValue, expected: expectedValue }); };
+      if (densityRows.length !== 4) mismatches.push({ field: "densityRows", dom: String(densityRows.length), expected: "4" });
+      densityRows.forEach((row, i) => {
+        const tap = expected.taps[i];
+        if (!tap) return;
+        compare(`density-table.${tap.label}.label`, row[0], tap.label);
+        compare(`density-table.${tap.label}.density`, row[1], tap.density.toFixed(4));
+        compare(`density-table.${tap.label}.signalMagnitude`, row[2], Math.hypot(...tap.signal).toFixed(4));
+      });
+      for (const label of ["Left", "Right", "Up", "Down"]) {
+        const tap = expected.taps.find(t => t.label === label);
+        compare(`density-bar.${label}`, barLabels[label], tap.density.toFixed(3));
+      }
+      compare("panel.force", forceText, fmt(expected.force));
+      compare("panel.strafe", strafeText, fmt(expected.strafe));
+      if (coeffRows.length !== 10) mismatches.push({ field: "coeffRows", dom: String(coeffRows.length), expected: "10" });
+      coeffRows.forEach((row, i) => {
+        const center = expected.rule[i];
+        if (!center) return;
+        compare(`coefficients.${i}.index`, row[0], String(i + 1));
+        compare(`coefficients.${i}.frequency`, row[1], fmt(center.frequency));
+        compare(`coefficients.${i}.amplitude`, row[2], fmt(center.amplitude));
+      });
+      crossChecks.push({ population: populationName, cameraDistance: distance, pickedId, tick: tickText, mismatches });
+      if (mismatches.length) throw new Error(`Overlay cross-check mismatch (${populationName}, distance ${distance}): ` + JSON.stringify(mismatches.slice(0, 8)));
+      console.log(`CROSS_CHECK_OK ${populationName} @${distance} picked #${pickedId} (${densityRows.length} density rows, ${coeffRows.length} coefficient rows, 0 mismatches)`);
+    }
+  }
+  report.sections.overlayCrossCheck = { tolerance: "exact string equality at displayed precision", cases: crossChecks };
+  ok("overlay-reference-cross-check");
+
+  // 6. Pin/follow stress: 50 restore/reacquire cycles. Each cycle asserts that the current
+  //    identity resolves without drift, while stale/unborn serials, the saturated 0xffffffff
+  //    serial, vacant slots, dead lifetimes and stale epochs are all rejected (no wrong-individual follow).
+  const stressCycles = 50;
+  const stressFailures = [];
+  const stressBase = {
+    steps: 1, initialPopulationFraction: 0,
+    config: { ...traitConfig, width: 64, height: 64, depth: 64, globalForceMult: 0, cohortRules: [{ cohort: 0, coefficients: zeroRule }], metabolism: { ...disabledMetabolism, enabled: true, initialFood: 0, initialEnergy: 0.25, basalCost: 0, movementCost: 0, intake: 0, replenishment: 0 } }
+  };
+  const stressSeeds = serial => [
+    { position: [-0.3, 0, -0.4], velocity: [0, 0, 0.02], cohort: 0, storedEnergy: 0.5, lifetime: serial },
+    { position: [0.4, 0, 0.3], velocity: [0, 0, 0.01], cohort: 1, storedEnergy: 0.125, lifetime: 0xffffffff }
+  ];
+  for (let cycle = 0; cycle < stressCycles; cycle++) {
+    const serial = 1 + cycle;
+    const seedParticles = stressSeeds(serial);
+    const identity = await probe({
+      ...stressBase, seedParticles, sensorProbes: [0, 0],
+      lifetimeProbes: [{ id: 0, serial }, { id: 0, serial: serial + 1 }, { id: 1, serial: 0xffffffff }, { id: 2, serial: 1 }]
+    });
+    const resolved = identity?.lifetimeProbes?.[0];
+    if (!resolved || resolved.particle.id !== 0 || resolved.lifetime.lifetime !== serial || resolved.lifetime.slotId !== 0) {
+      stressFailures.push({ cycle, kind: "current-identity", got: identity?.lifetimeProbes?.[0] });
+    }
+    if (identity?.lifetimeProbes?.slice(1).some(Boolean)) stressFailures.push({ cycle, kind: "wrong-identity-accepted", got: identity?.lifetimeProbes?.slice(1) });
+    const [sampleA, sampleB] = identity?.sensorReadings ?? [];
+    if (!sampleA || !sampleB || sampleA.id !== 0 || sampleB.id !== 0 || JSON.stringify(sampleA) !== JSON.stringify(sampleB)) {
+      stressFailures.push({ cycle, kind: "sample-drift", a: sampleA, b: sampleB });
+    }
+    const dead = await probe({ ...stressBase, seedParticles, config: { ...stressBase.config, metabolism: { ...stressBase.config.metabolism, basalCost: 1 } }, lifetimeProbes: [{ id: 0, serial }, { id: 0, serial: serial + 1 }, { id: 1, serial: 0xffffffff }, { id: 2, serial: 1 }] });
+    if (!dead?.lifetimeProbes || dead.lifetimeProbes.some(Boolean)) stressFailures.push({ cycle, kind: "dead-lifetime-followed", got: dead?.lifetimeProbes });
+    const restored = await probe({ ...stressBase, seedParticles, snapshotRoundTrip: true, lifetimeProbes: [{ id: 0, serial, originalEpoch: true }, { id: 0, serial }] });
+    if (restored?.lifetimeProbes?.[0] !== null) stressFailures.push({ cycle, kind: "stale-epoch-followed", got: restored?.lifetimeProbes?.[0] });
+    const reacquired = restored?.lifetimeProbes?.[1];
+    if (!reacquired || reacquired.particle.id !== 0 || reacquired.lifetime.lifetime !== serial) stressFailures.push({ cycle, kind: "reacquire-drift", got: reacquired });
+    if ((cycle + 1) % 10 === 0) { console.log(`PIN_STRESS_PROGRESS ${cycle + 1}/${stressCycles} cycles, failures so far: ${stressFailures.length}`); save(); }
+  }
+  if (stressFailures.length) throw new Error("Pin/follow stress failures: " + JSON.stringify(stressFailures.slice(0, 5)));
+  report.sections.pinFollowStress = { cycles: stressCycles, assertionsPerCycle: ["current resolves", "unborn serial rejected", "saturated rejected", "vacant rejected", "no sample drift", "dead rejected", "stale epoch rejected", "reacquire stable"], failures: [] };
+  ok("pin-follow-stress-50-cycles");
+
   console.log("INSPECTION_VERIFY_OK " + JSON.stringify(report.sections, null, 2));
 } catch (error) {
   report.failures.push(String(error && error.stack || error));

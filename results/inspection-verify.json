@@ -1,0 +1,625 @@
+{
+  "schema": 1,
+  "sha": "412adc2a8bc2ebe7fdf9e832d4085659ade6cf4f",
+  "host": "MAXPC",
+  "gpu": "NVIDIA GeForce RTX 5090, 621.14, 32607 MiB",
+  "started": "2026-12-06T00:39:26.551Z",
+  "sections": {
+    "overlay": {
+      "tickLabel": "Sensor sample · tick 1 · selected individual #1",
+      "coeffCount": "80 effective coefficients",
+      "coeffRows": 10
+    },
+    "sensor-overlay-ui": "pass",
+    "sensor-overlay-hide": "pass",
+    "livePin": {
+      "pinnedText": "Pinned lifetime #205522:1",
+      "follow": true,
+      "liveSensorSamples": true
+    },
+    "live-pin-follow-sampling": "pass",
+    "pin-release-reacquire": "pass",
+    "pinDeath": {
+      "status": "Pinned lifetime ended or no longer exists. The replacement slot was not followed."
+    },
+    "pinned-lifetime-death": "pass",
+    "sensorGeometry": {
+      "first": {
+        "id": 0,
+        "tick": 12,
+        "position": [
+          0,
+          0,
+          0.23999977111816406
+        ],
+        "cohort": 0,
+        "velocity": [
+          0,
+          0,
+          0.019999999552965164
+        ],
+        "localRate": 1,
+        "force": [
+          0,
+          0,
+          0
+        ],
+        "authoredRule": true,
+        "strafe": [
+          0,
+          0,
+          0
+        ],
+        "sensorScaling": 19.427499771118164,
+        "taps": [
+          {
+            "label": "Left",
+            "position": [
+              0.01414213515818119,
+              0.002769032260403037,
+              0.2538681626319885
+            ],
+            "density": 7.092485247994773e-7,
+            "signal": [
+              0,
+              0,
+              0.0013007534435018897
+            ]
+          },
+          {
+            "label": "Right",
+            "position": [
+              -0.01414213515818119,
+              0.002769032260403037,
+              0.2538681626319885
+            ],
+            "density": 7.092485247994773e-7,
+            "signal": [
+              0,
+              0,
+              0.0013007534435018897
+            ]
+          },
+          {
+            "label": "Up",
+            "position": [
+              0,
+              0.01663742959499359,
+              0.2510991394519806
+            ],
+            "density": 8.619561526757025e-7,
+            "signal": [
+              0,
+              0,
+              0.0015808172756806016
+            ]
+          },
+          {
+            "label": "Down",
+            "position": [
+              0,
+              -0.01109936460852623,
+              0.25663718581199646
+            ],
+            "density": 4.821382617592462e-7,
+            "signal": [
+              0,
+              0,
+              0.0008842357783578336
+            ]
+          }
+        ],
+        "rule": [
+          {
+            "frequency": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "amplitude": [
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "frequency": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "amplitude": [
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "frequency": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "amplitude": [
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "frequency": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "amplitude": [
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "frequency": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "amplitude": [
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "frequency": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "amplitude": [
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "frequency": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "amplitude": [
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "frequency": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "amplitude": [
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "frequency": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "amplitude": [
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "frequency": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "amplitude": [
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      "second": {
+        "id": 1,
+        "tick": 12,
+        "position": [
+          0.3999999761581421,
+          0,
+          0.23999977111816406
+        ],
+        "cohort": 1,
+        "velocity": [
+          0,
+          0,
+          0.019999999552965164
+        ],
+        "localRate": 1,
+        "force": [
+          0,
+          0,
+          0
+        ],
+        "authoredRule": true,
+        "strafe": [
+          0,
+          0,
+          0
+        ],
+        "sensorScaling": 9.713749885559082,
+        "taps": [
+          {
+            "label": "Left",
+            "position": [
+              0.42121317982673645,
+              0.004153548739850521,
+              0.26080235838890076
+            ],
+            "density": 0,
+            "signal": [
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "label": "Right",
+            "position": [
+              0.37878677248954773,
+              0.004153548739850521,
+              0.26080235838890076
+            ],
+            "density": 0,
+            "signal": [
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "label": "Up",
+            "position": [
+              0.3999999761581421,
+              0.024956144392490387,
+              0.25664880871772766
+            ],
+            "density": 1.7415246134078188e-7,
+            "signal": [
+              0,
+              0,
+              0.00015961610188242048
+            ]
+          },
+          {
+            "label": "Down",
+            "position": [
+              0.3999999761581421,
+              -0.016649046912789345,
+              0.26495590806007385
+            ],
+            "density": 0,
+            "signal": [
+              0,
+              0,
+              0
+            ]
+          }
+        ],
+        "rule": [
+          {
+            "frequency": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "amplitude": [
+              0,
+              1,
+              0,
+              0
+            ]
+          },
+          {
+            "frequency": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "amplitude": [
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "frequency": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "amplitude": [
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "frequency": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "amplitude": [
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "frequency": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "amplitude": [
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "frequency": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "amplitude": [
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "frequency": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "amplitude": [
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "frequency": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "amplitude": [
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "frequency": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "amplitude": [
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          {
+            "frequency": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "amplitude": [
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        ]
+      }
+    },
+    "sensor-probe-acceptance": "pass",
+    "lifetimeIdentity": {
+      "observed": {
+        "particle": {
+          "distance": 1,
+          "id": 0,
+          "cohort": 0,
+          "position": [
+            -0.2999999523162842,
+            0,
+            -0.3799999952316284
+          ],
+          "velocity": [
+            0,
+            0,
+            0.019999999552965164
+          ],
+          "hue": 0.015231948345899582
+        },
+        "lifetime": {
+          "slotId": 0,
+          "lifetime": 3,
+          "parentSlotId": null,
+          "parentLifetime": null,
+          "generation": 0,
+          "energyUnits": 32768,
+          "metabolicActivity": 1
+        }
+      },
+      "rejected": [
+        null,
+        null,
+        null
+      ],
+      "replay": [
+        null,
+        {
+          "particle": {
+            "distance": 1,
+            "id": 0,
+            "cohort": 0,
+            "position": [
+              -0.2999999523162842,
+              0,
+              -0.3799999952316284
+            ],
+            "velocity": [
+              0,
+              0,
+              0.019999999552965164
+            ],
+            "hue": 0.015231948345899582
+          },
+          "lifetime": {
+            "slotId": 0,
+            "lifetime": 3,
+            "parentSlotId": null,
+            "parentLifetime": null,
+            "generation": 0,
+            "energyUnits": 32768,
+            "metabolicActivity": 1
+          }
+        }
+      ],
+      "death": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "lifetime-identity-rejections": "pass",
+    "overlayCrossCheck": {
+      "tolerance": "exact string equality at displayed precision",
+      "cases": [
+        {
+          "population": "sparse",
+          "cameraDistance": 1.5,
+          "pickedId": 1,
+          "tick": "Sensor sample · tick 0 · selected individual #1",
+          "mismatches": []
+        },
+        {
+          "population": "sparse",
+          "cameraDistance": 3.15,
+          "pickedId": 1,
+          "tick": "Sensor sample · tick 0 · selected individual #1",
+          "mismatches": []
+        },
+        {
+          "population": "sparse",
+          "cameraDistance": 8,
+          "pickedId": 1,
+          "tick": "Sensor sample · tick 0 · selected individual #1",
+          "mismatches": []
+        },
+        {
+          "population": "dense",
+          "cameraDistance": 1.5,
+          "pickedId": 68,
+          "tick": "Sensor sample · tick 0 · selected individual #68",
+          "mismatches": []
+        },
+        {
+          "population": "dense",
+          "cameraDistance": 3.15,
+          "pickedId": 68,
+          "tick": "Sensor sample · tick 0 · selected individual #68",
+          "mismatches": []
+        },
+        {
+          "population": "dense",
+          "cameraDistance": 8,
+          "pickedId": 729,
+          "tick": "Sensor sample · tick 0 · selected individual #729",
+          "mismatches": []
+        }
+      ]
+    },
+    "overlay-reference-cross-check": "pass",
+    "pinFollowStress": {
+      "cycles": 50,
+      "assertionsPerCycle": [
+        "current resolves",
+        "unborn serial rejected",
+        "saturated rejected",
+        "vacant rejected",
+        "no sample drift",
+        "dead rejected",
+        "stale epoch rejected",
+        "reacquire stable"
+      ],
+      "failures": []
+    },
+    "pin-follow-stress-50-cycles": "pass"
+  },
+  "failures": [],
+  "browser": "158.0.4370.61",
+  "adapter": {
+    "description": ""
+  }
+}
