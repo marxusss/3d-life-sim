@@ -1,0 +1,11 @@
+{
+  "gpu": "NVIDIA GeForce RTX 5090, 621.14",
+  "sha": "7a652f0ba2b70cea3dc3ca3fa8bac168e5b04495",
+  "browser": "158.0.4370.61",
+  "pinnedText": "Pinned lifetime #205522:1",
+  "shots": [
+    "sensor-overlay.png",
+    "sensor-coefficients.png",
+    "pinned-follow.png"
+  ]
+}

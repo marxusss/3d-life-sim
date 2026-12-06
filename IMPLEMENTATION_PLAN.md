@@ -392,3 +392,32 @@ its acceptance coverage. Verified on MAXPC (RTX 5090, Edge headless, real WebGPU
 
 Checks run on the rebased tree: `pnpm exec tsc --noEmit` clean, `pnpm test` 348/348,
 `pnpm build` green, and `e2e/evolution-webgpu.spec.ts` 6/6 against the built app on the RTX 5090.
+
+### Round 2 — Inspection continuation (2026-12-06, I2 raw-readback cross-check and I3 full suite)
+
+Verified on MAXPC (RTX 5090, driver 621.14, Edge 158 headless WebGPU), on top of origin/main 82088bf.
+
+- I2: `RealtimeGpuSim3d.readSensorProbeRaw` exposes the raw 128-float sensor probe payload through
+  `window.__lifesimReadSensorRaw`; `scripts/inspection-verify.mjs` decodes it independently on the CPU
+  and compares it, at displayed precision, with every overlay DOM value (density table rows, per-tap
+  density bar labels, rule force, strafe, and all ten coefficient rows) at camera distances 1.5 / 3.15 /
+  8 over sparse (3) and dense (2001) populations. Six cases, zero mismatches. Density labels now carry
+  `sensor-density-label-<Tap>` testids.
+- I2: 50-cycle pin/follow restore stress. Each cycle asserts the current lifetime resolves without
+  drift, while unborn serials, the saturated 0xffffffff serial, vacant slots, dead lifetimes, stale
+  epochs across a snapshot round trip and slot reuse are all rejected, and a re-pinned identity stays
+  stable. 50/50 cycles clean.
+- I3: full Playwright suite (44 tests, both projects) on the merged head. 43/44 in one run with a
+  single transient `ERR_CONNECTION_REFUSED` on `randomize.spec.ts:25` (the preview server blipped and
+  Playwright restarted it mid-run); that spec then passed 3/3 standalone, so all 44 tests are green.
+  Two stale round-1 specs were corrected against other lanes' UI changes: `public-app.spec.ts`
+  "renders one control row per mode setting" now checks the pointer-tool button palette (the Pointer
+  Tool slider row became a palette in 5028bd8) and `randomize.spec.ts` expects 15 randomize sections
+  (10 sections grew to 15 across the editor and evolution lanes). Neither is an inspection regression.
+- I3: visible overlay-state evidence in `results/overlay-shots/` (sensor rays, density bars and labels,
+  velocity vector, selected individual, expanded 80-coefficient readout, pinned-follow with live
+  samples), produced by `scripts/inspection-overlay-shots.mjs`.
+- Environment note: the Vite preview server died mid-suite in several runs (~60-120 s lifetime,
+  independent of server type; a plain `python -m http.server` died the same way). Playwright restarted
+  it once and recovered. Treated as host flakiness, not an app regression; the reported suite result
+  is the run that completed.

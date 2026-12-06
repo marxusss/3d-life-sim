@@ -29,7 +29,7 @@ test("randomize actions keep the panel compact", async ({ page }) => {
 
   const rows = page.locator("#control-panel .control-row.has-randomize");
   expect(await rows.count()).toBeGreaterThan(50);
-  await expect(page.locator(".section-randomize")).toHaveCount(10);
+  await expect(page.locator(".section-randomize")).toHaveCount(15);
 
   const layout = await page.evaluate(() => {
     const panel = document.querySelector("#control-panel");
