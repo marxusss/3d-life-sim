@@ -421,3 +421,30 @@ Verified on MAXPC (RTX 5090, driver 621.14, Edge 158 headless WebGPU), on top of
   independent of server type; a plain `python -m http.server` died the same way). Playwright restarted
   it once and recovered. Treated as host flakiness, not an app regression; the reported suite result
   is the run that completed.
+
+### Round 2 — Evolution E2 (2026-12-06, wt2-evolution)
+
+Energy accounting is now exact at the shader level: a run-scoped hi/lo `atomic<u32>`
+ledger (`@binding(16)`) books gross created energy (respawn credits, headroom-clamped
+food replenishment, regional growth) and burned energy (`min(stored, drain)`), with
+per-add carry from the `atomicAdd` prev value; `energyUnits + foodUnits - baseline
+- created + burned` equals respawn credits exactly (verified 0 residual per tick and
+across the whole sweep). One accounting bug found in verification: net-delta ledgering
+hid regrowth inside voxels that ate more than they regrew; replenishment is now
+ledgered gross.
+
+Measured E2 evidence in `reports/evolution-evidence/evolution-sweep.json`:
+- **Predation x differentiation sweep** (3x3, 512 particles, 120 ticks, deterministic
+  golden-angle mixed-cluster seeding, identity-based cohort tracking because the sim
+  sorts slots every 16 steps): surviving prey 64/55/50 at predationRate 0/0.25/1
+  (threshold 0), predator energy 629K -> 996K -> 996K; thresholds 0.5/0.9 fully
+  specialize with no net predation gain; residual 0 in all 9 cases.
+- **Contact-bond stress at capacity**: 8192 particles in a radius-0.12 cluster;
+  formation peaks at 426 bonds; rupture run peaks 2764, settles 1668 (1096 ruptured);
+  double-run formation is bit-identical (deterministic).
+- **Pheromone-channel A/B**: combined rules reproduce each alone branch exactly
+  (maxAbsDiff 0 on both channels); idle channels empty.
+- `liveWorldPreserved: true` for all three lab runs.
+
+Checks on the rebased tree: `pnpm exec tsc --noEmit` clean, `pnpm test` 351/351,
+`pnpm build` green, `e2e/evolution-webgpu.spec.ts` 9/9 (msedge headless, RTX 5090).
