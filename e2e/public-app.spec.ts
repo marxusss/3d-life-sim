@@ -122,8 +122,9 @@ test("shows an unclipped hint when hovering every Motion and Emergent control la
   expect(viewport).not.toBeNull();
 
   for (const sectionTitle of ["Motion", "Emergent Behaviors"]) {
+    // Exact title match: "Motion audio" also starts with "Motion".
     const section = page.locator("#control-panel > details").filter({
-      has: page.locator("summary", { hasText: sectionTitle })
+      has: page.locator("summary").filter({ hasText: new RegExp(`^${sectionTitle}$`) })
     });
     await expect(section).toHaveCount(1);
     if (!await section.evaluate((element) => (element as HTMLDetailsElement).open)) {
