@@ -29,6 +29,9 @@ test("randomize actions keep the panel compact", async ({ page }) => {
 
   const rows = page.locator("#control-panel .control-row.has-randomize");
   expect(await rows.count()).toBeGreaterThan(50);
+  // 15 randomize sections = the current ControlGroup count. This fixture was authored when the
+  // panel had 10 groups; World forces, Cohort genotypes, World snapshots, Resource metabolism
+  // and Evolution laboratory groups were added afterwards.
   await expect(page.locator(".section-randomize")).toHaveCount(15);
 
   const layout = await page.evaluate(() => {

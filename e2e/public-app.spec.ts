@@ -109,9 +109,8 @@ test("runs microphone analysis entirely in the browser", async ({ page }) => {
 });
 
 test("renders one control row per mode setting", async ({ page }) => {
-  // Pointer Tool is a button palette (role=group) rather than a slider row since the
-  // world-editor controls rework; the remaining mode settings keep one caption each.
-  await expect(page.locator("#control-panel .pointer-tool-palette")).toHaveCount(1);
+  // The pointer tool is a button palette inside the Interact group, not a captioned slider row.
+  await expect(page.locator('.pointer-tool-palette[aria-label="Pointer tool"]')).toHaveCount(1);
   for (const label of ["Domain Shape", "Spawn Layout", "Boundary", "Orient"]) {
     const labels = page.locator("#control-panel .slider-caption", { hasText: new RegExp(`^${label}$`) });
     await expect(labels, label).toHaveCount(1);
