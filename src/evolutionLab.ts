@@ -132,7 +132,7 @@ export function sanitizeSweepExperiment(input: SweepExperiment): SweepExperiment
 
 export function sweepConfig(s: SweepExperiment): LiveGpu3dConfig {
   return { ...defaultLiveGpu3dConfig, seed: s.seed, width: 32, height: 32, depth: 32, particleCount: s.particleCount, cohorts: 2, initialPopulationFraction: 0, worldForces: [], hazardRate: 0, recycleEnabled: false,
-    metabolism: { ...defaultMetabolism, enabled: true, initialFood: s.initialFood, initialEnergy: 0.5, basalCost: 0.02, movementCost: 0.05, intake: 0.1, replenishment: s.replenishment, diffusion: 0, reproduction: false, predationRange: 0.25, differentiationHysteresis: s.hysteresis } };
+    metabolism: { ...defaultMetabolism, enabled: true, initialFood: s.initialFood, initialEnergy: 0.5, basalCost: 0.02, movementCost: 0.05, intake: 0.02, replenishment: s.replenishment, diffusion: 0, reproduction: false, predationRange: 0.25, differentiationHysteresis: s.hysteresis } };
 }
 
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
@@ -145,22 +145,25 @@ export function seedPredationWorld(state: WorldState, s: SweepExperiment): void 
   state.particles.fill(0);
   for (let i = 3; i < state.particles.length; i += PARTICLE_STRIDE) state.particles[i] = -1;
   m.energy.fill(0); lineage.fill(0); activity.fill(0); m.genome?.fill(0); m.contacts?.fill(0);
+  // One mixed cluster: predators and prey interleave inside a single golden-angle ball so
+  // encounters within predationRange actually happen (static velocities, no pursuit forces).
   let n = 0;
-  const place = (cohort: number, count: number, radius: number, energyUnits: number) => {
+  const place = (cohort: number, count: number, energyUnits: number, offset: number) => {
     for (let k = 0; k < count && n < s.particleCount; k++) {
       const id = state.ids[n];
-      const y = count === 1 ? 0 : 1 - (2 * (k + 0.5)) / count;
-      const ring = Math.sqrt(Math.max(0, 1 - y * y));
-      const theta = GOLDEN_ANGLE * k + cohort * 0.7;
-      state.particles.set([radius * ring * Math.cos(theta), radius * y, radius * ring * Math.sin(theta), cohort, 0, 0, 0, 0], n * PARTICLE_STRIDE);
+      const t = (k + 0.5) / count;
+      const r = 0.3 * Math.cbrt(t);
+      const theta = GOLDEN_ANGLE * (k + offset);
+      const phi = Math.acos(1 - 2 * t);
+      state.particles.set([r * Math.sin(phi) * Math.cos(theta), r * Math.sin(phi) * Math.sin(theta), r * Math.cos(phi), cohort, 0, 0, 0, 0], n * PARTICLE_STRIDE);
       m.energy[id] = Math.round(energyUnits * RESOURCE_UNIT);
       lineage[id * LINEAGE_WORDS] = n + 1;
       activity[id] = ACTIVITY_UNIT;
       n++;
     }
   };
-  place(0, s.predatorCount, 0.55, 0.6);
-  place(1, s.preyCount, 0.8, 0.4);
+  place(0, s.predatorCount, 0.6, 0);
+  place(1, s.preyCount, 0.4, s.predatorCount);
   state.previousParticles.set(state.particles);
 }
 
@@ -226,10 +229,12 @@ export async function runPredationDifferentiationSweep(input: SweepExperiment, c
     seedPredationWorld(checkpoint, settings);
     const seeded = { ...checkpoint, particles: new Float32Array(checkpoint.particles), previousParticles: new Float32Array(checkpoint.previousParticles) };
     const baselineUnits = stateUnitSum(seeded);
+    // Classify by identity, not slot: the sim sorts particles every SORT_INTERVAL_STEPS,
+    // so slot positions permute while identities stay stable.
     const initialCohort = new Map<number, number>();
     for (let slot = 0; slot < seeded.ids.length; slot++) {
       const cohort = seeded.particles[slot * PARTICLE_STRIDE + 3];
-      if (cohort >= 0) initialCohort.set(slot, cohort >= 0.5 ? 1 : 0);
+      if (cohort >= 0) initialCohort.set(seeded.ids[slot], cohort >= 0.5 ? 1 : 0);
     }
     const cases: SweepCase[] = [];
     for (const predationRate of settings.predationRates) {
@@ -245,8 +250,9 @@ export async function runPredationDifferentiationSweep(input: SweepExperiment, c
           for (let slot = 0; slot < state.ids.length; slot++) {
             const cohort = state.particles[slot * PARTICLE_STRIDE + 3];
             if (cohort < 0) continue;
-            const energy = state.metabolism!.energy[slot];
-            const initial = initialCohort.get(slot);
+            const id = state.ids[slot];
+            const energy = state.metabolism!.energy[id];
+            const initial = initialCohort.get(id);
             const inCohort1 = cohort >= 0.5;
             if (initial === 1) {
               if (inCohort1) { preyInCohort1++; preyEnergyUnits += energy; } else { preyInCohort0++; preyEnergyUnits += energy; }
