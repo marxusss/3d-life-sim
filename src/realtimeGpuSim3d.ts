@@ -3401,6 +3401,17 @@ export class RealtimeGpuSim3d {
   }
 
   async inspectParticleSensors(id: number): Promise<ParticleSensorReading | null> {
+    const data = await this.readSensorProbeFloats(id);
+    return data ? decodeSensorReading(id,this.timestep,data) : null;
+  }
+
+  /** Raw sensor probe payload (SENSOR_PROBE_FLOATS words) for independent decoding and cross-checks. */
+  async readSensorProbeRaw(id: number): Promise<number[] | null> {
+    const data = await this.readSensorProbeFloats(id);
+    return data ? Array.from(data) : null;
+  }
+
+  private async readSensorProbeFloats(id: number): Promise<Float32Array | null> {
     const device = this.device;
     if (!device || !Number.isInteger(id) || id < 0 || id >= this.config.particleCount || !this.ruleBuffer || !this.fieldBuffers[this.readIndex]) return null;
     const genomes=!!this.metabolism?.behavioralGenomesActive,key=String(genomes);
@@ -3440,7 +3451,7 @@ export class RealtimeGpuSim3d {
       }
       pass.end();
       device.queue.submit([encoder.finish()]);
-      return decodeSensorReading(id,this.timestep,await this.readBackF32(output,SENSOR_PROBE_FLOATS));
+      return await this.readBackF32(output,SENSOR_PROBE_FLOATS);
     } finally { output.destroy();target.destroy(); }
   }
 

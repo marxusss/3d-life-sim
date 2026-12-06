@@ -203,6 +203,7 @@ declare global {
     __lifesimTimelineSeek?: (frame: number) => Promise<number>;
     __lifesimSetCameraOrbit?: (pose: { yaw: number; pitch: number; distance: number; panX?: number; panY?: number }) => void;
     __lifesimSetPlaying?: (playing: boolean) => void;
+    __lifesimReadSensorRaw?: (id: number) => Promise<number[] | null>;
     __lifesimSetRenderControl?: (patch: Partial<RenderControls>) => void;
     __lifesimSetSplatPrepass?: (enabled: boolean) => void;
     __lifesimSetComputeSplat?: (enabled: boolean) => void;
@@ -2001,6 +2002,12 @@ export function App() {
       setPlaying(nextPlaying);
     };
     return () => { delete window.__lifesimSetPlaying; };
+  }, []);
+
+  // Inspection cross-check hook: raw sensor probe payload for independent CPU decoding.
+  useEffect(() => {
+    window.__lifesimReadSensorRaw = async (id: number) => liveRendererRef.current.readSensorProbeRaw(id);
+    return () => { delete window.__lifesimReadSensorRaw; };
   }, []);
 
   useEffect(() => {
