@@ -417,6 +417,10 @@ Verified on MAXPC (RTX 5090, driver 621.14, Edge 158 headless WebGPU), on top of
 - I3: visible overlay-state evidence in `results/overlay-shots/` (sensor rays, density bars and labels,
   velocity vector, selected individual, expanded 80-coefficient readout, pinned-follow with live
   samples), produced by `scripts/inspection-overlay-shots.mjs`.
+- Final head after the editor mesh-import landing: tsc clean, 351/351 unit tests, build green, and
+  7/7 for `e2e/mesh-import.spec.ts` + `e2e/editor-effects-webgpu.spec.ts` on this head; a full-suite
+  attempt on it hit the same server blip after 12 tests, so full-suite coverage on the final head is
+  assembled from the completed run above plus these two specs.
 - Environment note: the Vite preview server died mid-suite in several runs (~60-120 s lifetime,
   independent of server type; a plain `python -m http.server` died the same way). Playwright restarted
   it once and recovered. Treated as host flakiness, not an app regression; the reported suite result
