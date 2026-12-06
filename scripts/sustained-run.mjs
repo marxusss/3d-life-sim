@@ -12,10 +12,16 @@ import { dirname, resolve } from "node:path";
 const output = resolve(process.argv[2] ?? `results/sustained-run-${Date.now()}.json`);
 const port = Number(process.env.LIFESIM_SUSTAINED_PORT ?? 4349);
 const url = "http://127.0.0.1:" + port;
-const durationMs = 300_000;
+const durationMs = Number(process.env.LIFESIM_DURATION_MS ?? 300_000);
 const sampleEveryMs = 5_000;
 const windowMs = 1_000;
-const density = { name: "dense", particles: 524288, volume: 128 };
+// Sustained workload is configurable for stress runs (defaults keep the 5-minute dense baseline).
+const density = {
+  name: process.env.LIFESIM_DENSITY_NAME ?? "dense",
+  particles: Number(process.env.LIFESIM_PARTICLES ?? 524288),
+  volume: Number(process.env.LIFESIM_VOLUME ?? 128)
+};
+const rayRes = Number(process.env.LIFESIM_RAY_RES ?? 1080);
 
 const report = {
   schema: 1, kind: "sustained-run",
@@ -46,8 +52,8 @@ try {
   await page.waitForFunction(() => window.__lifesimDiagnostics()?.renderer?.renderer === "webgpu-live-3d" || window.__lifesimDiagnostics()?.rendererStartupError, null, { timeout: 180000 });
   const startupError = await page.evaluate(() => window.__lifesimDiagnostics()?.rendererStartupError);
   if (startupError) throw new Error("Renderer startup failed: " + startupError);
-  await page.evaluate(() => window.__lifesimSetRenderControl({ rayResolution: 1080 }));
-  await page.waitForFunction(() => window.__lifesimDiagnostics()?.renderer?.renderResolution?.[1] === 1080, null, { timeout: 15000 });
+  await page.evaluate(r => window.__lifesimSetRenderControl({ rayResolution: r }), rayRes);
+  await page.waitForFunction(r => window.__lifesimDiagnostics()?.renderer?.renderResolution?.[1] === r, rayRes, { timeout: 15000 });
   await page.evaluate(() => window.__lifesimSetPlaying(true));
   await page.waitForFunction(() => window.__lifesimDiagnostics()?.playing === true);
 
