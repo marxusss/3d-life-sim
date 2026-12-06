@@ -13,6 +13,13 @@ const fields = [
   { key: "replenishment", label: "Food replenishment", min: 0, max: 1, step: 0.01 }
 ] as const;
 
+// Grouping for the lab settings: three labelled fieldsets instead of one flat stack of inputs.
+const FIELD_GROUPS: { label: string; keys: (typeof fields)[number]["key"][] }[] = [
+  { label: "Experiment", keys: ["seed", "ticks", "sampleEvery"] },
+  { label: "Mutation", keys: ["mutationA", "mutationB", "magnitude"] },
+  { label: "Resources", keys: ["initialFood", "replenishment"] }
+];
+
 export function EvolutionLabPanel({ run }: Props) {
   const [settings, setSettings] = useState(defaultEvolutionExperiment);
   const [result, setResult] = useState<EvolutionComparison | null>(null);
@@ -30,7 +37,14 @@ export function EvolutionLabPanel({ run }: Props) {
   const maxPopulation = Math.max(1, ...rows.flatMap(trial => trial.samples.map(s => s.population)));
   return <div data-testid="evolution-lab">
     <p>Isolated GPU comparison: 16 identical founders, 1,024 slots, 32³ food grid. Both branches start from the same checkpoint. Only mutation probability differs. The live world is not edited.</p>
-    {fields.map(field => <label key={field.key}>{field.label}<input aria-label={field.label} data-testid={`lab-${field.key}`} type="number" min={field.min} max={field.max} step={field.step} disabled={busy} value={settings[field.key]} onChange={e => setSettings(s => ({ ...s, [field.key]: Number(e.target.value) }))} /></label>)}
+    {FIELD_GROUPS.map(group => (
+      <fieldset className="lab-fieldset" data-testid={`lab-group-${group.label.toLowerCase()}`} key={group.label}>
+        <legend>{group.label}</legend>
+        {fields.filter(field => group.keys.includes(field.key)).map(field => (
+          <label key={field.key}>{field.label}<input aria-label={field.label} data-testid={`lab-${field.key}`} type="number" min={field.min} max={field.max} step={field.step} disabled={busy} value={settings[field.key]} onChange={e => setSettings(s => ({ ...s, [field.key]: Number(e.target.value) }))} /></label>
+        ))}
+      </fieldset>
+    ))}
     <button type="button" data-testid="run-evolution-lab" disabled={busy} onClick={() => void execute()}>{busy ? "Running isolated experiment" : "Run paired experiment"}</button>
     {error && <p role="alert">{error}</p>}
     {result && <div data-testid="evolution-lab-result">

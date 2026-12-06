@@ -320,6 +320,7 @@ type SavedUiState = {
   playing: boolean;
   overlay: boolean;
   viewLocked: boolean;
+  showWorldObjects: boolean;
   demoMode: boolean;
   frameCap: number;
   cameraOrbit: {
@@ -448,8 +449,11 @@ type SliderRegistryEntry = {
   min: number;
   max: number;
   step: number;
+  label: string;
   onChange: (value: number) => void;
 };
+
+type SliderTarget = { key: string; label: string; min: number; max: number; step: number };
 
 type SliderModulationContextValue = {
   expandedKey: string | null;
@@ -457,6 +461,7 @@ type SliderModulationContextValue = {
   midiStatus: MidiPanelStatus;
   midiLearningKey: string | null;
   register: (key: string, entry: SliderRegistryEntry | null) => void;
+  sliderTargets: SliderTarget[];
   setExpandedKey: (key: string | null) => void;
   updateConfig: (key: string, config: SliderModulationConfig) => void;
   startMidiLearn: (key: string) => void;
@@ -1297,6 +1302,8 @@ export function App() {
   const [playing, setPlaying] = useState(initialPlaying);
   const [timelineEnabled, setTimelineEnabled] = useState(pendingRestore?.settings.ui.timeline.enabled ?? false);
   const [overlay, setOverlay] = useState(pendingRestore?.settings.ui.overlay ?? false);
+  // Presentational only: hides world-object visuals and editor gizmos without touching physics.
+  const [showWorldObjects, setShowWorldObjects] = useState(pendingRestore?.settings.ui.showWorldObjects ?? true);
   const [dragMode, setDragMode] = useState<ViewportDragMode | null>(null);
   const [pointerTool, setPointerTool] = useState<PointerTool>("orbit");
   const [pointerStrength, setPointerStrength] = useState(defaultPointerStrength);
@@ -1375,6 +1382,7 @@ export function App() {
   const [audioMeters, setAudioMeters] = useState<Record<AudioBucket, number>>({ low: 0, mid: 0, high: 0 });
   const [audioLastFrame, setAudioLastFrame] = useState<AudioAnalysisFrame | null>(null);
   const [sliderModulations, setSliderModulations] = useState<SliderModulationSettings>(pendingRestore?.settings.audio.sliders ?? {});
+  const [sliderTargets, setSliderTargets] = useState<SliderTarget[]>([]);
   const [expandedSliderModulationKey, setExpandedSliderModulationKey] = useState<string | null>(null);
   const [midiStatus, setMidiStatus] = useState<MidiPanelStatus>(() => ({
     supported: typeof navigator.requestMIDIAccess === "function",
@@ -1434,6 +1442,7 @@ export function App() {
   const currentSavedUi = useMemo(() => buildSavedUiState({
     playing,
     overlay,
+    showWorldObjects,
     demoMode,
     frameCap,
     cameraOrbitEnabled: cameraOrbit,
@@ -1441,7 +1450,7 @@ export function App() {
     timelineEnabled,
     timeline,
     trackingControls
-  }), [cameraOrbit, cameraOrbitSpeed, demoMode, frameCap, overlay, playing, timeline, timelineEnabled, trackingControls]);
+  }), [cameraOrbit, cameraOrbitSpeed, demoMode, frameCap, overlay, playing, showWorldObjects, timeline, timelineEnabled, trackingControls]);
   const currentSavedAudio = useMemo(() => buildSavedAudioState({
     panel: audioPanel,
     sliders: sliderModulations
@@ -1494,6 +1503,7 @@ export function App() {
   const autoSaveUiRevision = useMemo(() => [
     playing,
     overlay,
+    showWorldObjects,
     demoMode,
     frameCap,
     cameraOrbit,
@@ -1504,7 +1514,7 @@ export function App() {
     timeline.playbackSpeed,
     timeline.playing,
     trackingControls
-  ], [playing, overlay, demoMode, frameCap, cameraOrbit, cameraOrbitSpeed, timelineEnabled, timeline.loopIn, timeline.loopOut, timeline.playbackSpeed, timeline.playing, trackingControls]);
+  ], [playing, overlay, showWorldObjects, demoMode, frameCap, cameraOrbit, cameraOrbitSpeed, timelineEnabled, timeline.loopIn, timeline.loopOut, timeline.playbackSpeed, timeline.playing, trackingControls]);
 
   const saveAutoSettings = useCallback(() => {
     if (!autoSavePolicy.write) return;
@@ -1709,6 +1719,9 @@ export function App() {
     } else {
       delete sliderRegistryRef.current[key];
     }
+    setSliderTargets(Object.entries(sliderRegistryRef.current)
+      .map(([targetKey, target]) => ({ key: targetKey, label: target.label, min: target.min, max: target.max, step: target.step }))
+      .sort((a, b) => a.label.localeCompare(b.label)));
   }, []);
 
   const updateSliderModulationConfig = useCallback((key: string, config: SliderModulationConfig) => {
@@ -1883,6 +1896,7 @@ export function App() {
     midiStatus,
     midiLearningKey,
     register: registerSliderForAudio,
+    sliderTargets,
     setExpandedKey: setExpandedSliderModulationKey,
     updateConfig: updateSliderModulationConfig,
     startMidiLearn,
@@ -1894,6 +1908,7 @@ export function App() {
     midiStatus,
     registerSliderForAudio,
     sliderModulations,
+    sliderTargets,
     startMidiLearn,
     updateSliderModulationConfig
   ]);
@@ -4201,7 +4216,7 @@ export function App() {
           onAuxClick={(event) => event.preventDefault()}
         />
         {inspectionMode && sensorReading && <ParticleSensorOverlay canvas={canvasRef} camera={cameraRef} reading={sensorReading} />}
-        {worldEditor && <WorldObjectOverlay canvas={canvasRef} camera={cameraRef} forces={liveConfig.worldForces ?? []} selected={liveConfig.worldForces?.some(item => item.id === selectedWorldForce) ? selectedWorldForce : liveConfig.worldForces?.[0]?.id ?? ""} select={setSelectedWorldForce} update={updateWorldForces} />}
+        {worldEditor && showWorldObjects && <WorldObjectOverlay canvas={canvasRef} camera={cameraRef} forces={liveConfig.worldForces ?? []} selected={liveConfig.worldForces?.some(item => item.id === selectedWorldForce) ? selectedWorldForce : liveConfig.worldForces?.[0]?.id ?? ""} select={setSelectedWorldForce} update={updateWorldForces} />}
         {pointerTool !== "orbit" ? (
           <div className="pointer-tool-hint" data-testid="pointer-tool-hint" role="status">
             <strong>{pointerToolLabel(pointerTool)}</strong>
@@ -4346,7 +4361,7 @@ export function App() {
 
         <ControlGroup title="World forces">
           <Checkbox label="World editor overlay" checked={worldEditor} onChange={setWorldEditor} testId="world-editor-checkbox" />
-          <WorldForcePanel forces={liveConfig.worldForces ?? []} cohorts={liveConfig.cohorts} showEditor={() => setWorldEditor(true)} selected={selectedWorldForce} select={setSelectedWorldForce} update={updateWorldForces} brushCenter={() => lastBrushPoint.current} />
+          <WorldForcePanel forces={liveConfig.worldForces ?? []} cohorts={liveConfig.cohorts} showEditor={() => setWorldEditor(true)} selected={selectedWorldForce} select={setSelectedWorldForce} update={updateWorldForces} brushCenter={() => lastBrushPoint.current} showObjects={showWorldObjects} onShowObjectsChange={setShowWorldObjects} />
         </ControlGroup>
         <ControlGroup title="Cohort genotypes">
           <CohortRulePanel cohorts={liveConfig.cohorts} selectedCohort={inspectionCohort} rules={liveConfig.cohortRules ?? []} defaults={liveConfig} measuredRule={sensorReading} update={cohortRules => updateLiveConfig({ cohortRules })} />
@@ -4666,7 +4681,12 @@ function AudioPanel(props: {
   onInputChange: (deviceId: string) => void;
   onChange: (panel: AudioPanelState) => void;
 }) {
+  const modulation = useContext(SliderModulationContext);
   const captureLive = props.capture.status === "running";
+  const selectedTarget = modulation?.sliderTargets.find(target => target.key === modulation.expandedKey) ?? null;
+  const selectedTargetConfig = selectedTarget && modulation
+    ? getSliderModulation(modulation.settings, selectedTarget.key, selectedTarget.min, selectedTarget.max)
+    : null;
   const captureStarting = props.capture.status === "starting";
   const captureUnsupported = props.capture.status === "unsupported";
   const selectedInput = props.capture.activeDeviceId ?? props.capture.devices[0]?.id ?? "";
@@ -4736,6 +4756,35 @@ function AudioPanel(props: {
           onChange={(event) => props.onChange({ ...props.panel, enabled: event.currentTarget.checked })}
         />
       </label>
+      <label className="audio-target-row">
+        <span>Drive slider</span>
+        <select
+          className="audio-target-select"
+          data-testid="audio-slider-target"
+          aria-label="Slider driven by the microphone"
+          value={modulation?.expandedKey ?? ""}
+          onChange={(event) => modulation?.setExpandedKey(event.currentTarget.value || null)}
+        >
+          <option value="">Choose a slider…</option>
+          {(modulation?.sliderTargets ?? []).map((target) => (
+            <option key={target.key} value={target.key}>{target.label}</option>
+          ))}
+        </select>
+      </label>
+      {selectedTarget && selectedTargetConfig && modulation ? (
+        <div className="audio-target-body">
+          <SliderModulationBody
+            modulationKey={selectedTarget.key}
+            config={selectedTargetConfig}
+            step={selectedTarget.step}
+            midiStatus={modulation.midiStatus}
+            midiLearning={modulation.midiLearningKey === selectedTarget.key}
+            onChange={(config) => modulation.updateConfig(selectedTarget.key, config)}
+            onMidiLearn={() => modulation.startMidiLearn(selectedTarget.key)}
+            onMidiCancel={modulation.cancelMidiLearn}
+          />
+        </div>
+      ) : null}
       <div className="audio-meter-grid">
         {audioBuckets.map((bucket) => (
           <div key={bucket} className="audio-meter" data-testid={`audio-meter-${bucket}`}>
@@ -4997,6 +5046,7 @@ function SliderImpl(props: { label: string; value: number; min: number; max: num
       min: effectiveMin,
       max: effectiveMax,
       step: props.step,
+      label: props.label,
       onChange: props.onChange
     });
     return () => modulation.register(modulationKey, null);
@@ -6028,6 +6078,7 @@ function renderControlsWithModulationRangeOverrides(
 function buildSavedUiState(value: {
   playing: boolean;
   overlay: boolean;
+  showWorldObjects: boolean;
   demoMode: boolean;
   frameCap: number;
   cameraOrbitEnabled: boolean;
@@ -6040,6 +6091,7 @@ function buildSavedUiState(value: {
     playing: value.playing,
     overlay: value.overlay,
     viewLocked: false,
+    showWorldObjects: value.showWorldObjects,
     demoMode: value.demoMode,
     frameCap: value.frameCap,
     cameraOrbit: {
@@ -6248,6 +6300,7 @@ function sanitizeSavedUiState(value: unknown, fallbackPlaying = false): SavedUiS
     playing,
     overlay: typeof source.overlay === "boolean" ? source.overlay : false,
     viewLocked: false,
+    showWorldObjects: typeof source.showWorldObjects === "boolean" ? source.showWorldObjects : true,
     demoMode: typeof source.demoMode === "boolean" ? source.demoMode : false,
     frameCap: clamp(finiteNumber(source.frameCap, 60), 0, 120),
     cameraOrbit: {

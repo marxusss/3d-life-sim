@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import { ADD_CLUSTERS, MAX_WORLD_FORCES, MAX_PORTAL_COOLDOWN_TICKS, worldCohortFilter, isBoxWorldObject, isSolidWorldObject, isFoodRegion, worldForceKinds, type WorldForce, type WorldForceKind } from "./worldForces";
 
-export function WorldForcePanel({ forces, cohorts, selected, select, update, brushCenter, showEditor }: { forces: WorldForce[]; cohorts: number; selected: string; select: (id: string) => void; update: (next: WorldForce[]) => void; brushCenter: () => [number, number, number] | null; showEditor: () => void }) {
+export function WorldForcePanel({ forces, cohorts, selected, select, update, brushCenter, showEditor, showObjects, onShowObjectsChange }: { forces: WorldForce[]; cohorts: number; selected: string; select: (id: string) => void; update: (next: WorldForce[]) => void; brushCenter: () => [number, number, number] | null; showEditor: () => void; showObjects: boolean; onShowObjectsChange: (next: boolean) => void }) {
   const [placementMessage, setPlacementMessage] = useState("");
   const [meshBusy,setMeshBusy]=useState(false);
   const [meshFill,setMeshFill]=useState(true);
@@ -68,6 +68,7 @@ export function WorldForcePanel({ forces, cohorts, selected, select, update, bru
       <button type="button" disabled={meshBusy||forces.length>=MAX_WORLD_FORCES} onClick={()=>meshInput.current?.click()} data-testid="import-mesh">Import mesh collision</button>
       {meshBusy&&<button type="button" onClick={()=>{meshJob.current?.terminate();meshJob.current=null;setMeshBusy(false);setPlacementMessage("Mesh conversion canceled.");}}>Cancel conversion</button>}
       <label><input type="checkbox" checked={meshFill} onChange={event=>setMeshFill(event.target.checked)} disabled={meshBusy}/> Fill enclosed cavities</label>
+      <label data-testid="show-world-objects-label"><input type="checkbox" data-testid="show-world-objects" checked={showObjects} onChange={event=>onShowObjectsChange(event.target.checked)}/> Show objects &amp; gizmos</label>
     </div>
     <details className="mesh-help">
       <summary>Mesh import help</summary>

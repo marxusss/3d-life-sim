@@ -1306,3 +1306,53 @@ button.active {
 .editor-panel [data-testid="cohort-traits"] > div > label { grid-column: 1 / -1; }
 .editor-panel [data-testid="cohort-traits"] input[type="range"] { min-width: 0; width: 100%; }
 .app-shell.is-mobile .editor-panel button, .app-shell.is-mobile .pointer-tool-palette button { min-height: 44px; }
+
+/* round2-editor: evolution lab grouping, audio slider-target selector, world-object visibility. */
+.lab-fieldset {
+  margin: 0 0 10px;
+  padding: 8px 10px 10px;
+  min-width: 0;
+  border: 1px solid rgba(170, 223, 211, 0.16);
+  border-radius: 6px;
+}
+
+.lab-fieldset > legend {
+  padding: 0 4px;
+  color: #8fa5aa;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.lab-fieldset > label {
+  margin-top: 6px;
+}
+
+.lab-fieldset > label:first-of-type {
+  margin-top: 0;
+}
+
+.audio-target-row {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.audio-target-row > span {
+  color: #8fa5aa;
+}
+
+.audio-target-select {
+  min-width: 0;
+}
+
+.audio-target-body {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(170, 223, 211, 0.13);
+}
+
+.audio-target-body .slider-modulation-body {
+  margin-top: 0;
+}
