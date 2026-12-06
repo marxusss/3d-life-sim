@@ -214,6 +214,7 @@ The roadmap remains open. Verified foundations are not substitutes for these rem
 - Performance: exact rendering equivalence, wider repeated representative scene/zoom/density workloads, combined optimization winners, latency and memory/initialization measurements, and matched native Vulkan/D3D12/CUDA comparisons.
 - Inspection: complete lifetime-aware pin/follow across slot reuse, richer diagnostic overlays and sensor response visualization.
 - World editing: particle/cluster selection, move, duplicate and recolor workflows; general mesh import to bounded collision representations; automatic edit-level undo and persistent branch graph; timed portal cooldown, generalized filtering and independently controlled pheromone channels.
+- Audio-to-scene interaction: let the user assign a live audio band to a chosen scene/simulation slider, with adjustable output range/gain and attack/decay. Treat brightness as one optional target; acceptance requires the assigned control to measurably alter simulation behavior from live audio, not merely render brightness, plus UI and GPU/browser test evidence.
 - Evolution: separate inherited per-lifetime behavioral genomes, adaptive sensors and short-term memory, differentiation, arbitrary contact bond formation and rupture, and additional validated predator/prey and multigeneration experiments.
 
 Retain existing defaults and only advance main after exact source verification. Historical notes marked hardware pending are superseded by later verification sections when those sections explicitly cover the feature.
