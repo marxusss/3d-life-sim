@@ -461,3 +461,27 @@ Measured E2 evidence in `reports/evolution-evidence/evolution-sweep.json`:
 
 Checks on the rebased tree: `pnpm exec tsc --noEmit` clean, `pnpm test` 351/351,
 `pnpm build` green, `e2e/evolution-webgpu.spec.ts` 9/9 (msedge headless, RTX 5090).
+
+### Round 2 — Integration audit (V1, 2026-12-06, wt2-editor)
+
+Independent audit of merged `main` at `7a9cebd`, verified on MAXPC RTX 5090 (headless Edge hardware
+WebGPU): `tsc --noEmit` clean, 351/351 unit tests, production build, and one clean non-overlapping
+`pnpm check:all` with the full Playwright suite **55/55** (4.0 m, EXIT=0, no server blip, no retries).
+
+- Defaults unchanged: `src/gpuSim3d.ts`, `src/livePresets.ts` and `Presets/` are byte-identical to
+  the shared base `8484167`; the only shared-file drift in that set is the one-line Pointer-Tool
+  hint refresh (`8e5a0df`).
+- No lane disabled another: all 19 commit hashes cited across the four lane reports are ancestors
+  of `7a9cebd`, and the 55-test suite exercises every lane's user-visible surface on the merged head.
+- Roadmap claims trace to committed evidence: `benchmarks/results/rtx5090-*.json` (performance),
+  `results/inspection-verify.json` + `results/overlay-shots/` (inspection),
+  `reports/evolution-evidence/*.json` (evolution), and the editor e2e specs + `worldForceUndo.test.ts`.
+- Prior-head flakiness record: 54/55 (transient preview-server `ERR_CONNECTION_REFUSED`), 54/55
+  (self-inflicted `test-results/` artifact collision between two overlapping runs), and a
+  user-stopped 17/17 partial — all host/coordination level, superseded by the clean 55/55 final run.
+- Coverage gaps: single-run 55/55 only on the final head; P3 native comparison not started (out of
+  scope); measured effective-rule cloning untested at unit level; GPU-side memory unmeasurable from
+  the page; adapter `description` empty in `inspection-verify.json` (vendor-level `nvidia` evidence
+  committed instead).
+
+No cross-lane app defect was found; docs-only change. Report: `reports/round2-integration.md`.
