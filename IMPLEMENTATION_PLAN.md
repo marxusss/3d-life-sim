@@ -486,3 +486,21 @@ WebGPU): `tsc --noEmit` clean, 351/351 unit tests, production build, and one cle
   committed instead).
 
 No cross-lane app defect was found; docs-only change. Report: `reports/round2-integration.md`.
+
+
+### Round 2 — Editor: UI pass 3 (2026-12-06)
+
+- Drawer-scroll regression e2e pins that opening the Evolution laboratory section grows the
+  reachable scroll content and keeps every lab control reachable (desktop + Pixel 7). Verified
+  present on 4ac5a69; pinned by e2e/evolution-lab-scroll.spec.ts.
+- Evolution Laboratory settings group into Experiment / Mutation / Resources fieldsets.
+- Audio panel "Drive slider" select + inline band/range body expose microphone mapping without
+  clicking slider labels; registry entries carry labels; existing mapping behaviour unchanged.
+- World forces "Show objects & gizmos" toggle (default ON, autosave-persisted) hides overlay and
+  gizmos only; regression e2e proves configuration and a seeded probe measurement are identical
+  across the toggle.
+- Motion audio opt-in panel (Start/Stop, mute, volume, equilibrium/voice status) over the
+  sibling motion-audio engine (ec51b6b), driven by a 4 Hz bounded telemetry readback via
+  src/motionTelemetry.ts. Mute/volume persist; enabled stays gesture-only.
+- Verified: tsc clean, 378/378 unit tests, build green; full hardware Playwright suite after
+  engine integration (see reports/round2-editor.md pass 3 for the final count).
