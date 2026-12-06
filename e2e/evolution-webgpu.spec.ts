@@ -17,7 +17,8 @@ type ProbeResult = {
   activeAfter: number;
   paintedCohortCount: number;
   pheromoneTotals?: number[];
-  metabolismStats?: { energyUnits: number; energized: number; descendants: number; maxGeneration: number };
+  contactBondCount?: number;
+  metabolismStats?: { energyUnits: number; foodUnits: number; energized: number; descendants: number; maxGeneration: number; ledgerCreated: number; ledgerBurned: number };
   lifetimeProbes?: ({ particle: unknown; lifetime: { slotId: number; lifetime: number; generation: number; energyUnits: number; behavioralGenome?: { seed: number; packed: number; sensorMemory: number }; contactBond?: { partnerSlotId: number; partnerLifetime: number } } } | null)[];
 };
 
@@ -335,4 +336,92 @@ test("the isolated evolution lab runs paired branches and leaves the live world 
   expect(comparison.b.samples).toHaveLength(3);
   expect(comparison.a.mutation).toBe(0);
   expect(comparison.b.mutation).toBe(0.3);
+}, 240_000);
+
+test("the exact energy ledger balances: created minus burned equals the resource change", async ({ page }) => {
+  test.slow();
+  const metabolism = { ...sterile, initialFood: 0.5, basalCost: 0.01, movementCost: 0.05, intake: 0.05, replenishment: 0.02 };
+  const result = await probe(page, {
+    strength: 0,
+    steps: 12,
+    particleCount: 256,
+    initialPopulationFraction: 0,
+    config: { ...baseConfig, metabolism },
+    seedParticles: [
+      { position: [0, 0, 0], velocity: [0, 0, 0], cohort: 0, storedEnergy: 0.3, lifetime: 7 },
+      { position: [0.1, 0, 0], velocity: [0.05, 0, 0], cohort: 1, storedEnergy: 0.5, lifetime: 3 }
+    ],
+    measureMetabolism: true
+  });
+  const stats = result.metabolismStats!;
+  // Baseline: the two seeded lifetimes plus the fully stocked 32^3 food grid.
+  const voxels = 32 * 32 * 32;
+  const baseline = Math.round(0.3 * RESOURCE) + Math.round(0.5 * RESOURCE) + Math.round(0.5 * RESOURCE) * voxels;
+  expect(stats.ledgerCreated, "replenishment creates food units").toBeGreaterThan(0);
+  expect(stats.ledgerBurned, "basal cost and movement burn energy units").toBeGreaterThan(0);
+  // Exact accounting: no created energy escapes the ledger.
+  expect(stats.energyUnits + stats.foodUnits - baseline - stats.ledgerCreated + stats.ledgerBurned).toBe(0);
+}, 240_000);
+
+test("dense packing forms contact bonds and the bond count is deterministic", async ({ page }) => {
+  test.slow();
+  const metabolism = { ...sterile, contactBondStrength: 0.02, contactFormationRange: 0.06, contactRestLength: 0.03, contactBreakRange: 0.12 };
+  const config = { ...baseConfig, particleCount: 1024, metabolism };
+  const seedParticles = Array.from({ length: 1024 }, (_, n) => {
+    const y = 1 - (2 * (n + 0.5)) / 1024;
+    const ring = Math.sqrt(Math.max(0, 1 - y * y));
+    const theta = Math.PI * (3 - Math.sqrt(5)) * n;
+    const radius = 0.12 * Math.cbrt((n + 0.5) / 1024);
+    return { position: [radius * ring * Math.cos(theta), radius * y, radius * ring * Math.sin(theta)], velocity: [0, 0, 0], cohort: 0, lifetime: n + 1 };
+  });
+  const run = async (): Promise<number> => {
+    const result = await probe(page, {
+      strength: 0,
+      steps: 6,
+      particleCount: 1024,
+      initialPopulationFraction: 0,
+      config,
+      seedParticles,
+      measureContacts: true
+    });
+    return result.contactBondCount!;
+  };
+  const first = await run();
+  const second = await run();
+  expect(first, "dense packing forms contact bonds").toBeGreaterThan(0);
+  expect(second, "bond formation is deterministic").toBe(first);
+}, 240_000);
+
+test("the combined pheromone rules reproduce each alone channel exactly", async ({ page }) => {
+  test.slow();
+  const particles = [
+    ...Array.from({ length: 6 }, (_, k) => ({ position: [-0.35 + 0.02 * k, 0, 0], velocity: [0, 0, 0], cohort: 0 })),
+    ...Array.from({ length: 6 }, (_, k) => ({ position: [0.35 + 0.02 * k, 0, 0], velocity: [0, 0, 0], cohort: 1 }))
+  ];
+  const run = async (rules: { cohort: number; emission: number[]; response: number[] }[]): Promise<number[]> => {
+    const result = await probe(page, {
+      strength: 0,
+      steps: 18,
+      particleCount: 256,
+      initialPopulationFraction: 0,
+      config: { ...baseConfig, pheromones: { enabled: true, persistence: [0.9, 0.9, 0.9, 0.9], brushChannel: 0, rules } },
+      seedParticles: particles,
+      measurePheromones: true
+    });
+    return result.pheromoneTotals!;
+  };
+  const alone0 = await run([{ cohort: 0, emission: [1, 0, 0, 0], response: [0.5, 0, 0, 0] }]);
+  const alone1 = await run([{ cohort: 1, emission: [0, 1, 0, 0], response: [0, 0.5, 0, 0] }]);
+  const combined = await run([
+    { cohort: 0, emission: [1, 0, 0, 0], response: [0.5, 0, 0, 0] },
+    { cohort: 1, emission: [0, 1, 0, 0], response: [0, 0.5, 0, 0] }
+  ]);
+  expect(alone0[0], "the alone channel-0 run emits").toBeGreaterThan(0);
+  expect(alone0.slice(1).every(value => value === 0), "channel 0 stays alone-local").toBe(true);
+  expect(alone1[1], "the alone channel-1 run emits").toBeGreaterThan(0);
+  expect([alone1[0], alone1[2], alone1[3]].every(value => value === 0), "channel 1 stays alone-local").toBe(true);
+  expect(combined[0], "combined channel 0 equals the alone channel-0 run").toBe(alone0[0]);
+  expect(combined[1], "combined channel 1 equals the alone channel-1 run").toBe(alone1[1]);
+  expect(combined[2], "channel 2 stays empty").toBe(0);
+  expect(combined[3], "channel 3 stays empty").toBe(0);
 }, 240_000);
