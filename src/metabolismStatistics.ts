@@ -22,9 +22,17 @@ export type MetabolismStats = {
   recordedEnds: string;
   untrackedLiving: number;
   saturatedLifetimeSlots: number;
+  // Cumulative exact energy ledger since the last world restore, in resource units (1/65536).
+  // The identity energyUnits + foodUnits - baseline == ledgerCreated - ledgerBurned must hold exactly.
+  ledgerCreated: number;
+  ledgerBurned: number;
   nonzeroEnergy?: number[];
   lifetimes?: LifetimeRecord[];
 };
+
+export function energyLedgerResidual(stats: MetabolismStats, baselineUnits: number): number {
+  return stats.energyUnits + stats.foodUnits - baselineUnits - stats.ledgerCreated + stats.ledgerBurned;
+}
 
 function resourceBin(value: number): number {
   return Math.min(RESOURCE_BINS - 1, Math.max(0, Math.floor(value / RESOURCE_UNIT * RESOURCE_BINS)));
@@ -75,6 +83,8 @@ export function summarizeMetabolism(state: MetabolismState, tick: number, includ
     meanActivity: energized ? activitySum / energized : 0, minActivity: energized ? minActivity : 0, maxActivity,
     activityHistogram, energyHistogram, foodHistogram,
     recordedStarts: starts.toString(), recordedEnds: (starts - BigInt(trackedLiving)).toString(), untrackedLiving: energized - trackedLiving, saturatedLifetimeSlots,
+    ledgerCreated: state.ledger ? Number(state.ledger.created) : 0,
+    ledgerBurned: state.ledger ? Number(state.ledger.burned) : 0,
     ...(includeEnergy ? { nonzeroEnergy, lifetimes } : {})
   };
 }

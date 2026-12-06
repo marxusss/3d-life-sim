@@ -50,7 +50,8 @@ export const ACTIVITY_BINS = 10;
 export function activityBin(activity: number): number {
   return Math.min(ACTIVITY_BINS - 1, Math.max(0, Math.floor((activity - 0.5) * ACTIVITY_BINS)));
 }
-export type MetabolismState = { energy: Uint32Array; food: Uint32Array; lineage?: Uint32Array; activity?: Uint32Array; genome?: Uint32Array; contacts?: Uint32Array };
+export type EnergyLedger = { created: bigint; burned: bigint };
+export type MetabolismState = { energy: Uint32Array; food: Uint32Array; lineage?: Uint32Array; activity?: Uint32Array; genome?: Uint32Array; contacts?: Uint32Array; ledger?: EnergyLedger };
 export type LifetimeRecord = { slotId: number; lifetime: number; parentSlotId: number | null; parentLifetime: number | null; generation: number; energyUnits: number; metabolicActivity?: number; behavioralGenome?: BehavioralGenome; contactBond?: ContactBond };
 
 export function readLifetime(state: MetabolismState, slotId: number): LifetimeRecord | null {
@@ -184,6 +185,11 @@ struct FoodRegions {
 @group(0) @binding(11) var<storage, read_write> bond_impulses: array<atomic<i32>>;
 @group(0) @binding(12) var<storage, read_write> portal_state: array<vec2u>;
 @group(0) @binding(13) var<storage,read_write> genomes:array<vec4u>;
+// Exact energy ledger: [0] = resource units created since the last world restore (respawn credits,
+// food replenishment, food-region growth), [1] = resource units burned (basal + movement drain).
+// Predation, reproduction and food intake transfer units between pools and never touch the ledger,
+// so E + F - baseline == created - burned must hold exactly (integer units of 1/65536).
+@group(0) @binding(16) var<storage,read_write> ledger:array<atomic<u64>>;
 const ACTIVITY_UNIT = ${ACTIVITY_UNIT}u;
 const MIN_ACTIVITY = ${MIN_ACTIVITY}u;
 const MAX_ACTIVITY = ${MAX_ACTIVITY}u;
@@ -271,6 +277,7 @@ fn feed_agents(@builtin(global_invocation_id) gid: vec3u) {
   let dormant = previously_living && stored <= u32(round(params.dormancy.x * f32(CAPACITY)));
   if (stored == 0u || old_agents[i].pos_cohort.w < 0.0) {
     stored = params.initial_energy;
+    atomicAdd(&ledger[0u], u64(params.initial_energy));
     activity_by_id[identity - params.identity_offset] = ACTIVITY_UNIT;
     lineage_by_id[identity - params.identity_offset] = vec4u(next_lifetime(lineage_by_id[identity - params.identity_offset].x), 0u, 0u, 0u);
   } else if (lineage_by_id[identity - params.identity_offset].x == 0u) {
@@ -286,7 +293,9 @@ fn feed_agents(@builtin(global_invocation_id) gid: vec3u) {
   }
   let movement = u32(round(clamp(length(agents[i].vel_id.xyz) * params.movement_cost * params.elapsed * movement_rate, 0.0, 1.0) * f32(CAPACITY)));
   let drain = min(CAPACITY, basal + movement);
-  let remaining = stored - min(stored, drain);
+  let burned = min(stored, drain);
+  atomicAdd(&ledger[1u], u64(burned));
+  let remaining = stored - burned;
   let cell = food_cell(agents[i].pos_cohort.xyz);
   let occupants = max(1u, atomicLoad(&voxel_counts[cell * 2u]));
   let share = min(food_grid[cell] / occupants, min(activity_scale(params.intake, activity), CAPACITY - remaining));
@@ -385,7 +394,9 @@ fn replenish_food(@builtin(global_invocation_id) gid: vec3u) {
   if (cell >= params.width * params.height * params.depth) { return; }
   let consumed = atomicLoad(&voxel_counts[cell * 2u + 1u]);
   let stock = food_grid[cell];
-  food_grid[cell] = min(CAPACITY, stock - min(stock, consumed) + params.replenishment);
+  let next = min(CAPACITY, stock - min(stock, consumed) + params.replenishment);
+  if (next > stock) { atomicAdd(&ledger[0u], u64(next - stock)); }
+  food_grid[cell] = next;
 }
 
 fn region_contains(position: vec3f, region: FoodRegion) -> bool {
@@ -409,7 +420,10 @@ fn apply_food_regions(@builtin(global_invocation_id) gid: vec3u) {
     let region = food_regions.regions[i];
     if (region_contains(position, region)) { amount += region.rate_shape.x; }
   }
-  food_grid[cell] = u32(clamp(i32(food_grid[cell]) + amount, 0i, i32(CAPACITY)));
+  let before = food_grid[cell];
+  let next = u32(clamp(i32(before) + amount, 0i, i32(CAPACITY)));
+  if (next > before) { atomicAdd(&ledger[0u], u64(next - before)); }
+  food_grid[cell] = next;
 }
 
 fn diffuse_pair(cell: u32, direction: u32) {
@@ -482,6 +496,7 @@ export class ResourceMetabolism {
   private readonly lineage: GPUBuffer[];
   private readonly activity: GPUBuffer[];
   private readonly food: GPUBuffer;
+  private readonly ledger: GPUBuffer;
   private readonly counts: GPUBuffer;
   private readonly uniforms: GPUBuffer[];
   private readonly fieldUniform: GPUBuffer;
@@ -529,6 +544,7 @@ export class ResourceMetabolism {
     this.food = device.createBuffer({ size: this.voxelCount * 4, usage, mappedAtCreation: true });
     new Uint32Array(this.food.getMappedRange()).fill(resourceUnits(settings.initialFood));
     this.food.unmap();
+    this.ledger = device.createBuffer({ size: 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
     this.counts = device.createBuffer({ size: this.voxelCount * 8, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
     this.uniforms = Array.from({ length: chunks.length }, () => device.createBuffer({ size: 160, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }));
     this.fieldUniform = device.createBuffer({ size: 160, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
@@ -633,7 +649,7 @@ export class ResourceMetabolism {
     if (existing) return existing;
     const binding = (index: number, buffer: GPUBuffer) => ({ binding: index, resource: { buffer } });
     const count = this.device.createBindGroup({ layout: this.countPipeline.getBindGroupLayout(0), entries: [binding(0, chunk.current), binding(5, this.counts), binding(6, this.uniforms[index])] });
-    const feed = this.device.createBindGroup({ layout: this.feedPipeline.getBindGroupLayout(0), entries: [binding(0, chunk.current), binding(1, chunk.previous), binding(2, chunk.ids), binding(3, this.energy), binding(4, this.food), binding(5, this.counts), binding(6, this.uniforms[index]), binding(7, this.lineage[index]), binding(8, this.activity[index])] });
+    const feed = this.device.createBindGroup({ layout: this.feedPipeline.getBindGroupLayout(0), entries: [binding(0, chunk.current), binding(1, chunk.previous), binding(2, chunk.ids), binding(3, this.energy), binding(4, this.food), binding(5, this.counts), binding(6, this.uniforms[index]), binding(7, this.lineage[index]), binding(8, this.activity[index]), binding(16, this.ledger)] });
     const reproduce = this.device.createBindGroup({ layout: this.reproductionPipeline.getBindGroupLayout(0), entries: [binding(0, chunk.current), binding(2, chunk.ids), binding(3, this.energy), binding(6, this.uniforms[index]), binding(7, this.lineage[index]), binding(8, this.activity[index])] });
     const entry = { current: chunk.current, previous: chunk.previous, ids: chunk.ids, count, feed, reproduce };
     cached.push(entry);
@@ -791,7 +807,7 @@ export class ResourceMetabolism {
     }
     if ((settings.bondStrength ?? 0) > 0||this.contactBuffers) this.encodeBonds(encoder,chunks,(settings.bondStrength??0)>0);
     this.replenishGroup ??= this.device.createBindGroup({ layout: this.replenishPipeline.getBindGroupLayout(0), entries: [
-      { binding: 4, resource: { buffer: this.food } }, { binding: 5, resource: { buffer: this.counts } }, { binding: 6, resource: { buffer: this.fieldUniform } }
+      { binding: 4, resource: { buffer: this.food } }, { binding: 5, resource: { buffer: this.counts } }, { binding: 6, resource: { buffer: this.fieldUniform } }, { binding: 16, resource: { buffer: this.ledger } }
     ] });
     const replenish = encoder.beginComputePass({ label: "resource replenishment" });
     replenish.setPipeline(this.replenishPipeline);
@@ -803,7 +819,7 @@ export class ResourceMetabolism {
       if (regions[0] > 0) {
         this.device.queue.writeBuffer(this.foodRegionUniform, 0, regions);
         this.foodRegionGroup ??= this.device.createBindGroup({ layout: this.foodRegionPipeline.getBindGroupLayout(0), entries: [
-          { binding: 4, resource: { buffer: this.food } }, { binding: 6, resource: { buffer: this.fieldUniform } }, { binding: 9, resource: { buffer: this.foodRegionUniform } }
+          { binding: 4, resource: { buffer: this.food } }, { binding: 6, resource: { buffer: this.fieldUniform } }, { binding: 9, resource: { buffer: this.foodRegionUniform } }, { binding: 16, resource: { buffer: this.ledger } }
         ] });
         const regionPass = encoder.beginComputePass({ label: "regional food sources and sinks" });
         regionPass.setPipeline(this.foodRegionPipeline);
@@ -887,13 +903,28 @@ export class ResourceMetabolism {
     if(genome)for(const [i,b] of this.genomeBuffers!.entries())genome.set(await this.read(b),this.chunks[i].offset*GENOME_WORDS);
     const contacts=this.contactBuffers?new Uint32Array(this.dims.particleCount*CONTACT_WORDS):undefined;
     if(contacts)for(const [i,b] of this.contactBuffers!.entries())contacts.set(await this.read(b),this.chunks[i].offset*CONTACT_WORDS);
-    return { energy, food, lineage, activity, ...(genome?{genome}:{}),...(contacts?{contacts}:{}) };
+    return { energy, food, lineage, activity, ledger: await this.captureLedger(), ...(genome?{genome}:{}),...(contacts?{contacts}:{}) };
+  }
+
+  async captureLedger(): Promise<EnergyLedger> {
+    const staging = this.device.createBuffer({ size: 16, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    try {
+      const encoder = this.device.createCommandEncoder();
+      encoder.copyBufferToBuffer(this.ledger, 0, staging, 0, 16);
+      this.device.queue.submit([encoder.finish()]);
+      await staging.mapAsync(GPUMapMode.READ);
+      const values = new BigUint64Array(staging.getMappedRange());
+      return { created: values[0], burned: values[1] };
+    } finally { staging.destroy(); }
   }
 
   restore(state: MetabolismState): void {
     if (state.energy.byteLength !== this.energy.size || state.food.byteLength !== this.food.size) throw new Error("Metabolism snapshot dimensions do not match");
     this.device.queue.writeBuffer(this.energy, 0, new Uint32Array(state.energy));
     this.device.queue.writeBuffer(this.food, 0, new Uint32Array(state.food));
+    // The ledger is run-scoped: every restore restarts the accounting at zero so the exact
+    // identity E + F - baseline == created - burned holds for the segment after the restore.
+    this.device.queue.writeBuffer(this.ledger, 0, new Uint32Array(4));
     if (state.activity) {
       if (state.activity.length !== this.dims.particleCount) throw new Error("Activity snapshot dimensions do not match");
       for (const [i, chunk] of this.chunks.entries()) this.device.queue.writeBuffer(this.activity[i], 0, new Uint32Array(state.activity.subarray(chunk.offset, chunk.offset + chunk.count)));
@@ -916,7 +947,7 @@ export class ResourceMetabolism {
     this.releaseContacts();
     this.predationGrid?.destroy();this.predationGrid=undefined;this.predationGroups=[];
     this.releaseGenomes();
-    for (const buffer of [this.energy, ...this.lineage, ...this.activity, this.food, this.counts, this.fieldUniform, this.foodRegionUniform, ...this.uniforms]) buffer.destroy();
+    for (const buffer of [this.energy, ...this.lineage, ...this.activity, this.food, this.ledger, this.counts, this.fieldUniform, this.foodRegionUniform, ...this.uniforms]) buffer.destroy();
     this.motionUniform?.destroy();
     this.motionUniform = undefined;
     for (const scratch of this.bondScratch ?? []) { scratch.positions.destroy(); scratch.impulses.destroy(); }
