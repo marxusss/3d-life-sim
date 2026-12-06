@@ -208,7 +208,9 @@ select {
   max-width: calc(100vw - 28px);
   height: 100%;
   overflow: auto;
-  padding: 14px 14px 16px;
+  /* Top padding lives on the sticky preset row instead, so a scrolled drawer never shows
+     content in a gap above the pinned header. */
+  padding: 0 14px 16px;
   background: rgba(8, 12, 13, 0.93);
   border-left: 1px solid rgba(255, 255, 255, 0.13);
   box-shadow: -18px 0 42px rgba(0, 0, 0, 0.28);
@@ -243,7 +245,19 @@ select {
 }
 
 .app-shell:not(.panel-collapsed) .control-panel > .control-row:first-child {
-  margin-right: 44px;
+  /* The open/close toggle is pinned over the drawer's top-right corner. Making the first row
+     (the preset row) a sticky header keeps scrolled controls from sliding under it; the
+     negative left margin plus right padding stretch the header background edge-to-edge while
+     keeping the row's controls clear of the toggle. */
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin-left: -14px;
+  padding-left: 14px;
+  padding-right: 58px;
+  padding-top: 14px;
+  background: rgba(8, 12, 13, 0.93);
+  backdrop-filter: blur(16px);
 }
 
 .app-shell:fullscreen .panel-toggle,
@@ -253,7 +267,7 @@ select {
 
 /* Compact cockpit for touch clients. */
 .app-shell.is-mobile .control-panel {
-  padding: 10px 10px 14px;
+  padding: 0 10px 14px;
 }
 
 .app-shell.is-mobile .control-row {
@@ -363,7 +377,9 @@ button.active {
 
 .control-row {
   display: grid;
-  grid-template-columns: 94px minmax(0, 1fr) 50px;
+  /* The value column grows to fit formatted values (mode labels, hex colors) instead of
+     truncating them, capped so the slider keeps its usable width (e2e minRange contract). */
+  grid-template-columns: 94px minmax(0, 1fr) minmax(50px, 95px);
   gap: 9px;
   align-items: center;
   min-height: 34px;
@@ -374,7 +390,7 @@ button.active {
 
 /* Two extra compact slots: an include toggle in the label cell and one dice button at the end. */
 .control-row.has-randomize {
-  grid-template-columns: 100px minmax(0, 1fr) 46px 18px;
+  grid-template-columns: 100px minmax(0, 1fr) minmax(46px, 95px) 18px;
   gap: 7px;
 }
 

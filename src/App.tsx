@@ -4829,7 +4829,8 @@ function MidiPanel(props: {
     : activeInput
       ? midiInputLabel(activeInput)
       : props.activeInputId;
-  const statusLabel = props.learningKey ? "learn" : props.status.enabled ? "on" : "off";
+  // Title case to match the audio panel status labels (Live/Off/etc.).
+  const statusLabel = props.learningKey ? "Learn" : props.status.enabled ? "On" : "Off";
   return (
     <details className="midi-panel control-group-collapsible" data-testid="midi-panel">
       <summary className="midi-panel-title">
