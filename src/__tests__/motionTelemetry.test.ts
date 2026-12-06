@@ -58,4 +58,25 @@ describe("motion telemetry", () => {
     // speeds {0, REF}: std = REF/2, so dispersion = 0.5 * REF / REF.
     expect(frame.groups[0].dispersion).toBeCloseTo(0.5, 6);
   });
+  it("stays finite and calm on zero motion and on an empty world", () => {
+    const still = new Float32Array([
+      ...row(0, 0, 0, 0, 0, 0, 0),
+      ...row(1, 0, 0, 0, 0, 0, 0),
+      ...row(2, 0, 0, 0, 0, 0, 0)
+    ]);
+    const frame = computeMotionFeatures(still, 3, 3);
+    expect(frame.activity).toBe(0);
+    for (const group of frame.groups) {
+      expect(Number.isNaN(group.meanSpeed)).toBe(false);
+      expect(Number.isNaN(group.dispersion)).toBe(false);
+      expect(group.meanSpeed).toBe(0);
+    }
+    const empty = computeMotionFeatures(new Float32Array(0), 0, 2);
+    // Empty groups are reported as zero-count entries, not dropped.
+    expect(empty.groups).toHaveLength(2);
+    for (const group of empty.groups) expect(group.meanSpeed).toBe(0);
+    expect(empty.activity).toBe(0);
+    expect(Number.isNaN(empty.activity)).toBe(false);
+  });
+
 });
