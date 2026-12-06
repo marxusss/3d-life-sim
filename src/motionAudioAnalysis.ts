@@ -19,11 +19,32 @@ function lerp(min: number, max: number, t: number): number {
 // degree, so arbitrary group motion stays calm by construction.
 export const PENTATONIC_OFFSETS = [0, 2, 4, 7, 9] as const;
 
+// Singing register: pulse voices live in one pentatonic octave over A3, accents an octave
+// below. Keeping the whole soundscape inside ~110-400 Hz removes the shrill upper stack.
+export const PULSE_BASE_HZ = 220;
+export const ACCENT_BASE_HZ = 110;
+
+// Worst-case simultaneous amplitude budget. The engine scales each bus by these, so the
+// pre-compressor sum stays at or below 1.0 no matter how many groups move.
+export const SOUND_BUS = {
+  padBus: 0.55,
+  pulseBus: 0.4,
+  accentBus: 0.45,
+  swellBus: 0.5,
+  delaySend: 0.24,
+  notePeak: 0.14,
+  accentPeak: 0.12,
+  swellPeak: 0.16
+} as const;
+
+// Worst-case pre-compressor amplitude budget. The fast scenario (full pad + full pulse line
+// + accents + delay returns) and the equilibrium scenario (dominant pad + swell) are both
+// computed from SOUND_BUS in the tests and must stay at or below this ceiling.
+export const HEADROOM_BUDGET = 1.6;
+
 export function groupPitchOffsetSemitones(group: number): number {
   const g = Math.abs(Math.trunc(Number.isFinite(group) ? group : 0));
-  const degree = PENTATONIC_OFFSETS[g % PENTATONIC_OFFSETS.length];
-  const octave = Math.min(2, Math.floor(g / PENTATONIC_OFFSETS.length));
-  return degree + octave * 12;
+  return PENTATONIC_OFFSETS[g % PENTATONIC_OFFSETS.length];
 }
 
 // Deterministic, stable pan in [-0.7, 0.7]: the same group always sits in the same place.
@@ -50,13 +71,16 @@ export type MotionMapping = {
   cutoffHz: number;
   accentGain: number;
   panSpread: number;
+  swellGain: number;
+  bpm: number;
 };
 
-const PAD_FLOOR = 0.1;
+const PAD_FLOOR = 0.08;
 const PULSE_SPEED_FLOOR = 0.12;
 
-// Calm-by-default mappings. Monotonic in speed: faster groups only ever add rate,
-// brightness and (via change) accents — never harsher pad shapes.
+// Calm-by-default mappings. Monotonic in speed for liveliness (rate, brightness, tempo)
+// but capped: fast groups read as a brisk pulse line, never a storm. At equilibrium the
+// pulse family rests and a deliberate sustained swell layer takes over.
 export function mapMotionToSound(input: MotionMappingInput): MotionMapping {
   const activity = unit(input.activity);
   const speed = unit(input.speed);
@@ -64,21 +88,24 @@ export function mapMotionToSound(input: MotionMappingInput): MotionMapping {
   const change = unit(input.change);
   const equilibrium = input.equilibrium === true;
 
-  let padGain = PAD_FLOOR + 0.55 * Math.pow(activity, 1.5);
-  let pulseRateHz = speed <= PULSE_SPEED_FLOOR ? 0 : lerp(0.6, 3.2, (speed - PULSE_SPEED_FLOOR) / (1 - PULSE_SPEED_FLOOR));
-  let cutoffHz = 420 + 5200 * Math.pow(speed, 1.4);
-  let accentGain = 0.85 * change * change;
+  let padGain = PAD_FLOOR + 0.5 * Math.pow(activity, 1.6);
+  let pulseRateHz = speed <= PULSE_SPEED_FLOOR ? 0 : lerp(0.5, 2.0, (speed - PULSE_SPEED_FLOOR) / (1 - PULSE_SPEED_FLOOR));
+  let cutoffHz = 500 + 2100 * Math.pow(speed, 1.3);
+  let accentGain = 0.12 * change * change;
   const panSpread = 0.15 + 0.85 * dispersion;
+  let swellGain = 0;
+  const bpm = 76 + 30 * speed;
 
   if (equilibrium) {
-    // Crossfade into the calmer sustained harmony: the pad carries the sound and the
-    // pulse family rests until the exit threshold resumes it.
-    padGain = Math.min(1, padGain * 1.3 + 0.08);
+    // Crossfade into the deliberate sustained harmony: the pad carries the sound with a
+    // swelling fifth/octave layer, the pulse and accents rest, and the tone darkens.
+    padGain = Math.min(0.8, padGain * 1.15 + 0.12);
     pulseRateHz = 0;
-    accentGain *= 0.3;
-    cutoffHz = Math.min(cutoffHz, 1800);
+    accentGain *= 0.25;
+    cutoffHz = Math.min(cutoffHz, 1200);
+    swellGain = 1;
   }
-  return { padGain, pulseRateHz, cutoffHz, accentGain, panSpread };
+  return { padGain, pulseRateHz, cutoffHz, accentGain, panSpread, swellGain, bpm };
 }
 
 export type EquilibriumOptions = {

@@ -3,6 +3,16 @@
 // equilibrium hysteresis live in motionAudioAnalysis.ts. The host (App/UI lane) supplies
 // telemetry via update() and flips enabled/mute/volume from a user gesture.
 //
+// Sound design (round-2 revision, after the first pass read as dense and harsh):
+// - one pentatonic note per beat with a deterministic group rotation — fast groups read as
+//   a brisk pulse line, never an oscillator storm;
+// - a consonant pad (root/fifth/octave, slow breathing LFO) carries activity;
+// - a swelling fifth/octave layer takes over at equilibrium (deliberate sustained texture);
+// - accents are low-register mallets on strong transients only (min interval 0.4 s);
+// - a beat-locked feedback delay adds space instead of dry stacking;
+// - every bus is scaled by SOUND_BUS so the pre-compressor sum never exceeds the headroom
+//   budget, and all parameter moves ride setTargetAtTime ramps (no clicks/zippers).
+//
 // Constraints honoured here: no per-particle voices (group families only), no blocking
 // readbacks (update() is synchronous O(groups)), audio never touches simulation state, and
 // the AudioContext is injected so unit tests run against a deterministic mock.
@@ -14,6 +24,9 @@ import {
   groupPan,
   groupPitchOffsetSemitones,
   mapMotionToSound,
+  SOUND_BUS,
+  PULSE_BASE_HZ,
+  ACCENT_BASE_HZ,
   type EquilibriumOptions,
   type GroupObservation
 } from "./motionAudioAnalysis";
@@ -68,17 +81,16 @@ export type MotionAudioEngineOptions = {
 
 const DEFAULT_VOLUME = 0.7;
 const DEFAULT_VOICE_CAP = 8;
-const PULSE_VOICE_LIMIT = 4;
+const PULSE_VOICE_LIMIT = 3;
 const ACCENT_VOICE_LIMIT = 2;
-const PAD_BASE_HZ = 110; // A2; the pad is a detuned A-major-ish triad, calm by construction.
-const PAD_INTERVALS_HZ = [1, 1.5, 2.01]; // relative detune factors (fifth + slightly wide octave).
 const PULSE_LOOKAHEAD_SEC = 0.5;
-const PULSE_NOTE_DECAY_SEC = 0.38;
-const ACCENT_MIN_INTERVAL_SEC = 0.25;
-const ACCENT_CHANGE_THRESHOLD = 0.35;
+const NOTE_TAIL_SEC = 1.2;
+const ACCENT_MIN_INTERVAL_SEC = 0.4;
+const ACCENT_CHANGE_THRESHOLD = 0.45;
 const PULSE_SPEED_FLOOR = 0.12;
-const BASE_BPM = 84;
-const MAX_BPM_ADD = 40;
+const DELAY_TONE_HZ = 1800;
+const SWELL_IN_TAU_SEC = 1.6;
+const SWELL_OUT_TAU_SEC = 2.2;
 
 type Param = { value: number; setTargetAtTime: (value: number, startTime: number, timeConstant: number) => void };
 
@@ -101,10 +113,22 @@ type EngineGraph = {
   recordDestination: MediaStreamAudioDestinationNode;
   padGain: GainNode;
   padFilter: BiquadFilterNode;
+  padBus: GainNode;
   padOscillators: OscillatorNode[];
+  lfo: OscillatorNode;
+  lfoDepth: GainNode;
   pulseFilter: BiquadFilterNode;
-  accentGain: GainNode;
+  pulseBus: GainNode;
+  delaySend: GainNode;
+  delay: DelayNode;
+  delayTone: BiquadFilterNode;
+  delayFeedback: GainNode;
   accentFilter: BiquadFilterNode;
+  accentBus: GainNode;
+  swellGain: GainNode;
+  swellFilter: BiquadFilterNode;
+  swellBus: GainNode;
+  swellOscillators: OscillatorNode[];
   families: Map<number, GroupFamily>;
 };
 
@@ -147,14 +171,17 @@ export function createMotionAudioEngine(
 
   const voices: Voice[] = [];
   let nextPulseSec: number | null = null;
+  let pulseRotation = 0;
   let lastAccentSec = Number.NEGATIVE_INFINITY;
+  let lastDelaySec = 0.4;
+  let lastPanSpread = -1;
 
   const ensureFamily = (group: number): GroupFamily | null => {
     if (!graph) return null;
     const existing = graph.families.get(group);
     if (existing) return existing;
     const panner = graph.context.createStereoPanner();
-    panner.pan.value = groupPan(group);
+    panner.pan.value = groupPan(group) * (0.35 + 0.65 * Math.max(0, lastPanSpread));
     const bus = graph.context.createGain();
     bus.gain.value = 1;
     bus.connect(panner);
@@ -167,50 +194,117 @@ export function createMotionAudioEngine(
   const buildGraph = (): EngineGraph => {
     const context = createContext();
     const master = context.createGain();
-    master.gain.value = enabled && !muted ? volume : 0;
+    master.gain.value = 0;
     const compressor = context.createDynamicsCompressor();
-    compressor.threshold.value = -20;
-    compressor.knee.value = 24;
-    compressor.ratio.value = 6;
-    compressor.attack.value = 0.02;
-    compressor.release.value = 0.35;
+    compressor.threshold.value = -16;
+    compressor.knee.value = 20;
+    compressor.ratio.value = 3.5;
+    compressor.attack.value = 0.01;
+    compressor.release.value = 0.3;
     master.connect(compressor);
     compressor.connect(context.destination);
     const recordDestination = context.createMediaStreamDestination();
     master.connect(recordDestination);
 
+    // Pad: root + fifth + slightly wide octave, slow breathing LFO, activity-driven gain.
+    const padBus = context.createGain();
+    padBus.gain.value = SOUND_BUS.padBus;
+    padBus.connect(master);
     const padFilter = context.createBiquadFilter();
     padFilter.type = "lowpass";
     padFilter.frequency.value = 900;
+    padFilter.connect(padBus);
     const padGain = context.createGain();
     padGain.gain.value = 0.00001;
-    padFilter.connect(padGain);
-    padGain.connect(master);
+    padGain.connect(padFilter);
     const padOscillators: OscillatorNode[] = [];
-    for (const factor of PAD_INTERVALS_HZ) {
+    const padShape: Array<[number, OscillatorType, number]> = [
+      [PULSE_BASE_HZ / 2, "sine", -4],
+      [(PULSE_BASE_HZ / 2) * 1.5, "sine", 3],
+      [PULSE_BASE_HZ * 1.005, "triangle", 0]
+    ];
+    for (const [hz, type, detune] of padShape) {
       const osc = context.createOscillator();
-      osc.type = factor > 1.8 ? "triangle" : "sine";
-      osc.frequency.value = PAD_BASE_HZ * factor;
-      osc.detune.value = factor > 1.8 ? 4 : -3;
-      osc.connect(padFilter);
+      osc.type = type;
+      osc.frequency.value = hz;
+      osc.detune.value = detune;
+      osc.connect(padGain);
       osc.start();
       padOscillators.push(osc);
     }
+    const lfo = context.createOscillator();
+    lfo.type = "sine";
+    lfo.frequency.value = 0.07;
+    const lfoDepth = context.createGain();
+    lfoDepth.gain.value = 0.04;
+    lfo.connect(lfoDepth);
+    lfoDepth.connect(padGain.gain);
+    lfo.start();
 
+    // Pulse line: lowpassed, sent into a beat-locked feedback delay for space.
+    const pulseBus = context.createGain();
+    pulseBus.gain.value = SOUND_BUS.pulseBus;
+    pulseBus.connect(master);
     const pulseFilter = context.createBiquadFilter();
     pulseFilter.type = "lowpass";
     pulseFilter.frequency.value = 800;
-    pulseFilter.connect(master);
+    pulseFilter.connect(pulseBus);
 
+    const delaySend = context.createGain();
+    delaySend.gain.value = SOUND_BUS.delaySend;
+    pulseFilter.connect(delaySend);
+    const delay = context.createDelay(2);
+    delay.delayTime.value = lastDelaySec;
+    const delayTone = context.createBiquadFilter();
+    delayTone.type = "lowpass";
+    delayTone.frequency.value = DELAY_TONE_HZ;
+    const delayFeedback = context.createGain();
+    delayFeedback.gain.value = 0.32;
+    delaySend.connect(delay);
+    delay.connect(delayTone);
+    delayTone.connect(delayFeedback);
+    delayFeedback.connect(delay);
+    delayTone.connect(master);
+
+    // Accents: low-register mallets, also fed to the delay.
+    const accentBus = context.createGain();
+    accentBus.gain.value = SOUND_BUS.accentBus;
+    accentBus.connect(master);
     const accentFilter = context.createBiquadFilter();
     accentFilter.type = "lowpass";
-    accentFilter.frequency.value = 2400;
-    const accentGainNode = context.createGain();
-    accentGainNode.gain.value = 1;
-    accentFilter.connect(accentGainNode);
-    accentGainNode.connect(master);
+    accentFilter.frequency.value = 1500;
+    accentFilter.connect(accentBus);
+    accentFilter.connect(delaySend);
 
-    return { context, master, compressor, recordDestination, padGain, padFilter, padOscillators, pulseFilter, accentGain: accentGainNode, accentFilter, families: new Map() };
+    // Equilibrium swell: a soft fifth/octave sustained layer, faded in over ~1.6 s.
+    const swellBus = context.createGain();
+    swellBus.gain.value = SOUND_BUS.swellBus;
+    swellBus.connect(master);
+    const swellFilter = context.createBiquadFilter();
+    swellFilter.type = "lowpass";
+    swellFilter.frequency.value = 1200;
+    swellFilter.connect(swellBus);
+    const swellGain = context.createGain();
+    swellGain.gain.value = 0.00001;
+    swellGain.connect(swellFilter);
+    const swellOscillators: OscillatorNode[] = [];
+    for (const hz of [PULSE_BASE_HZ, PULSE_BASE_HZ * 1.5]) {
+      const osc = context.createOscillator();
+      osc.type = "sine";
+      osc.frequency.value = hz;
+      osc.connect(swellGain);
+      osc.start();
+      swellOscillators.push(osc);
+    }
+
+    return {
+      context, master, compressor, recordDestination,
+      padGain, padFilter, padBus, padOscillators, lfo, lfoDepth,
+      pulseFilter, pulseBus, delaySend, delay, delayTone, delayFeedback,
+      accentFilter, accentBus,
+      swellGain, swellFilter, swellBus, swellOscillators,
+      families: new Map()
+    };
   };
 
   const retireVoice = (voice: Voice, nowSec: number): void => {
@@ -241,16 +335,16 @@ export function createMotionAudioEngine(
     const pitchOffset = groupPitchOffsetSemitones(group);
     const osc = graph.context.createOscillator();
     osc.type = "triangle";
-    osc.frequency.value = 220 * Math.pow(2, pitchOffset / 12) * (1 + 0.06 * unit(speed));
+    osc.frequency.value = PULSE_BASE_HZ * Math.pow(2, pitchOffset / 12) * (1 + 0.04 * unit(speed));
     const gain = graph.context.createGain();
     gain.gain.value = 0.00001;
     osc.connect(gain);
     gain.connect(family.bus);
-    const attackEnd = atSec + 0.02;
-    gain.gain.setTargetAtTime(0.16, atSec, 0.012);
-    gain.gain.setTargetAtTime(0.00001, attackEnd, PULSE_NOTE_DECAY_SEC / 3);
+    // Soft 20 ms attack, long gentle tail: notes blend into the delay instead of stacking dry.
+    gain.gain.setTargetAtTime(SOUND_BUS.notePeak, atSec, 0.02);
+    gain.gain.setTargetAtTime(0.00001, atSec + 0.05, 0.18);
     osc.start(atSec);
-    osc.stop(atSec + PULSE_NOTE_DECAY_SEC + 0.25);
+    osc.stop(atSec + NOTE_TAIL_SEC);
     const voice: Voice = { family: "pulse", startedAtSec: atSec, osc, gain };
     osc.onended = () => {
       const index = voices.indexOf(voice);
@@ -266,15 +360,16 @@ export function createMotionAudioEngine(
     if (!family) return;
     const osc = graph.context.createOscillator();
     osc.type = "sine";
-    osc.frequency.value = 660 * Math.pow(2, groupPitchOffsetSemitones(group) / 12);
+    osc.frequency.value = ACCENT_BASE_HZ * Math.pow(2, groupPitchOffsetSemitones(group) / 12);
     const gain = graph.context.createGain();
     gain.gain.value = 0.00001;
     osc.connect(gain);
     gain.connect(graph.accentFilter);
-    gain.gain.setTargetAtTime(0.1 * unit(change), atSec, 0.008);
-    gain.gain.setTargetAtTime(0.00001, atSec + 0.03, 0.09);
+    const peak = Math.min(SOUND_BUS.accentPeak, SOUND_BUS.accentPeak * unit(change));
+    gain.gain.setTargetAtTime(Math.max(0.00001, peak), atSec, 0.015);
+    gain.gain.setTargetAtTime(0.00001, atSec + 0.04, 0.1);
     osc.start(atSec);
-    osc.stop(atSec + 0.5);
+    osc.stop(atSec + 0.8);
     const voice: Voice = { family: "accent", startedAtSec: atSec, osc, gain };
     osc.onended = () => {
       const index = voices.indexOf(voice);
@@ -352,36 +447,57 @@ export function createMotionAudioEngine(
     // Pad follows activity; equilibrium crossfades the pad into the dominant calm voice.
     const padTarget = paused ? 0.00001 : mapping.padGain;
     exponentialRamp(graph.padGain.gain as Param, padTarget, nowSec, paused ? 0.5 : 0.35);
-    exponentialRamp(graph.pulseFilter.frequency as Param, mapping.cutoffHz, nowSec, 0.2);
+    exponentialRamp(graph.pulseFilter.frequency as Param, mapping.cutoffHz, nowSec, 0.25);
+
+    // Equilibrium swell layer: the deliberate sustained texture, hysteresis comes from the detector.
+    const swellTarget = paused ? 0.00001 : mapping.swellGain > 0 ? SOUND_BUS.swellPeak : 0.00001;
+    exponentialRamp(graph.swellGain.gain as Param, swellTarget, nowSec, swellTarget > 0.0001 ? SWELL_IN_TAU_SEC : SWELL_OUT_TAU_SEC);
+
+    // Beat-locked delay: dotted-beat time, ramped when the tempo moves.
+    const beatSec = 60 / mapping.bpm;
+    const delaySec = clamp(beatSec * 0.66, 0.12, 1.2);
+    if (Math.abs(delaySec - lastDelaySec) > 0.02) {
+      graph.delay.delayTime.setTargetAtTime(delaySec, nowSec, 0.15);
+      lastDelaySec = delaySec;
+    }
+
+    // Dispersion steers the stereo field; only re-ramp when it actually moves.
+    const spread = mapping.panSpread;
+    if (Math.abs(spread - lastPanSpread) > 0.05) {
+      lastPanSpread = spread;
+      for (const [group, family] of graph.families) {
+        family.panner.pan.setTargetAtTime(groupPan(group) * (0.35 + 0.65 * spread), nowSec, 0.3);
+      }
+    }
 
     if (paused) {
       nextPulseSec = null;
       return;
     }
 
-    // Accents: quick-change transients, min-interval limited.
+    // Accents: strong quick-change transients only, min-interval limited.
     if (pulseEnabled && mapping.accentGain > 0 && changeMax >= ACCENT_CHANGE_THRESHOLD && nowSec - lastAccentSec >= ACCENT_MIN_INTERVAL_SEC) {
       scheduleAccent(changeGroup, smoothedChange, nowSec);
       lastAccentSec = nowSec;
     }
 
-    // Pulse grid: one shared beat grid; every group above the speed floor sounds on it,
-    // capped by the voice budget. Rate and grid scale with the fastest group's speed.
+    // Pulse line: ONE note per beat, rotating deterministically through the groups above the
+    // speed floor. Fast motion reads as a brisk, sparse pulse — never an oscillator storm.
     if (pulseEnabled && mapping.pulseRateHz > 0) {
-      const bpm = BASE_BPM + MAX_BPM_ADD * unit(speedMax);
-      const beatSec = 60 / bpm;
       if (nextPulseSec === null || nextPulseSec < nowSec - beatSec) nextPulseSec = nowSec + beatSec;
       let guard = 0;
-      while (nextPulseSec !== null && nextPulseSec < nowSec + PULSE_LOOKAHEAD_SEC && guard < 16) {
+      while (nextPulseSec !== null && nextPulseSec < nowSec + PULSE_LOOKAHEAD_SEC && guard < 8) {
+        const atSec = Math.max(nextPulseSec, nowSec + 0.015);
         const movers = groups
-          .filter((entry) => (smoothedSpeeds.get(Math.trunc(Number.isFinite(entry.group) ? entry.group : 0)) ?? 0) > PULSE_SPEED_FLOOR)
-          .sort((a, b) => b.meanSpeed - a.meanSpeed);
-        for (const entry of movers) {
-          const group = Math.trunc(Number.isFinite(entry.group) ? entry.group : 0);
-          const smoothed = smoothedSpeeds.get(group) ?? 0;
-          if (smoothed <= PULSE_SPEED_FLOOR) continue;
-          if (voices.filter((voice) => voice.family === "pulse").length >= PULSE_VOICE_LIMIT) break;
-          schedulePulse(group, smoothed, nextPulseSec);
+          .map((entry) => ({ group: Math.trunc(Number.isFinite(entry.group) ? entry.group : 0), speed: smoothedSpeeds.get(Math.trunc(Number.isFinite(entry.group) ? entry.group : 0)) ?? 0 }))
+          .filter((entry) => entry.speed > PULSE_SPEED_FLOOR)
+          .sort((a, b) => b.speed - a.speed);
+        if (movers.length > 0) {
+          // Always schedule; enforceVoiceLimits steals the oldest pulse past the cap, so the
+          // budget holds even when a context never reclaims voices via onended.
+          const picked = movers[pulseRotation % movers.length];
+          pulseRotation = (pulseRotation + 1) % Math.max(1, movers.length);
+          schedulePulse(picked.group, picked.speed, atSec);
         }
         nextPulseSec += beatSec;
         guard++;
@@ -456,26 +572,43 @@ export function createMotionAudioEngine(
       voice.osc.disconnect();
       voice.gain.disconnect();
     }
-    for (const oscillator of current.padOscillators) {
-      try {
-        oscillator.stop();
-      } catch {
-        // Already stopped.
+    const persistent: Array<OscillatorNode | AudioNode> = [
+      ...current.padOscillators,
+      ...current.swellOscillators,
+      current.lfo,
+      current.lfoDepth,
+      current.padGain,
+      current.padFilter,
+      current.padBus,
+      current.pulseFilter,
+      current.pulseBus,
+      current.delaySend,
+      current.delay,
+      current.delayTone,
+      current.delayFeedback,
+      current.accentFilter,
+      current.accentBus,
+      current.swellGain,
+      current.swellFilter,
+      current.swellBus,
+      current.master,
+      current.compressor,
+      current.recordDestination
+    ];
+    for (const node of persistent) {
+      if ("stop" in node) {
+        try {
+          (node as OscillatorNode).stop();
+        } catch {
+          // Already stopped or not an oscillator.
+        }
       }
-      oscillator.disconnect();
+      node.disconnect();
     }
     for (const family of current.families.values()) {
       family.bus.disconnect();
       family.panner.disconnect();
     }
-    current.padGain.disconnect();
-    current.padFilter.disconnect();
-    current.pulseFilter.disconnect();
-    current.accentGain.disconnect();
-    current.accentFilter.disconnect();
-    current.master.disconnect();
-    current.compressor.disconnect();
-    current.recordDestination.disconnect();
     try {
       await current.context.close();
     } catch {

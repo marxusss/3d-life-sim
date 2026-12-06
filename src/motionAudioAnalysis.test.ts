@@ -4,7 +4,9 @@ import {
   groupPan,
   groupPitchOffsetSemitones,
   mapMotionToSound,
-  PENTATONIC_OFFSETS
+  HEADROOM_BUDGET,
+  PENTATONIC_OFFSETS,
+  SOUND_BUS
 } from "./motionAudioAnalysis";
 
 describe("group identity", () => {
@@ -14,7 +16,8 @@ describe("group identity", () => {
       expect(groupPitchOffsetSemitones(group)).toBe(offset);
       expect(offset % 12).toBe(PENTATONIC_OFFSETS[Math.abs(group) % PENTATONIC_OFFSETS.length]);
       expect(offset).toBeGreaterThanOrEqual(0);
-      expect(offset).toBeLessThanOrEqual(9 + 24);
+      // One register only: no octave extension, so the singing range stays bounded.
+      expect(offset).toBeLessThanOrEqual(9);
     }
   });
 
@@ -43,7 +46,10 @@ describe("mapMotionToSound", () => {
     }
     expect(mapMotionToSound({ ...base, speed: 0 }).pulseRateHz).toBe(0);
     expect(mapMotionToSound({ ...base, speed: 0.05 }).pulseRateHz).toBe(0);
-    expect(mapMotionToSound({ ...base, speed: 1 }).pulseRateHz).toBeGreaterThan(2.5);
+    // Density is capped: even at full speed the pulse line stays sparse (max 2 Hz).
+    const top = mapMotionToSound({ ...base, speed: 1 });
+    expect(top.pulseRateHz).toBeGreaterThan(1.5);
+    expect(top.pulseRateHz).toBeLessThanOrEqual(2);
   });
 
   it("rises with activity and stays inside the unit range", () => {
@@ -80,8 +86,36 @@ describe("mapMotionToSound", () => {
     const calm = mapMotionToSound({ ...base, speed: 0.9, change: 0.8, equilibrium: true });
     expect(calm.pulseRateHz).toBe(0);
     expect(calm.padGain).toBeGreaterThan(fast.padGain);
+    expect(calm.padGain).toBeLessThanOrEqual(0.8);
     expect(calm.accentGain).toBeLessThan(fast.accentGain);
-    expect(calm.cutoffHz).toBeLessThanOrEqual(1800);
+    expect(calm.cutoffHz).toBeLessThanOrEqual(1200);
+    // The deliberate sustained texture is a distinct mapping output, not a pad gain bump.
+    expect(calm.swellGain).toBe(1);
+    expect(fast.swellGain).toBe(0);
+  });
+
+  it("keeps the tempo musical and bounded in speed", () => {
+    let previousBpm = -1;
+    for (let i = 0; i <= 10; i++) {
+      const mapping = mapMotionToSound({ ...base, speed: i / 10 });
+      expect(mapping.bpm).toBeGreaterThanOrEqual(previousBpm);
+      expect(mapping.bpm).toBeGreaterThanOrEqual(76);
+      expect(mapping.bpm).toBeLessThanOrEqual(106);
+      previousBpm = mapping.bpm;
+    }
+  });
+
+  it("keeps the worst-case bus sum inside the headroom budget", () => {
+    const fast =
+      3 * 0.58 * SOUND_BUS.padBus + // non-equilibrium pad peak
+      3 * SOUND_BUS.notePeak * SOUND_BUS.pulseBus +
+      2 * SOUND_BUS.accentPeak * SOUND_BUS.accentBus +
+      SOUND_BUS.delaySend * (3 * SOUND_BUS.notePeak * SOUND_BUS.pulseBus + 2 * SOUND_BUS.accentPeak * SOUND_BUS.accentBus);
+    const equilibrium =
+      3 * 0.8 * SOUND_BUS.padBus + // equilibrium pad ceiling
+      2 * SOUND_BUS.swellPeak * SOUND_BUS.swellBus;
+    expect(fast).toBeLessThanOrEqual(HEADROOM_BUDGET);
+    expect(equilibrium).toBeLessThanOrEqual(HEADROOM_BUDGET);
   });
 
   it("clamps non-finite inputs instead of producing NaN", () => {

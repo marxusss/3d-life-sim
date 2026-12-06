@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createMotionAudioEngine, type MotionFeaturesFrame } from "./motionAudio";
+import { PULSE_BASE_HZ, ACCENT_BASE_HZ, SOUND_BUS } from "./motionAudioAnalysis";
 
 type AutomationCall = { value: number; time: number; tau: number };
 type StartEvent = { time: number | undefined; freq: number; type: string };
@@ -21,6 +22,7 @@ function harness() {
   const gains: { gain: MockParam; connect: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn> }[] = [];
   const filters: { type: string; frequency: MockParam; connect: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn> }[] = [];
   const panners: { pan: MockParam; connect: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn> }[] = [];
+  const delays: { delayTime: MockParam; connect: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn> }[] = [];
   const oscillators: {
     type: string; frequency: MockParam; detune: MockParam;
     connect: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn>;
@@ -48,6 +50,12 @@ function harness() {
       const pan = mockParam(0, automation);
       const node = { pan, connect: vi.fn(), disconnect: vi.fn() };
       panners.push(node);
+      return node;
+    }),
+    createDelay: vi.fn(() => {
+      const delayTime = mockParam(0, automation);
+      const node = { delayTime, connect: vi.fn(), disconnect: vi.fn() };
+      delays.push(node);
       return node;
     }),
     createDynamicsCompressor: vi.fn(() => ({
@@ -81,7 +89,7 @@ function harness() {
   (context as Record<string, unknown>).createOscillator = vi.fn(realCreateOscillator);
 
   const advance = (seconds: number) => { clockSec += seconds; };
-  return { context, automation, gains, filters, panners, oscillators, advance, clock: () => clockSec };
+  return { context, automation, gains, filters, panners, delays, oscillators, advance, clock: () => clockSec };
 }
 
 function frame(activity: number, groups: { group: number; meanSpeed: number; dispersion?: number; change?: number }[], paused = false): MotionFeaturesFrame {
@@ -97,6 +105,12 @@ function frame(activity: number, groups: { group: number; meanSpeed: number; dis
   };
 }
 
+const scheduledPulses = (kit: ReturnType<typeof harness>) =>
+  kit.oscillators
+    .filter((osc) => osc.type === "triangle" && osc.starts.some((event) => event.time !== undefined))
+    .flatMap((osc) => osc.starts.filter((event) => event.time !== undefined).map((event) => ({ time: event.time as number, freq: event.freq })))
+    .sort((a, b) => a.time - b.time);
+
 describe("motion audio engine lifecycle", () => {
   it("builds the graph only on enable and exposes the recording stream", async () => {
     const kit = harness();
@@ -110,8 +124,10 @@ describe("motion audio engine lifecycle", () => {
 
     expect(kit.context.createGain).toHaveBeenCalled();
     expect(kit.context.resume).toHaveBeenCalled();
-    // Three persistent pad oscillators start with the graph.
-    expect(kit.oscillators.filter((osc) => osc.starts.length > 0 && osc.starts[0].time === undefined)).toHaveLength(3);
+    // Persistent oscillators start with the graph: 3 pad + 1 breathing LFO + 2 swell voices.
+    expect(kit.oscillators.filter((osc) => osc.starts.length > 0 && osc.starts[0].time === undefined)).toHaveLength(6);
+    // The beat-locked delay exists for space.
+    expect(kit.context.createDelay).toHaveBeenCalled();
     expect(engine.outputNode).not.toBeNull();
     expect(engine.mediaStream()).not.toBeNull();
     const state = engine.getState();
@@ -142,7 +158,6 @@ describe("motion audio engine lifecycle", () => {
 
     engine.setMuted(true);
     expect(engine.getState().muted).toBe(true);
-    void master;
     // The mute rides a setTargetAtTime ramp toward silence.
     const mutedRamp = kit.automation[kit.automation.length - 1];
     expect(mutedRamp.value).toBeLessThan(0.001);
@@ -164,7 +179,7 @@ describe("motion audio engine lifecycle", () => {
 });
 
 describe("motion audio synthesis mappings", () => {
-  it("schedules pentatonic pulses on a speed-scaled beat grid", async () => {
+  it("schedules pentatonic pulses on a speed-scaled beat grid, one note per beat", async () => {
     const kit = harness();
     const engine = createMotionAudioEngine({ createContext: () => kit.context as unknown as AudioContext, now: kit.clock });
     await engine.setEnabled(true);
@@ -175,46 +190,49 @@ describe("motion audio synthesis mappings", () => {
       kit.advance(0.25);
     }
 
-    // Pulse voices are the oscillators started at a scheduled time with the pulse shape.
-    const pulses = kit.oscillators.filter((osc) => osc.starts.some((event) => event.time !== undefined));
+    const pulses = scheduledPulses(kit);
     expect(pulses.length).toBeGreaterThan(3);
-    const times = pulses.flatMap((osc) => osc.starts.map((event) => event.time as number)).sort((a, b) => a - b);
-    const beatSec = 60 / (84 + 40 * speed);
-    // Consecutive grid intervals are multiples of the beat, never arbitrary.
-    for (let i = 1; i < times.length; i++) {
-      const gap = times[i] - times[i - 1];
+    const beatSec = 60 / (76 + 30 * speed);
+    // Consecutive grid intervals are beat multiples, never arbitrary; one note per beat at most.
+    for (let i = 1; i < pulses.length; i++) {
+      const gap = pulses[i].time - pulses[i - 1].time;
       const multiples = gap / beatSec;
       expect(Math.abs(multiples - Math.round(multiples))).toBeLessThan(1e-6);
       expect(multiples).toBeGreaterThanOrEqual(1 - 1e-9);
     }
-    // Group 0 sits on pentatonic degree 0 over A3: 220 Hz lifted by the speed detune.
-    const freqs = new Set(pulses.map((osc) => osc.starts[0].freq));
-    expect(freqs.has(220 * (1 + 0.06 * speed))).toBe(true);
-    for (const osc of pulses) expect(osc.type).toBe("triangle");
+    // Group 0 sits on pentatonic degree 0 over A3: pitch bounded, lightly lifted by speed.
+    const freqs = new Set(pulses.map((p) => p.freq));
+    expect(freqs.has(PULSE_BASE_HZ * (1 + 0.04 * speed))).toBe(true);
+    for (const osc of kit.oscillators.filter((o) => o.starts.some((e) => e.time !== undefined))) {
+      expect(osc.type).toBe("triangle");
+    }
   });
 
-  it("keeps the pulse voice budget with six fast groups", async () => {
+  it("keeps the pulse voice budget and rotates through six fast groups", async () => {
     const kit = harness();
     const engine = createMotionAudioEngine({ createContext: () => kit.context as unknown as AudioContext, now: kit.clock });
     await engine.setEnabled(true);
     const groups = Array.from({ length: 6 }, (_, group) => ({ group, meanSpeed: 0.9 }));
-    for (let i = 0; i <= 20; i++) {
+    for (let i = 0; i <= 28; i++) {
       engine.update(frame(0.6, groups));
       kit.advance(0.25);
     }
     const state = engine.getState();
     expect(state.activeVoices).toBeLessThanOrEqual(state.voiceCap);
-    expect(state.activeVoices).toBeLessThanOrEqual(6);
-    // Every group keeps its own stable pitch: six distinct pulse frequencies.
-    const freqs = new Set(kit.oscillators.flatMap((osc) => osc.starts.map((event) => event.freq)));
-    expect(freqs.size).toBeGreaterThanOrEqual(6);
+    expect(state.activeVoices).toBeLessThanOrEqual(5); // pulse cap 3 + accent cap 2
+    // Rotation gives every group a turn: six notes minimum, five distinct pentatonic pitches.
+    const pulses = scheduledPulses(kit);
+    expect(pulses.length).toBeGreaterThanOrEqual(6);
+    const freqs = new Set(pulses.map((p) => p.freq));
+    expect(freqs.size).toBeGreaterThanOrEqual(5);
   });
 
-  it("adds accents on quick changes with a minimum interval", async () => {
+  it("adds low mallet accents on quick changes with a minimum interval", async () => {
     const kit = harness();
     const engine = createMotionAudioEngine({ createContext: () => kit.context as unknown as AudioContext, now: kit.clock });
     await engine.setEnabled(true);
-    const accents = () => kit.oscillators.filter((osc) => osc.type === "sine" && osc.starts.some((event) => event.time !== undefined && event.freq === 660));
+    const accentFreq = ACCENT_BASE_HZ; // group 0: pentatonic degree 0 in the low register
+    const accents = () => kit.oscillators.filter((osc) => osc.type === "sine" && osc.starts.some((event) => event.time !== undefined && event.freq === accentFreq));
 
     engine.update(frame(0.5, [{ group: 0, meanSpeed: 0.05, change: 0.9 }]));
     expect(accents()).toHaveLength(1);
@@ -226,23 +244,25 @@ describe("motion audio synthesis mappings", () => {
     kit.advance(0.4);
     engine.update(frame(0.5, [{ group: 0, meanSpeed: 0.05, change: 0.9 }]));
     expect(accents()).toHaveLength(2);
+    // Weak changes never accent: the jittery 4 Hz telemetry must not machine-gun.
+    kit.advance(1);
+    engine.update(frame(0.5, [{ group: 0, meanSpeed: 0.05, change: 0.2 }]));
+    expect(accents()).toHaveLength(2);
   });
 
   it("pauses to silence and resumes without losing the grid", async () => {
     const kit = harness();
     const engine = createMotionAudioEngine({ createContext: () => kit.context as unknown as AudioContext, now: kit.clock });
     await engine.setEnabled(true);
-    const padGain = kit.gains[1];
 
     for (let i = 0; i <= 8; i++) {
       engine.update(frame(0.5, [{ group: 0, meanSpeed: 0.7 }]));
       kit.advance(0.25);
     }
-    const pulsesBefore = kit.oscillators.filter((osc) => osc.starts.some((event) => event.time !== undefined)).length;
+    const pulsesBefore = scheduledPulses(kit).length;
 
     engine.update(frame(0.5, [{ group: 0, meanSpeed: 0.7 }], true));
     expect(engine.getState().paused).toBe(true);
-    void padGain;
     // The paused pad release is the only automation with the paused tau (0.5s).
     const padRelease = [...kit.automation].reverse().find((call) => call.tau === 0.5);
     expect(padRelease).toBeDefined();
@@ -252,18 +272,17 @@ describe("motion audio synthesis mappings", () => {
       engine.update(frame(0.5, [{ group: 0, meanSpeed: 0.7 }], true));
       kit.advance(0.25);
     }
-    const pulsesAfter = kit.oscillators.filter((osc) => osc.starts.some((event) => event.time !== undefined)).length;
+    const pulsesAfter = scheduledPulses(kit).length;
     expect(pulsesAfter).toBe(pulsesBefore);
 
     engine.update(frame(0.5, [{ group: 0, meanSpeed: 0.7 }], false));
     expect(engine.getState().paused).toBe(false);
     kit.advance(0.25);
     engine.update(frame(0.5, [{ group: 0, meanSpeed: 0.7 }], false));
-    const pulsesResumed = kit.oscillators.filter((osc) => osc.starts.some((event) => event.time !== undefined)).length;
-    expect(pulsesResumed).toBeGreaterThanOrEqual(pulsesAfter);
+    expect(scheduledPulses(kit).length).toBeGreaterThanOrEqual(pulsesAfter);
   });
 
-  it("crossfades into the calm harmony once equilibrium settles", async () => {
+  it("crossfades into the swell texture at equilibrium and releases on motion", async () => {
     const kit = harness();
     const engine = createMotionAudioEngine({
       createContext: () => kit.context as unknown as AudioContext,
@@ -282,11 +301,14 @@ describe("motion audio synthesis mappings", () => {
       kit.advance(0.25);
     }
     expect(engine.getState().equilibrium).toBe(true);
-    const pulses = kit.oscillators.filter((osc) => osc.starts.some((event) => event.time !== undefined));
-    expect(pulses).toHaveLength(0);
+    expect(scheduledPulses(kit)).toHaveLength(0);
     // The pad carries the harmony: its last automation target is well above the floor.
     const padCalls = kit.automation.filter((call) => call.value > 0.05 && call.value <= 1 && call.tau === 0.35);
     expect(padCalls.length).toBeGreaterThan(0);
+    // The deliberate sustained texture fades in slowly toward the swell peak.
+    const swellIn = kit.automation.filter((call) => call.tau === 1.6 && call.value > 0.1);
+    expect(swellIn.length).toBeGreaterThan(0);
+    expect(swellIn[swellIn.length - 1].value).toBeCloseTo(SOUND_BUS.swellPeak, 5);
 
     // A fast burst resumes pulses once the exit threshold is held.
     for (let i = 0; i <= 24; i++) {
@@ -297,8 +319,10 @@ describe("motion audio synthesis mappings", () => {
       kit.advance(0.25);
     }
     expect(engine.getState().equilibrium).toBe(false);
-    const resumed = kit.oscillators.filter((osc) => osc.starts.some((event) => event.time !== undefined));
-    expect(resumed.length).toBeGreaterThan(0);
+    expect(scheduledPulses(kit).length).toBeGreaterThan(0);
+    // The swell releases on the slow out-ramp.
+    const swellOut = kit.automation.filter((call) => call.tau === 2.2 && call.value < 0.001);
+    expect(swellOut.length).toBeGreaterThan(0);
   });
 
   it("is deterministic: identical clocks and frames produce identical note events", async () => {
@@ -319,6 +343,80 @@ describe("motion audio synthesis mappings", () => {
     const second = await run();
     expect(first.length).toBeGreaterThan(4);
     expect(first).toEqual(second);
+  });
+});
+
+describe("motion audio sound-design regressions", () => {
+  const runScene = async (seconds: number, groupsOf: (t: number) => { group: number; meanSpeed: number; dispersion?: number; change?: number }[], activity = 0.5) => {
+    const kit = harness();
+    const engine = createMotionAudioEngine({ createContext: () => kit.context as unknown as AudioContext, now: kit.clock });
+    await engine.setEnabled(true);
+    for (let t = 0; t <= seconds; t += 0.25) {
+      engine.update(frame(activity, groupsOf(t)));
+      kit.advance(0.25);
+    }
+    return { kit, engine, pulses: scheduledPulses(kit) };
+  };
+
+  it("keeps event density low: sparse notes when fast, silence when slow", async () => {
+    const fast = await runScene(10, () => [{ group: 0, meanSpeed: 0.95 }, { group: 1, meanSpeed: 0.8 }], 0.7);
+    const beatSec = 60 / (76 + 30 * 0.95);
+    // At most one note per beat, and never a storm: <= 10s/beat + margin.
+    expect(fast.pulses.length).toBeLessThanOrEqual(Math.ceil(10 / beatSec) + 1);
+    expect(fast.pulses.length).toBeGreaterThanOrEqual(8);
+    const slow = await runScene(10, () => [{ group: 0, meanSpeed: 0.05 }, { group: 1, meanSpeed: 0.04 }], 0.2);
+    expect(slow.pulses).toHaveLength(0);
+  });
+
+  it("bounds every pulse pitch inside the singing register", async () => {
+    const kit = harness();
+    const engine = createMotionAudioEngine({ createContext: () => kit.context as unknown as AudioContext, now: kit.clock });
+    await engine.setEnabled(true);
+    // Eight groups: the whole identity space, all above the pulse floor.
+    const groups = Array.from({ length: 8 }, (_, group) => ({ group, meanSpeed: 0.4 + group * 0.05 }));
+    for (let i = 0; i <= 40; i++) {
+      engine.update(frame(0.6, groups));
+      kit.advance(0.25);
+    }
+    for (const pulse of scheduledPulses(kit)) {
+      expect(pulse.freq).toBeGreaterThanOrEqual(PULSE_BASE_HZ * 0.99);
+      expect(pulse.freq).toBeLessThanOrEqual(PULSE_BASE_HZ * Math.pow(2, 9 / 12) * 1.05);
+    }
+    // Accents live an octave below the pulse register.
+    for (const osc of kit.oscillators.filter((o) => o.type === "sine" && o.starts.some((e) => e.time !== undefined))) {
+      const freq = osc.starts.find((e) => e.time !== undefined)!.freq;
+      expect(freq).toBeGreaterThanOrEqual(ACCENT_BASE_HZ * 0.99);
+      expect(freq).toBeLessThanOrEqual(ACCENT_BASE_HZ * Math.pow(2, 9 / 12) * 1.05);
+    }
+  });
+
+  it("reads fast motion as distinctly livelier than slow motion", async () => {
+    const fast = await runScene(10, () => [{ group: 0, meanSpeed: 0.9 }], 0.8);
+    const medium = await runScene(10, () => [{ group: 0, meanSpeed: 0.3 }], 0.4);
+    const slow = await runScene(10, () => [{ group: 0, meanSpeed: 0.05 }], 0.15);
+    expect(fast.pulses.length).toBeGreaterThan(medium.pulses.length);
+    expect(medium.pulses.length).toBeGreaterThan(0);
+    expect(slow.pulses).toHaveLength(0);
+    // Fast notes are closer together than medium notes: tempo, not just density.
+    const gaps = (notes: { time: number }[]) => notes.slice(1).map((n, i) => n.time - notes[i].time);
+    const fastMedian = gaps(fast.pulses).sort((a, b) => a - b)[Math.floor(gaps(fast.pulses).length / 2)];
+    const mediumMedian = gaps(medium.pulses).sort((a, b) => a - b)[Math.floor(gaps(medium.pulses).length / 2)];
+    expect(fastMedian).toBeLessThan(mediumMedian);
+  });
+
+  it("never stacks more than two pulses inside one note tail", async () => {
+    const { pulses } = await runScene(12, (t) => [
+      { group: 0, meanSpeed: 0.9 },
+      { group: 1, meanSpeed: 0.75 },
+      { group: 2, meanSpeed: 0.6 },
+      { group: 3, meanSpeed: 0.5 }
+    ], 0.75);
+    // A note tail is ~0.6 s; at the fastest tempo (106 bpm) a beat is 0.57 s, so at most
+    // two voices may overlap at any moment.
+    for (const note of pulses) {
+      const overlapping = pulses.filter((other) => other.time > note.time && other.time <= note.time + 0.57).length;
+      expect(overlapping).toBeLessThanOrEqual(1);
+    }
   });
 });
 
@@ -431,7 +529,7 @@ describe("motion audio engine edge-case telemetry", () => {
         { group: 1, meanSpeed: 0.9 }
       ]));
       kit.advance(0.25);
-      expect(engine.getState().activeVoices).toBeLessThanOrEqual(6);
+      expect(engine.getState().activeVoices).toBeLessThanOrEqual(5);
     }
 
     const state = engine.getState();
@@ -468,7 +566,7 @@ describe("motion audio engine edge-case telemetry", () => {
     for (let i = 0; i <= 20; i++) {
       engine.update(frame(0.002, [{ group: 0, meanSpeed: 0.001 }], false));
       kit.advance(0.25);
-      expect(engine.getState().activeVoices).toBeLessThanOrEqual(6);
+      expect(engine.getState().activeVoices).toBeLessThanOrEqual(5);
     }
     // The resume transient crosses the pulse floor once before decaying below it; after the
     // notes finish, near-zero motion must leave the voice budget empty.
@@ -493,13 +591,13 @@ describe("motion audio engine edge-case telemetry", () => {
         { group: 3, meanSpeed: 0.75 }
       ]));
       kit.advance(0.25);
-      expect(engine.getState().activeVoices).toBeLessThanOrEqual(6);
+      expect(engine.getState().activeVoices).toBeLessThanOrEqual(5);
       assertNoNaN(kit, engine);
     }
 
     const state = engine.getState();
     expect(state.activeVoices).toBeLessThanOrEqual(state.voiceCap);
-    // 120 updates x up to 4 pulse families: the scheduler produced voices but never leaked past the caps.
+    // 120 updates: the scheduler produced voices but never leaked past the caps.
     expect(scheduledVoices(kit)).toBeGreaterThan(20);
   });
 });
