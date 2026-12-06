@@ -27,7 +27,7 @@ import type { ParticleSensorReading } from "./particleSensorProbe";
 import { ResourceMetabolismPanel } from "./ResourceMetabolismPanel";
 import type { FoodSliceAxis } from "./foodSlice";
 import { EvolutionLabPanel } from "./EvolutionLabPanel";
-import { runEvolutionComparison, type EvolutionExperiment } from "./evolutionLab";
+import { countContactBonds, runEvolutionComparison, runEvolutionSweep, type EvolutionExperiment, type EvolutionSweepRequest, type EvolutionSweepResult } from "./evolutionLab";
 import { GENOME_WORDS, NEUTRAL_GENES } from "./behavioralGenome";
 import { ACTIVITY_UNIT, LINEAGE_WORDS, MIN_ACTIVITY, MAX_ACTIVITY, RESOURCE_UNIT, sanitizeMetabolism, type LifetimeRecord } from "./resourceMetabolism";
 import { CohortRulePanel } from "./CohortRulePanel";
@@ -135,6 +135,7 @@ declare global {
     __lifesimTrackState?: () => { active: boolean; members: number; centroid: readonly [number, number, number]; panX: number; panY: number; distance: number };
     __lifesimDiagnostics?: () => Record<string, unknown>;
     __lifesimEvolutionProbe?: (settings: EvolutionExperiment) => Promise<{ comparison: Awaited<ReturnType<typeof runEvolutionComparison>>; liveWorldPreserved: boolean }>;
+    __lifesimEvolutionSweepProbe?: (request: EvolutionSweepRequest) => Promise<EvolutionSweepResult & { liveWorldPreserved: boolean }>;
     __lifesimCaptureState?: () => Promise<{
       manifest: Record<string, unknown>;
       fieldB64: string;
@@ -255,6 +256,7 @@ declare global {
       sensorProbes?: number[];
       measurePortals?: boolean;
       measurePheromones?: boolean;
+      measureContacts?: boolean;
       seedPheromones?: { voxel:[number,number,number]; channels:[number,number,number,number] }[];
       snapshotRoundTrip?: boolean;
       seedParticles?: { position: [number, number, number]; velocity: [number, number, number]; cohort: number; metabolicActivity?: number; storedEnergy?: number; lifetime?: number; parentSeedIndex?: number; parentLifetime?: number; genome?: {seed:number;packed:number;memory?:number} }[];
@@ -286,6 +288,7 @@ declare global {
       sensorReadings?: (ParticleSensorReading|null)[];
       portalCooldowns?: number[];
       pheromoneTotals?: number[];
+      contactBondCount?: number;
       foodSlices?: { axis: FoodSliceAxis; index: number; width: number; height: number; depth: number; tick: number; values: number[] }[];
     } | null>;
   }
@@ -2871,6 +2874,7 @@ export function App() {
           pheromoneTotals=[0,0,0,0];
           if(field)for(let i=0;i<field.length;i++)pheromoneTotals[i%4]+=field[i];
         }
+        const contactBondCount=options.measureContacts?countContactBonds(await sim.captureWorld()):undefined;
         return {
           tool,
           center,
@@ -2892,6 +2896,7 @@ export function App() {
           meanActiveSpeed: speedSum / Math.max(1, activeCount(afterParticles)),
           fieldDensitySum,
           pheromoneTotals,
+          contactBondCount,
           metabolismStats: options.measureMetabolism ? await sim.captureMetabolismStats(true) : undefined,
           lifetimeProbes: options.lifetimeProbes ? await Promise.all(options.lifetimeProbes.map(({ id, serial, originalEpoch }) => sim.inspectPinnedLifetime(id, serial, originalEpoch ? originalLifetimeEpoch : sim.currentLifetimeEpoch))) : undefined,
           portalCooldowns: options.measurePortals ? Array.from((await sim.captureWorld()).portalState ?? []).filter((_,i)=>i%2===0).slice(0,options.seedParticles?.length ?? 0) : undefined,
@@ -3356,6 +3361,25 @@ export function App() {
       } finally { playingRef.current = wasPlaying; setPlaying(wasPlaying); renderBusyRef.current = false; }
     };
     return () => { delete window.__lifesimEvolutionProbe; };
+  }, [acquireWorldRenderer]);
+
+  useEffect(() => {
+    window.__lifesimEvolutionSweepProbe = async request => {
+      await acquireWorldRenderer();
+      const wasPlaying = playingRef.current;
+      playingRef.current = false;
+      setPlaying(false);
+      try {
+        const original = liveRendererRef.current;
+        const controls = smoothedRenderControls(controlsRef.current, cameraRef.current);
+        const before = await encodeWorldSnapshot({ state: await original.captureWorld(), controls }).arrayBuffer();
+        const sweep = await runEvolutionSweep(request, controls);
+        const after = await encodeWorldSnapshot({ state: await original.captureWorld(), controls }).arrayBuffer();
+        const a = new Uint8Array(before), b = new Uint8Array(after);
+        return { ...sweep, liveWorldPreserved: original === liveRendererRef.current && a.length === b.length && a.every((value, i) => value === b[i]) };
+      } finally { playingRef.current = wasPlaying; setPlaying(wasPlaying); renderBusyRef.current = false; }
+    };
+    return () => { delete window.__lifesimEvolutionSweepProbe; };
   }, [acquireWorldRenderer]);
 
   const inspectMetabolism = useCallback(async () => {
