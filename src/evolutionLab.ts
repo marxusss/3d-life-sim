@@ -111,10 +111,21 @@ export function sanitizeSweepExperiment(input: SweepExperiment): SweepExperiment
   const n = (value: number, fallback: number, low: number, high: number) => Number.isFinite(value) ? Math.max(low, Math.min(high, value)) : fallback;
   const rateList = (value: unknown, fallback: number[]) => {
     const list = Array.isArray(value) ? value.filter(v => Number.isFinite(v)).map(v => Math.max(0, Math.min(1, v))) : fallback;
-    return [...new Set(list)].sort((a, b) => a - b);
+    const clean = [...new Set(list)].sort((a, b) => a - b);
+    // An empty (or NaN-emptied) list would run zero cases and report a vacuous pass, so fall back to defaults.
+    return clean.length > 0 ? clean : [...new Set(fallback)].sort((a, b) => a - b);
   };
   const count = (value: number, fallback: number) => Math.floor(n(value, fallback, 0, 65536));
   const particleCount = Math.max(128, count(input.particleCount, d.particleCount));
+  // Both cohorts must fit: seedPredationWorld places predators first and silently drops anything
+  // past the budget, which would turn "prey extinct" into a seeding artifact. On overflow, scale
+  // predators down proportionally and give prey the remainder.
+  let predatorCount = Math.min(count(input.predatorCount, d.predatorCount), particleCount);
+  let preyCount = Math.min(count(input.preyCount, d.preyCount), particleCount);
+  if (predatorCount + preyCount > particleCount) {
+    predatorCount = Math.floor(predatorCount * particleCount / (predatorCount + preyCount));
+    preyCount = particleCount - predatorCount;
+  }
   return {
     seed: Math.floor(n(input.seed, d.seed, 0, 0xffffffff)),
     ticks: Math.floor(n(input.ticks, d.ticks, 1, 240)),
@@ -122,8 +133,8 @@ export function sanitizeSweepExperiment(input: SweepExperiment): SweepExperiment
     predationRates: rateList(input.predationRates, d.predationRates),
     differentiationThresholds: rateList(input.differentiationThresholds, d.differentiationThresholds),
     hysteresis: n(input.hysteresis, d.hysteresis, 0, 1),
-    predatorCount: Math.min(count(input.predatorCount, d.predatorCount), particleCount),
-    preyCount: Math.min(count(input.preyCount, d.preyCount), particleCount),
+    predatorCount,
+    preyCount,
     particleCount,
     initialFood: n(input.initialFood, d.initialFood, 0, 1),
     replenishment: n(input.replenishment, d.replenishment, 0, 1)
@@ -285,7 +296,7 @@ export async function runPredationDifferentiationSweep(input: SweepExperiment, c
       const key = String(entry.predationRate);
       preySurvivedByRate[key] = (preySurvivedByRate[key] ?? true) && entry.preySurvived;
     }
-    return { settings, cases, summary: { caseCount: cases.length, ledgerExact: cases.every(entry => entry.ledgerExact), maxAbsResidualUnits: Math.max(...cases.map(entry => entry.maxAbsResidualUnits)), preySurvivedByRate } };
+    return { settings, cases, summary: { caseCount: cases.length, ledgerExact: cases.every(entry => entry.ledgerExact), maxAbsResidualUnits: cases.length > 0 ? Math.max(...cases.map(entry => entry.maxAbsResidualUnits)) : 0, preySurvivedByRate } };
   } finally { renderer.dispose(); }
 }
 
@@ -507,13 +518,15 @@ export type PheromoneABResult = {
 export function sanitizePheromoneABExperiment(input: PheromoneABExperiment): PheromoneABExperiment {
   const d = defaultPheromoneABExperiment;
   const n = (value: number, fallback: number, low: number, high: number) => Number.isFinite(value) ? Math.max(low, Math.min(high, value)) : fallback;
+  const particleCount = Math.floor(n(input.particleCount, d.particleCount, 128, 65536));
   return {
     seed: Math.floor(n(input.seed, d.seed, 0, 0xffffffff)),
     steps: Math.floor(n(input.steps, d.steps, 1, 240)),
     sampleEvery: Math.floor(n(input.sampleEvery, d.sampleEvery, 1, 240)),
     persistence: n(input.persistence, d.persistence, 0, 1),
-    particlesPerCohort: Math.floor(n(input.particlesPerCohort, d.particlesPerCohort, 1, 4096)),
-    particleCount: Math.floor(n(input.particleCount, d.particleCount, 128, 65536)),
+    // runPheromoneChannelAB fills cohort 0 first; both cohorts must fit the particle budget.
+    particlesPerCohort: Math.min(Math.floor(n(input.particlesPerCohort, d.particlesPerCohort, 1, 4096)), Math.floor(particleCount / 2)),
+    particleCount,
     emission: n(input.emission, d.emission, 0, 2),
     response: n(input.response, d.response, 0, 1)
   };
