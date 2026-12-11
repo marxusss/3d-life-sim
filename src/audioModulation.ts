@@ -96,7 +96,7 @@ export function effectiveSliderRange(
   if (Number.isFinite(value)) candidates.push(value);
   if (config) {
     const midi = config.midi;
-    if (midi?.control) {
+    if (midi?.enabled && midi.control) {
       if (Number.isFinite(midi.min)) candidates.push(midi.min);
       if (Number.isFinite(midi.max)) candidates.push(midi.max);
     }
