@@ -11,10 +11,6 @@ export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-function lerp(min: number, max: number, t: number): number {
-  return min + (max - min) * unit(t);
-}
-
 // Pentatonic offsets (semitones over a base pitch). Every group lands on a consonant
 // degree, so arbitrary group motion stays calm by construction.
 export const PENTATONIC_OFFSETS = [0, 2, 4, 7, 9] as const;
@@ -76,7 +72,10 @@ export type MotionMapping = {
 };
 
 const PAD_FLOOR = 0.08;
-const PULSE_SPEED_FLOOR = 0.12;
+// Shared pulse gate: motion at or below this floor produces no pulse notes. motionAudio.ts
+// imports this same constant for its per-group mover filter, so the analysis rate gate and
+// the engine's scheduling filter can never drift apart.
+export const PULSE_SPEED_FLOOR = 0.12;
 
 // Calm-by-default mappings. Monotonic in speed for liveliness (rate, brightness, tempo)
 // but capped: fast groups read as a brisk pulse line, never a storm. At equilibrium the
@@ -89,12 +88,15 @@ export function mapMotionToSound(input: MotionMappingInput): MotionMapping {
   const equilibrium = input.equilibrium === true;
 
   let padGain = PAD_FLOOR + 0.5 * Math.pow(activity, 1.6);
-  let pulseRateHz = speed <= PULSE_SPEED_FLOOR ? 0 : lerp(0.5, 2.0, (speed - PULSE_SPEED_FLOOR) / (1 - PULSE_SPEED_FLOOR));
   let cutoffHz = 500 + 2100 * Math.pow(speed, 1.3);
   let accentGain = 0.12 * change * change;
   const panSpread = 0.15 + 0.85 * dispersion;
   let swellGain = 0;
   const bpm = 76 + 30 * speed;
+  // Single source of truth for the note rate: the engine schedules exactly one note per
+  // beat, so the rate it actually plays is bpm/60. pulseRateHz reports that rate (and 0 at
+  // or below the speed floor); the engine gates on it and locks its grid to the same bpm.
+  let pulseRateHz = speed <= PULSE_SPEED_FLOOR ? 0 : bpm / 60;
 
   if (equilibrium) {
     // Crossfade into the deliberate sustained harmony: the pad carries the sound with a

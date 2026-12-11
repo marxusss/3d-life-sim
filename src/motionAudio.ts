@@ -25,6 +25,7 @@ import {
   groupPitchOffsetSemitones,
   mapMotionToSound,
   SOUND_BUS,
+  PULSE_SPEED_FLOOR,
   PULSE_BASE_HZ,
   ACCENT_BASE_HZ,
   type EquilibriumOptions,
@@ -80,14 +81,15 @@ export type MotionAudioEngineOptions = {
 };
 
 const DEFAULT_VOLUME = 0.7;
-const DEFAULT_VOICE_CAP = 8;
 const PULSE_VOICE_LIMIT = 3;
 const ACCENT_VOICE_LIMIT = 2;
+// Default total budget equals the real family maximum (pulse 3 + accent 2), so the reported
+// cap in getState() — and the UI denominator built from it — is always reachable.
+const DEFAULT_VOICE_CAP = PULSE_VOICE_LIMIT + ACCENT_VOICE_LIMIT;
 const PULSE_LOOKAHEAD_SEC = 0.5;
 const NOTE_TAIL_SEC = 1.2;
 const ACCENT_MIN_INTERVAL_SEC = 0.4;
 const ACCENT_CHANGE_THRESHOLD = 0.45;
-const PULSE_SPEED_FLOOR = 0.12;
 const DELAY_TONE_HZ = 1800;
 const SWELL_IN_TAU_SEC = 1.6;
 const SWELL_OUT_TAU_SEC = 2.2;
@@ -151,6 +153,11 @@ export function createMotionAudioEngine(
   const clock = dependencies.now ?? defaultNow;
 
   const voiceCap = Math.max(2, Math.trunc(options.voiceCap ?? DEFAULT_VOICE_CAP) || DEFAULT_VOICE_CAP);
+  // voiceCap is the TOTAL simultaneous-voice budget, split across the families: accents get
+  // up to ACCENT_VOICE_LIMIT, pulses the remainder. pulseVoiceLimit + accentVoiceLimit always
+  // equals voiceCap, so the scheduling budget and the reported cap can never disagree.
+  const accentVoiceLimit = Math.min(ACCENT_VOICE_LIMIT, Math.max(1, Math.floor(voiceCap / 2)));
+  const pulseVoiceLimit = voiceCap - accentVoiceLimit;
   const pulseEnabled = options.pulseEnabled !== false;
   let volume = clamp(options.volume ?? DEFAULT_VOLUME, 0, 1);
   let muted = false;
@@ -317,7 +324,7 @@ export function createMotionAudioEngine(
   };
 
   const enforceVoiceLimits = (family: "pulse" | "accent", nowSec: number): void => {
-    const limit = family === "pulse" ? PULSE_VOICE_LIMIT : ACCENT_VOICE_LIMIT;
+    const limit = family === "pulse" ? pulseVoiceLimit : accentVoiceLimit;
     const sameFamily = voices.filter((voice) => voice.family === family);
     const overflow = sameFamily.length - limit;
     for (let i = 0; i < overflow; i++) {

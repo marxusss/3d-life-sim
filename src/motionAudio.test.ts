@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createMotionAudioEngine, type MotionFeaturesFrame } from "./motionAudio";
-import { PULSE_BASE_HZ, ACCENT_BASE_HZ, SOUND_BUS } from "./motionAudioAnalysis";
+import { PULSE_BASE_HZ, ACCENT_BASE_HZ, SOUND_BUS, PULSE_SPEED_FLOOR } from "./motionAudioAnalysis";
 
 type AutomationCall = { value: number; time: number; tau: number };
 type StartEvent = { time: number | undefined; freq: number; type: string };
@@ -176,6 +176,38 @@ describe("motion audio engine lifecycle", () => {
     expect(kit.oscillators).toHaveLength(before);
     await engine.dispose(); // idempotent
   });
+
+  it("treats voiceCap as the total budget and reports a reachable cap", async () => {
+    const kit = harness();
+    const engine = createMotionAudioEngine(
+      { createContext: () => kit.context as unknown as AudioContext, now: kit.clock },
+      { voiceCap: 4 }
+    );
+    await engine.setEnabled(true);
+    expect(engine.getState().voiceCap).toBe(4);
+
+    const groups = Array.from({ length: 6 }, (_, group) => ({ group, meanSpeed: 0.9, change: 0.9 }));
+    let observedMax = 0;
+    for (let i = 0; i <= 24; i++) {
+      engine.update(frame(0.7, groups));
+      kit.advance(0.25);
+      const active = engine.getState().activeVoices;
+      expect(active).toBeLessThanOrEqual(4);
+      observedMax = Math.max(observedMax, active);
+    }
+    // The reported cap is reachable: both families fill their share of the budget.
+    expect(observedMax).toBe(4);
+    await engine.dispose();
+  });
+
+  it("defaults the reported voice cap to the real family maximum", async () => {
+    const kit = harness();
+    const engine = createMotionAudioEngine({ createContext: () => kit.context as unknown as AudioContext, now: kit.clock });
+    await engine.setEnabled(true);
+    // Default budget: pulse 3 + accent 2. The UI denominator equals the reachable maximum.
+    expect(engine.getState().voiceCap).toBe(5);
+    await engine.dispose();
+  });
 });
 
 describe("motion audio synthesis mappings", () => {
@@ -343,6 +375,25 @@ describe("motion audio synthesis mappings", () => {
     const second = await run();
     expect(first.length).toBeGreaterThan(4);
     expect(first).toEqual(second);
+  });
+
+  it("gates pulse scheduling at the shared speed floor", async () => {
+    const runAtSpeed = async (speed: number): Promise<number> => {
+      const kit = harness();
+      const engine = createMotionAudioEngine({ createContext: () => kit.context as unknown as AudioContext, now: kit.clock });
+      await engine.setEnabled(true);
+      for (let i = 0; i <= 12; i++) {
+        engine.update(frame(0.5, [{ group: 0, meanSpeed: speed }]));
+        kit.advance(0.25);
+      }
+      const count = scheduledPulses(kit).length;
+      await engine.dispose();
+      return count;
+    };
+    // The analysis rate gate and the engine's mover filter share PULSE_SPEED_FLOOR:
+    // at the floor no note is scheduled, just above it notes play.
+    expect(await runAtSpeed(PULSE_SPEED_FLOOR)).toBe(0);
+    expect(await runAtSpeed(PULSE_SPEED_FLOOR + 0.02)).toBeGreaterThan(0);
   });
 });
 
