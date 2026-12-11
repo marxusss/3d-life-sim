@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { projectWorldToNdc, rayForNdc, rayPointForProjectedWorld, worldToCamera } from "../cameraMath3d";
-import { defaultGpuSim3dConfig, runCpuReference3d } from "../gpuSim3d";
+import { defaultGpuSim3dConfig, runCpuReference3d, runWebGpuComputeConformance } from "../gpuSim3d";
 import { computeRuleEvidence, createInitialParticles, defaultLiveGpu3dConfig, liveShaderSources } from "../realtimeGpuSim3d";
 import { hdrCanvasColorSpace, hdrCanvasFormat, hdrCanvasToneMappingMode, wideGamut2dSettings } from "../webgpuCanvas";
 
@@ -12,6 +12,30 @@ describe("3D WebGPU compute reference", () => {
     const b = runCpuReference3d(config);
     expect(Array.from(a.field)).toEqual(Array.from(b.field));
     expect(Array.from(a.particles)).toEqual(Array.from(b.particles));
+  });
+
+  it("destroys the GPU device and still returns a failure result when the compute path throws", async () => {
+    const destroy = vi.fn();
+    const device = {
+      createBuffer: () => {
+        throw new Error("stub device failure");
+      },
+      destroy
+    };
+    const gpu = { requestAdapter: async () => ({ requestDevice: async () => device }) };
+    vi.stubGlobal("navigator", { gpu });
+    vi.stubGlobal("window", { setTimeout: () => 0, clearTimeout: () => {} });
+    vi.stubGlobal("GPUBufferUsage", { STORAGE: 1, COPY_DST: 2, COPY_SRC: 4, UNIFORM: 8 });
+    try {
+      const result = await runWebGpuComputeConformance(defaultGpuSim3dConfig);
+      expect(destroy).toHaveBeenCalledTimes(1);
+      expect(result.available).toBe(false);
+      expect(result.passed).toBe(false);
+      expect(result.mode).toBe("failed");
+      expect(result.error).toContain("stub device failure");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("produces nonblank 3D field data before browser GPU execution", () => {
