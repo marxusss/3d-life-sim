@@ -1106,7 +1106,13 @@ export function App() {
   const autoStartBrowserAudio = useMemo(() => audioMicFromLaunch(window.location.search), []);
   const appShellRef = useRef<HTMLElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const liveRendererRef = useRef(new RealtimeGpuSim3d());
+  // Lazy init: the useState initializer runs once per mount, whereas handing the
+  // constructor call to useRef would re-evaluate it on every render (~5 Hz panel
+  // publishes and slider drags), constructing and discarding a full renderer each
+  // time. A Fast Refresh remount is still a fresh mount, so activateAsLiveRenderer()
+  // keeps adopting the new instance and disposing the previous one.
+  const [liveRendererInstance] = useState(() => new RealtimeGpuSim3d());
+  const liveRendererRef = useRef(liveRendererInstance);
   const worldSnapshotRef = useRef<WorldSnapshotPanelHandle>(null);
   const [inspectionMode, setInspectionMode] = useState(false);
   const inspectionModeRef = useRef(false);
