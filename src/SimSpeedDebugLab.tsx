@@ -8,6 +8,9 @@ import {
 } from "./realtimeGpuSim3d";
 import {
   analyzeSimSpeedSamples,
+  mergeAccumulatedRenderErrors,
+  parseSpeedParam,
+  type AccumulatedRenderErrors,
   type SimSpeedLabReport,
   type SimSpeedLabSample,
   type SimSpeedLabSnapshot
@@ -42,6 +45,7 @@ export function SimSpeedDebugLab() {
   const speedRef = useRef(snapshotRef.current.speed);
   const layerRef = useRef<LabLayer>("particles");
   const resetRequestedRef = useRef(false);
+  const renderErrorsRef = useRef<AccumulatedRenderErrors>({ count: 0, events: [] });
   const [speed, setSpeedState] = useState(speedRef.current);
   const [layer, setLayerState] = useState<LabLayer>("particles");
   const [snapshot, setSnapshot] = useState(snapshotRef.current);
@@ -52,7 +56,7 @@ export function SimSpeedDebugLab() {
       scene: "straight-line-particles",
       layer: layerRef.current,
       latest,
-      report,
+      report: mergeAccumulatedRenderErrors(report, renderErrorsRef.current),
       samples: [...samplesRef.current]
     };
     snapshotRef.current = next;
@@ -62,6 +66,7 @@ export function SimSpeedDebugLab() {
   const clearSamples = useCallback(() => {
     samplesRef.current = [];
     previousPixelsRef.current = null;
+    renderErrorsRef.current = { count: 0, events: [] };
     publishSnapshot(emptyReport);
   }, [publishSnapshot]);
 
@@ -130,25 +135,25 @@ export function SimSpeedDebugLab() {
           publishSnapshot(analyzeSimSpeedSamples(samplesRef.current), sample);
         }
       } catch (error) {
+        const renderErrors = renderErrorsRef.current;
+        renderErrors.count += 1;
+        const lastSample = samplesRef.current.at(-1);
+        renderErrors.events = [
+          ...renderErrors.events,
+          {
+            frame: lastSample?.frame ?? 0,
+            timestep: lastSample?.timestep ?? 0,
+            kind: "render-error" as const,
+            value: -1,
+            renderLerpT: lastSample?.renderLerpT ?? 0
+          }
+        ].slice(-64);
         const nextSnapshot = {
           ...snapshotRef.current,
-          report: {
-            ...snapshotRef.current.report,
-            renderErrorEvents: snapshotRef.current.report.renderErrorEvents + 1,
-            events: [
-              ...snapshotRef.current.report.events,
-              {
-                frame: snapshotRef.current.latest?.frame ?? 0,
-                timestep: snapshotRef.current.latest?.timestep ?? 0,
-                kind: "render-error" as const,
-                value: -1,
-                renderLerpT: snapshotRef.current.latest?.renderLerpT ?? 0
-              }
-            ].slice(-64)
-          }
+          report: mergeAccumulatedRenderErrors(analyzeSimSpeedSamples(samplesRef.current), renderErrors)
         };
         snapshotRef.current = nextSnapshot;
-        if (snapshotRef.current.report.renderErrorEvents % 30 === 1) setSnapshot(nextSnapshot);
+        if (renderErrors.count % 30 === 1) setSnapshot(nextSnapshot);
         console.warn("sim speed lab render failed", error);
       } finally {
         if (active) frameHandle = requestAnimationFrame(tick);
@@ -502,6 +507,5 @@ function sampleCanvasLuma(
 }
 
 function initialSpeed(): number {
-  const value = Number(new URLSearchParams(window.location.search).get("speed"));
-  return Number.isFinite(value) ? Math.max(0, Math.min(1.25, value)) : 0.95;
+  return parseSpeedParam(window.location.search);
 }
