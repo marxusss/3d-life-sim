@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { audioMicFromLaunch, chooseBootSettingsId, shouldStartPlaying } from "../launchOptions";
+import {
+  audioMicFromLaunch,
+  chooseBootSettingsId,
+  demoLaunchFromSearch,
+  parallelPipelinesFromLaunch,
+  shouldStartPlaying
+} from "../launchOptions";
 
-describe("launch options", () => {
+describe("shouldStartPlaying", () => {
   it("starts the simulation by default for normal and dev launch URLs", () => {
     expect(shouldStartPlaying("")).toBe(true);
     expect(shouldStartPlaying("?skipAppCompute=1")).toBe(true);
@@ -12,26 +18,111 @@ describe("launch options", () => {
     expect(shouldStartPlaying("?playing=0")).toBe(false);
     expect(shouldStartPlaying("?skipAppCompute=1&playing=0")).toBe(false);
   });
+});
 
-  it("keeps microphone capture user-initiated unless explicitly requested", () => {
-    expect(audioMicFromLaunch("")).toBe(false);
-    expect(audioMicFromLaunch("?skipAppCompute=1")).toBe(false);
-    expect(audioMicFromLaunch("?audio=0")).toBe(false);
-    expect(audioMicFromLaunch("?audio=mic")).toBe(true);
-    expect(audioMicFromLaunch("?audio=1")).toBe(true);
+describe("parallelPipelinesFromLaunch", () => {
+  it("defaults OFF (serial pipeline compile) without the param", () => {
+    expect(parallelPipelinesFromLaunch("")).toBe(false);
+    expect(parallelPipelinesFromLaunch("?particles=24000")).toBe(false);
+  });
+
+  it("?parallelPipelines=1 enables concurrent compilation", () => {
+    expect(parallelPipelinesFromLaunch("?parallelPipelines=1")).toBe(true);
+  });
+
+  it("any other value stays OFF", () => {
+    expect(parallelPipelinesFromLaunch("?parallelPipelines=0")).toBe(false);
+    expect(parallelPipelinesFromLaunch("?parallelPipelines=yes")).toBe(false);
+  });
+});
+
+describe("demoLaunchFromSearch", () => {
+  it("?demo=instant enables both instant and idle demo", () => {
+    expect(demoLaunchFromSearch("?demo=instant")).toEqual({ instant: true, idle: true });
+  });
+
+  it("no demo param leaves both off", () => {
+    expect(demoLaunchFromSearch("")).toEqual({ instant: false, idle: false });
+    expect(demoLaunchFromSearch("?preset=shimmer-orb")).toEqual({ instant: false, idle: false });
+  });
+
+  it("unknown demo value leaves both off", () => {
+    expect(demoLaunchFromSearch("?demo=later")).toEqual({ instant: false, idle: false });
+  });
+});
+
+describe("chooseBootSettingsId", () => {
+  const candidates = [
+    { id: "file-default-json", name: "Default" },
+    { id: "file-viridian-aurora-json", name: "Viridian Aurora" },
+    { id: "abc-123", name: "GooWalls" }
+  ];
+
+  it("defaults to the curated Default preset with no params", () => {
+    expect(chooseBootSettingsId("", candidates)).toBe("file-default-json");
+  });
+
+  it("applies no implicit preset when the curated Default is absent", () => {
+    const noDefault = candidates.filter((c) => c.name !== "Default");
+    expect(chooseBootSettingsId("", noDefault)).toBeNull();
+  });
+
+  it("keeps the legacy AR11 query alias working", () => {
+    expect(chooseBootSettingsId("?settings=AR11", candidates)).toBe("file-viridian-aurora-json");
+    expect(chooseBootSettingsId("?settings=ar11", candidates)).toBe("file-viridian-aurora-json");
+  });
+
+  it("?settings can select by id too", () => {
+    expect(chooseBootSettingsId("?settings=abc-123", candidates)).toBe("abc-123");
+  });
+
+  it("unknown or empty ?settings applies nothing", () => {
+    expect(chooseBootSettingsId("?settings=Nope", candidates)).toBeNull();
+    expect(chooseBootSettingsId("?settings=", candidates)).toBeNull();
+  });
+
+  it("?settings can select a non-curated candidate by name", () => {
+    expect(chooseBootSettingsId("?settings=GooWalls", candidates)).toBe("abc-123");
+  });
+
+  it("?profileGpu skips any default", () => {
+    expect(chooseBootSettingsId("?profileGpu", candidates)).toBeNull();
   });
 
   it("skips default saved settings for automation unless settings are explicit", () => {
-    const candidates = [
-      { id: "file-default-json", name: "Default" },
-      { id: "file-viridian-aurora-json", name: "Viridian Aurora" }
-    ];
-
-    expect(chooseBootSettingsId("", candidates)).toBe("file-default-json");
     expect(chooseBootSettingsId("?skipAppCompute=1", candidates)).toBeNull();
     expect(chooseBootSettingsId("?profileGpu=1", candidates)).toBeNull();
     expect(chooseBootSettingsId("?preset=shimmer-orb", candidates)).toBeNull();
     expect(chooseBootSettingsId("?skipAppCompute=1&settings=AR11", candidates)).toBe("file-viridian-aurora-json");
     expect(chooseBootSettingsId("?settings=Viridian%20Aurora", candidates)).toBe("file-viridian-aurora-json");
+  });
+});
+
+describe("audioMicFromLaunch", () => {
+  it("?audio=mic enables the in-browser mic analyzer", () => {
+    expect(audioMicFromLaunch("?audio=mic")).toBe(true);
+  });
+
+  it("keeps normal standalone startup quiet until the user opts in", () => {
+    expect(audioMicFromLaunch("")).toBe(false);
+    expect(audioMicFromLaunch("?skipAppCompute=1")).toBe(false);
+    expect(audioMicFromLaunch("?audio=0")).toBe(false);
+  });
+
+  it("treats the legacy ?audio=1 value as browser microphone mode", () => {
+    expect(audioMicFromLaunch("?audio=1")).toBe(true);
+  });
+
+  it("embedded mode (?embed=1 from the bay scheduler) defaults to mic with no audio param", () => {
+    expect(audioMicFromLaunch("?embed=1")).toBe(true);
+    expect(audioMicFromLaunch("?embed=1&mode=viewer&demo=instant")).toBe(true);
+  });
+
+  it("embedded mode treats an explicit ?audio=1 as browser audio too", () => {
+    expect(audioMicFromLaunch("?embed=1&audio=1")).toBe(true);
+  });
+
+  it("?audio=0 disables audio entirely, embedded or not", () => {
+    expect(audioMicFromLaunch("?embed=1&audio=0")).toBe(false);
   });
 });
