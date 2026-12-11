@@ -2855,7 +2855,6 @@ export class RealtimeGpuSim3d {
       if (this.portalState) this.metabolism.encodePortalSync(encoder,this.portalState);
     }
     timings.particleUpdateEncodeMs = performance.now() - passStart;
-    device.queue.writeBuffer(this.simUniformBuffer!, 0, encodeSimUniforms(this.config, this.timestep, stepTimeScale, 0, this.config.particleCount, stepTimeScale, 0, this.pointerInteraction));
     passStart = performance.now();
     const fieldPass = encoder.beginComputePass(useTimestamps ? { timestampWrites: this.timestampWrites(6, 7) } : undefined);
     fieldPass.setPipeline(this.fieldPipeline!);
@@ -2888,9 +2887,8 @@ export class RealtimeGpuSim3d {
     const device = this.device!;
     const fieldBytes = this.voxelCount() * 4 * Float32Array.BYTES_PER_ELEMENT;
     if (!this.visualFieldPrepared || syncFromSimulation) {
-      const sourceIndex = sourceFieldBufferIndex === 0 ? 0 : 1;
-      encoder.copyBufferToBuffer(this.fieldBuffers[sourceIndex], 0, this.visualFieldBuffers[0], 0, fieldBytes);
-      encoder.copyBufferToBuffer(this.fieldBuffers[sourceIndex], 0, this.visualFieldBuffers[1], 0, fieldBytes);
+      encoder.copyBufferToBuffer(this.fieldBuffers[sourceFieldBufferIndex], 0, this.visualFieldBuffers[0], 0, fieldBytes);
+      encoder.copyBufferToBuffer(this.fieldBuffers[sourceFieldBufferIndex], 0, this.visualFieldBuffers[1], 0, fieldBytes);
       this.visualFieldReadIndex = 0;
       this.visualFieldPrepared = true;
     }
