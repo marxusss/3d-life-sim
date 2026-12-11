@@ -35,8 +35,12 @@ export function timelineReducer(state: TimelineState, action: TimelineAction): T
       const { loopIn, loopOut } = normalizeLoop(action.loopIn, action.loopOut);
       return { ...state, loopIn, loopOut, currentFrame: clampFrame(state.currentFrame) };
     }
-    case "set-speed":
-      return { ...state, playbackSpeed: Math.max(0.05, action.speed) };
+    case "set-speed": {
+      // Match the App loader contract (sanitizeTimelineState clamps to [0.05, 8]); non-finite
+      // input keeps the current speed instead of poisoning playbackSpeed.
+      if (!Number.isFinite(action.speed)) return state;
+      return { ...state, playbackSpeed: Math.min(8, Math.max(0.05, action.speed)) };
+    }
     case "tick":
       return { ...state, currentFrame: advanceFrame(state) };
     default:
