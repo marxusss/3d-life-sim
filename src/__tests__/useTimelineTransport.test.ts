@@ -36,4 +36,16 @@ describe("timeline transport reducer", () => {
   it("sets playback speed", () => {
     expect(timelineReducer(initialTimelineState, { type: "set-speed", speed: 2 }).playbackSpeed).toBe(2);
   });
+
+  it("clamps playback speed to the loader range [0.05, 8]", () => {
+    expect(timelineReducer(initialTimelineState, { type: "set-speed", speed: 100 }).playbackSpeed).toBe(8);
+    expect(timelineReducer(initialTimelineState, { type: "set-speed", speed: -3 }).playbackSpeed).toBe(0.05);
+  });
+
+  it("keeps the current playback speed on non-finite input", () => {
+    const atSpeed = { ...initialTimelineState, playbackSpeed: 1.5 };
+    expect(timelineReducer(atSpeed, { type: "set-speed", speed: NaN }).playbackSpeed).toBe(1.5);
+    expect(timelineReducer(atSpeed, { type: "set-speed", speed: Infinity }).playbackSpeed).toBe(1.5);
+    expect(timelineReducer(atSpeed, { type: "set-speed", speed: -Infinity }).playbackSpeed).toBe(1.5);
+  });
 });
