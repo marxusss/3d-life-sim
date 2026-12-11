@@ -4,6 +4,12 @@ const localBaseUrl = "http://127.0.0.1:4173";
 const externalBaseUrl = process.env.PLAYWRIGHT_BASE_URL?.replace(/\/$/, "");
 const realGpu = process.env.LIFESIM_REAL_GPU === "1";
 
+// Specs that require a working WebGPU device ("*-webgpu" plus checkpoint-graph-reload,
+// which captures rendered frames) run in the chromium-webgpu project below: without
+// --enable-gpu, headless Chromium creates no adapter at all and those specs silently
+// skip, so they must never run in the plain chromium project.
+const webgpuSpecs = /(?:-webgpu|checkpoint-graph-reload)\.spec\.ts/;
+
 export default defineConfig({
   testDir: "./e2e",
   fullyParallel: false,
@@ -34,10 +40,9 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
-      // Tests that need a working WebGPU device run in the chromium-webgpu project below;
-      // headless Chromium only creates a device with --enable-gpu, which makes the large
-      // desktop presets unusably slow in software rendering.
-      testIgnore: /playback-webgpu\.spec\.ts/,
+      // Device-requiring specs (webgpuSpecs) run in the chromium-webgpu project below;
+      // software-rendered large desktop presets would make them unusably slow here.
+      testIgnore: webgpuSpecs,
       use: {
         ...devices["Desktop Chrome"],
         ...(realGpu ? { channel: process.env.LIFESIM_BROWSER ?? "msedge" } : {}),
@@ -53,7 +58,7 @@ export default defineConfig({
     },
     {
       name: "chromium-webgpu",
-      testMatch: /playback-webgpu\.spec\.ts/,
+      testMatch: webgpuSpecs,
       use: {
         ...devices["Desktop Chrome"],
         ...(realGpu ? { channel: process.env.LIFESIM_BROWSER ?? "msedge" } : {}),
