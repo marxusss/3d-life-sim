@@ -79,7 +79,7 @@ export async function runEvolutionComparison(input: EvolutionExperiment, control
 //
 // Every case runs a closed, seeded predator/prey world and checks the exact energy ledger:
 //   energyUnits + foodUnits - baselineUnits == ledgerCreated - ledgerBurned
-// must hold as integers (units of 1/65536) at every sample. Predation, reproduction and food
+// must hold as exact integers in bigint arithmetic (units of 1/65536) at every sample. Predation, reproduction and food
 // intake only transfer units; the shader ledger counts every created and burned unit, so a
 // nonzero residual would mean the simulation created or destroyed energy out of nowhere.
 
@@ -177,9 +177,9 @@ export type SweepSample = {
   preyEnergyUnits: number;
   energyUnits: number;
   foodUnits: number;
-  ledgerCreated: number;
-  ledgerBurned: number;
-  residualUnits: number;
+  ledgerCreated: bigint;
+  ledgerBurned: bigint;
+  residualUnits: bigint;
   meanActivity: number;
   descendants: number;
   maxGeneration: number;
@@ -190,7 +190,7 @@ export type SweepCase = {
   differentiationThreshold: number;
   baselineUnits: number;
   samples: SweepSample[];
-  maxAbsResidualUnits: number;
+  maxAbsResidualUnits: bigint;
   ledgerExact: boolean;
   preySurvived: boolean;
   finalPredators: number;
@@ -203,10 +203,12 @@ export type SweepResult = {
   summary: {
     caseCount: number;
     ledgerExact: boolean;
-    maxAbsResidualUnits: number;
+    maxAbsResidualUnits: bigint;
     preySurvivedByRate: Record<string, boolean>;
   };
 };
+
+const maxAbsBigint = (values: readonly bigint[]): bigint => values.reduce((max, value) => { const magnitude = value < 0n ? -value : value; return magnitude > max ? magnitude : max; }, 0n);
 
 const stateUnitSum = (state: WorldState): number => {
   const m = state.metabolism;
@@ -271,10 +273,10 @@ export async function runPredationDifferentiationSweep(input: SweepExperiment, c
           tick += count;
           samples.push(await sample(tick));
         }
-        const maxAbsResidualUnits = Math.max(...samples.map(entry => Math.abs(entry.residualUnits)));
+        const maxAbsResidualUnits = maxAbsBigint(samples.map(entry => entry.residualUnits));
         const final = samples[samples.length - 1];
         cases.push({ predationRate, differentiationThreshold, baselineUnits, samples, maxAbsResidualUnits,
-          ledgerExact: maxAbsResidualUnits === 0,
+          ledgerExact: maxAbsResidualUnits === 0n,
           preySurvived: final.preyInCohort0 + final.preyInCohort1 > 0,
           finalPredators: final.predatorsInCohort0 + final.predatorsInCohort1,
           finalPrey: final.preyInCohort0 + final.preyInCohort1 });
@@ -285,7 +287,7 @@ export async function runPredationDifferentiationSweep(input: SweepExperiment, c
       const key = String(entry.predationRate);
       preySurvivedByRate[key] = (preySurvivedByRate[key] ?? true) && entry.preySurvived;
     }
-    return { settings, cases, summary: { caseCount: cases.length, ledgerExact: cases.every(entry => entry.ledgerExact), maxAbsResidualUnits: Math.max(...cases.map(entry => entry.maxAbsResidualUnits)), preySurvivedByRate } };
+    return { settings, cases, summary: { caseCount: cases.length, ledgerExact: cases.every(entry => entry.ledgerExact), maxAbsResidualUnits: maxAbsBigint(cases.map(entry => entry.maxAbsResidualUnits)), preySurvivedByRate } };
   } finally { renderer.dispose(); }
 }
 
@@ -324,9 +326,9 @@ export type BondStressResult = {
   rupture: { bondSeries: BondStressSeriesEntry[]; peakBonds: number; finalBonds: number; rupturedBonds: number };
   deterministic: boolean;
   ledgerExact: boolean;
-  maxAbsResidualUnits: number;
-  ledgerCreated: number;
-  ledgerBurned: number;
+  maxAbsResidualUnits: bigint;
+  ledgerCreated: bigint;
+  ledgerBurned: bigint;
 };
 
 export function sanitizeBondStressExperiment(input: BondStressExperiment): BondStressExperiment {
@@ -442,9 +444,9 @@ export async function runContactBondStress(input: BondStressExperiment, controls
       final = await renderer.captureWorld();
       ruptureSeries.push({ tick, bonds: countContactBonds(final) });
     }
-    const created = Number(final.metabolism?.ledger?.created ?? 0);
-    const burned = Number(final.metabolism?.ledger?.burned ?? 0);
-    const residual = stateUnitSum(final) - baselineUnits - created + burned;
+    const created = final.metabolism?.ledger?.created ?? 0n;
+    const burned = final.metabolism?.ledger?.burned ?? 0n;
+    const residual = BigInt(stateUnitSum(final)) - BigInt(baselineUnits) - created + burned;
     const peak = (series: BondStressSeriesEntry[]) => Math.max(...series.map(entry => entry.bonds));
     const rupturePeak = peak(ruptureSeries);
     return {
@@ -452,8 +454,8 @@ export async function runContactBondStress(input: BondStressExperiment, controls
       formation: { bondSeries: first.series, peakBonds: peak(first.series), finalBonds: first.series[first.series.length - 1].bonds },
       rupture: { bondSeries: ruptureSeries, peakBonds: rupturePeak, finalBonds: ruptureSeries[ruptureSeries.length - 1].bonds, rupturedBonds: Math.max(0, rupturePeak - ruptureSeries[ruptureSeries.length - 1].bonds) },
       deterministic,
-      ledgerExact: residual === 0,
-      maxAbsResidualUnits: Math.abs(residual),
+      ledgerExact: residual === 0n,
+      maxAbsResidualUnits: residual < 0n ? -residual : residual,
       ledgerCreated: created,
       ledgerBurned: burned
     };

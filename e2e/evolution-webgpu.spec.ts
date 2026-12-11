@@ -18,7 +18,7 @@ type ProbeResult = {
   paintedCohortCount: number;
   pheromoneTotals?: number[];
   contactBondCount?: number;
-  metabolismStats?: { energyUnits: number; foodUnits: number; energized: number; descendants: number; maxGeneration: number; ledgerCreated: number; ledgerBurned: number };
+  metabolismStats?: { energyUnits: number; foodUnits: number; energized: number; descendants: number; maxGeneration: number; ledgerCreated: bigint; ledgerBurned: bigint };
   lifetimeProbes?: ({ particle: unknown; lifetime: { slotId: number; lifetime: number; generation: number; energyUnits: number; behavioralGenome?: { seed: number; packed: number; sensorMemory: number }; contactBond?: { partnerSlotId: number; partnerLifetime: number } } } | null)[];
 };
 
@@ -360,7 +360,7 @@ test("the exact energy ledger balances: created minus burned equals the resource
   expect(stats.ledgerCreated, "replenishment creates food units").toBeGreaterThan(0);
   expect(stats.ledgerBurned, "basal cost and movement burn energy units").toBeGreaterThan(0);
   // Exact accounting: no created energy escapes the ledger.
-  expect(stats.energyUnits + stats.foodUnits - baseline - stats.ledgerCreated + stats.ledgerBurned).toBe(0);
+  expect(BigInt(stats.energyUnits) + BigInt(stats.foodUnits) - BigInt(baseline) - stats.ledgerCreated + stats.ledgerBurned).toBe(0n);
 }, 240_000);
 
 test("dense packing forms contact bonds and the bond count is deterministic", async ({ page }) => {

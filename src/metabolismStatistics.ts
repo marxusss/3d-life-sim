@@ -24,14 +24,15 @@ export type MetabolismStats = {
   saturatedLifetimeSlots: number;
   // Cumulative exact energy ledger since the last world restore, in resource units (1/65536).
   // The identity energyUnits + foodUnits - baseline == ledgerCreated - ledgerBurned must hold exactly.
-  ledgerCreated: number;
-  ledgerBurned: number;
+  // Kept as bigint: the GPU counters are u64, and Number() would round past 2^53.
+  ledgerCreated: bigint;
+  ledgerBurned: bigint;
   nonzeroEnergy?: number[];
   lifetimes?: LifetimeRecord[];
 };
 
-export function energyLedgerResidual(stats: MetabolismStats, baselineUnits: number): number {
-  return stats.energyUnits + stats.foodUnits - baselineUnits - stats.ledgerCreated + stats.ledgerBurned;
+export function energyLedgerResidual(stats: MetabolismStats, baselineUnits: number): bigint {
+  return BigInt(stats.energyUnits) + BigInt(stats.foodUnits) - BigInt(baselineUnits) - stats.ledgerCreated + stats.ledgerBurned;
 }
 
 function resourceBin(value: number): number {
@@ -83,8 +84,8 @@ export function summarizeMetabolism(state: MetabolismState, tick: number, includ
     meanActivity: energized ? activitySum / energized : 0, minActivity: energized ? minActivity : 0, maxActivity,
     activityHistogram, energyHistogram, foodHistogram,
     recordedStarts: starts.toString(), recordedEnds: (starts - BigInt(trackedLiving)).toString(), untrackedLiving: energized - trackedLiving, saturatedLifetimeSlots,
-    ledgerCreated: state.ledger ? Number(state.ledger.created) : 0,
-    ledgerBurned: state.ledger ? Number(state.ledger.burned) : 0,
+    ledgerCreated: state.ledger ? state.ledger.created : 0n,
+    ledgerBurned: state.ledger ? state.ledger.burned : 0n,
     ...(includeEnergy ? { nonzeroEnergy, lifetimes } : {})
   };
 }

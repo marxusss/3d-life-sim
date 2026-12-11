@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appendPopulationSample, summarizeMetabolism } from "../metabolismStatistics";
+import { appendPopulationSample, energyLedgerResidual, summarizeMetabolism } from "../metabolismStatistics";
 import { ACTIVITY_UNIT, RESOURCE_UNIT } from "../resourceMetabolism";
 
 describe("metabolism observations", () => {
@@ -28,6 +28,16 @@ describe("metabolism observations", () => {
   it("flags saturated serial counters and handles old snapshots without inventing counts", () => {
     expect(summarizeMetabolism({ energy: new Uint32Array([u]), food: new Uint32Array(0) }, 0)).toMatchObject({ recordedStarts: "0", recordedEnds: "0", untrackedLiving: 1, minFoodUnits: 0 });
     expect(summarizeMetabolism({ energy: new Uint32Array([0]), food: new Uint32Array(0), lineage: new Uint32Array([0xffffffff,0,0,0]) }, 0)).toMatchObject({ recordedStarts: "4294967295", recordedEnds: "4294967295", saturatedLifetimeSlots: 1 });
+  });
+  it("keeps the exact ledger identity in bigint beyond Number precision", () => {
+    // 2^53 + 1 is not representable as a Number; Number() would silently round it down.
+    const created = 9007199254740993n;
+    const stats = summarizeMetabolism({ energy: new Uint32Array([0]), food: new Uint32Array([0]), ledger: { created, burned: 1n } }, 0);
+    expect(stats.ledgerCreated).toBe(created);
+    expect(stats.ledgerBurned).toBe(1n);
+    // The residual stays exact at -created + burned; Number() arithmetic would drift by one unit because it rounds created.
+    expect(energyLedgerResidual(stats, 0)).toBe(-created + 1n);
+    expect(Number(created)).toBe(9007199254740992); // Number() silently rounds 2^53 + 1 down
   });
   it("replaces repeated ticks and restarts history when time or recorded starts rewind", () => {
     const s = summarizeMetabolism(state, 7);
