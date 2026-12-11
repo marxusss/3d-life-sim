@@ -15,7 +15,7 @@ type Props = {
   select: (id: string) => void;
   update: (forces: WorldForce[]) => void;
 };
-type Drag = { id: string; initial: WorldForce; mode: Mode; axis: Axis | null; start: [number, number]; camera: CameraMath3d; width: number; height: number; pointerId?: number };
+type Drag = { id: string; initial: WorldForce; mode: Mode; axis: Axis | null; start: [number, number]; camera: CameraMath3d; width: number; height: number; pointerId?: number; pendingOrigin?: boolean };
 const colors: Record<WorldForce["kind"], string> = { attract: "#63d8b4", repel: "#f29a88", vortex: "#91b7ff", "solid-sphere": "#e8cf93", "solid-box": "#e8cf93", permeable: "#9b9da5", nutrient: "#92dc75", absorber: "#bd83d9", viscosity: "#66c8d1", sticky: "#e2a463", "cohort-barrier": "#e4a7e8", portal: "#b4a6ff", "time-region": "#e7ca74", emitter: "#85e6ac", hazard: "#ff7777", "food-source": "#b2e87b", "food-sink": "#e9ac75", mutagen:"#c6a1ef","surface-attract":"#63d8b4","surface-repel":"#f29a88" };
 const axisColors = ["#f27d81", "#86d39c", "#82aef8"];
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
@@ -64,6 +64,18 @@ export function transformWorldForce(drag: Drag, x: number, y: number): WorldForc
   return { ...initial, center: initial.center.map((v, i) => clamp(v + to[i] - from[i], -1, 1)) as Point };
 }
 
+// Keyboard-initiated drags start before any pointermove, so the recorded start can be stale
+// (or the initial [0,0]). The first pointermove instead rebases the origin here, so the object
+// follows the pointer from where it actually is instead of jumping by the stale delta.
+export function dragFrame(drag: Drag, mouse: [number, number]): WorldForce | null {
+  if (drag.pendingOrigin) {
+    drag.start = [...mouse] as [number, number];
+    drag.pendingOrigin = false;
+    return null;
+  }
+  return transformWorldForce(drag, ...mouse);
+}
+
 export function WorldObjectOverlay(props: Props) {
   const { canvas, camera, forces, selected, select, update } = props;
   const svgRef = useRef<SVGSVGElement>(null);
@@ -102,7 +114,7 @@ export function WorldObjectOverlay(props: Props) {
     const node = canvas.current;
     if (!node) return;
     const width = Math.max(1, node.clientWidth), height = Math.max(1, node.clientHeight);
-    dragRef.current = { id: force.id, initial: { ...force, center: [...force.center] }, mode, axis, start, camera: { ...camera.current, aspect: width / height }, width, height, pointerId };
+    dragRef.current = { id: force.id, initial: { ...force, center: [...force.center] }, mode, axis, start, camera: { ...camera.current, aspect: width / height }, width, height, pointerId, pendingOrigin: pointerId === undefined };
     select(force.id);
     setMode(mode);
     setAxis(axis);
@@ -113,7 +125,10 @@ export function WorldObjectOverlay(props: Props) {
       if (!rect) return;
       mouse.current = [event.clientX - rect.left, event.clientY - rect.top];
       const drag = dragRef.current;
-      if (drag && (drag.pointerId === undefined || drag.pointerId === event.pointerId)) apply(transformWorldForce(drag, ...mouse.current));
+      if (drag && (drag.pointerId === undefined || drag.pointerId === event.pointerId)) {
+        const next = dragFrame(drag, mouse.current);
+        if (next) apply(next);
+      }
     };
     const onUp = (event: globalThis.PointerEvent) => {
       if (dragRef.current?.pointerId === event.pointerId) finish();
@@ -138,7 +153,8 @@ export function WorldObjectOverlay(props: Props) {
         event.preventDefault(); event.stopImmediatePropagation();
         drag.axis = "xyz".indexOf(key) as Axis;
         setAxis(drag.axis);
-        apply(transformWorldForce(drag, ...mouse.current));
+        const next = dragFrame(drag, mouse.current);
+        if (next) apply(next);
         return;
       }
       if (!force || drag) return;
