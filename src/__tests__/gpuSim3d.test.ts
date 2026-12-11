@@ -700,7 +700,6 @@ describe("3D WebGPU compute reference", () => {
     expect(source).toContain("fn volume_particle_color");
     expect(source).toContain("@group(0) @binding(10) var<storage, read> volume_particle_field_values: array<vec4f>;");
     expect(source).toContain("{ binding: 10, resource: { buffer: this.fieldBuffers[this.readIndex] } }");
-    expect(source).toContain("fn volume_particle_density_neighborhood");
     expect(source).toContain("density_fade = smoothstep(cutoff, cutoff * PARTICLE_CUTOFF_FADE, local_density);");
     expect(source).toContain("* density_fade * speed_cutoff_visibility * large_motion_fade * max(0.04, uniforms.density_small_scale)");
     expect(source).toContain("fn add_volume_density_trilinear");

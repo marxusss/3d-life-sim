@@ -5791,8 +5791,10 @@ export function encodePostUniforms(values: {
   f32[6] = values.tint[2];
   f32[8] = values.colorSaturation;
   f32[9] = values.colorContrast;
-  // grade.w (f32[11]) = HDR-capture gain. 0 => live SDR/AGX path (unchanged). >0 => bypass AGX and
-  // emit linear HDR scaled by this gain (see apply_color_grade_hdr). Only set during HDR export.
+  // grade.w (f32[11]) = HDR-capture headroom. 0 => live SDR/AGX path (unchanged). >0 => the EXACT
+  // live AGX look (same agx() + apply_color_grade() + agx_eotf() base) with only the highlights AGX
+  // clips lifted into real HDR via tonemap_hdr()'s highlight ramp (up to (1 + headroom) x
+  // paper-white); mids/shadows stay bit-identical to live. Only set during HDR export.
   f32[11] = values.hdrGain ?? 0;
   // weights_a = w0..w3, weights_b = w4..w7
   for (let i = 0; i < 4; i += 1) f32[12 + i] = values.weights[i] ?? 0;
@@ -11224,10 +11226,6 @@ fn density_particle_stats(position: vec3f, radius: f32) -> ParticleDensityStats 
   );
 }
 
-fn density_particle_neighborhood(position: vec3f) -> f32 {
-  return density_particle_stats(position, max(0.0, uniforms.particle_density_radius)).peak;
-}
-
 struct DensityOut {
   @builtin(position) position: vec4f,
   @location(0) local: vec2f,
@@ -11714,10 +11712,6 @@ struct VolumeChunkConfig {
 @group(0) @binding(9) var<uniform> chunk_config: VolumeChunkConfig;
 @group(0) @binding(10) var<storage, read> volume_particle_field_values: array<vec4f>;
 
-fn volume_flat(cell: vec3u) -> u32 {
-  return (cell.z * uniforms.height + cell.y) * uniforms.width + cell.x;
-}
-
 fn volume_cell_from_flat(flat: u32) -> vec3u {
   let x = flat % uniforms.width;
   let y = (flat / uniforms.width) % uniforms.height;
@@ -11793,10 +11787,6 @@ fn volume_particle_density_stats(position: vec3f, radius: f32) -> ParticleDensit
     volume_particle_density_at(position + vec3f(0.0, 0.0, radius)),
     volume_particle_density_at(position - vec3f(0.0, 0.0, radius))
   );
-}
-
-fn volume_particle_density_neighborhood(position: vec3f) -> f32 {
-  return volume_particle_density_stats(position, max(0.0, uniforms.particle_density_radius)).peak;
 }
 
 fn add_volume_density_flat(flat: u32, color: vec3f, weight: f32) {

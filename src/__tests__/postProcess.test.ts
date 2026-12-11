@@ -113,3 +113,117 @@ describe("post-process shader stack", () => {
     expect(src).not.toContain("0.95, 0.88");
   });
 });
+
+// TS mirror of the WGSL tonemap_hdr highlight-lift chain in livePostShader
+// (agx() -> apply_color_grade() -> agx_eotf(), then the highlight ramp). The mat3x3
+// constructors are column-major exactly as written in the WGSL source. Grade defaults
+// (saturation 1, contrast 1) make apply_color_grade() the identity + [0,1] clamp.
+const AGX_MAT_COLS = [
+  [0.842479062253094, 0.0423282422610123, 0.0423756549057051],
+  [0.0784335999999992, 0.878468636469772, 0.0784336],
+  [0.0792237451477643, 0.0791661274605434, 0.879142973793104]
+];
+const AGX_MAT_INV_COLS = [
+  [1.19687900512017, -0.0528968517574562, -0.0529716355144438],
+  [-0.0980208811401368, 1.15190312990417, -0.0980434501171241],
+  [-0.0990297440797205, -0.0989611768448433, 1.15107367264116]
+];
+
+type Vec3 = [number, number, number];
+
+function mat3Mul(cols: number[][], v: Vec3): Vec3 {
+  return [
+    cols[0][0] * v[0] + cols[1][0] * v[1] + cols[2][0] * v[2],
+    cols[0][1] * v[0] + cols[1][1] * v[1] + cols[2][1] * v[2],
+    cols[0][2] * v[0] + cols[1][2] * v[1] + cols[2][2] * v[2]
+  ];
+}
+
+function agxContrastApprox(x: number): number {
+  const x2 = x * x;
+  const x4 = x2 * x2;
+  return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232;
+}
+
+function agx(val: Vec3): Vec3 {
+  const minEv = -12.47393;
+  const maxEv = 4.026069;
+  return mat3Mul(AGX_MAT_COLS, val).map((c) => {
+    const l = Math.min(Math.max(Math.log2(Math.max(c, 1e-10)), minEv), maxEv);
+    return agxContrastApprox((l - minEv) / (maxEv - minEv));
+  }) as Vec3;
+}
+
+function agxEotf(val: Vec3): Vec3 {
+  return mat3Mul(AGX_MAT_INV_COLS, val).map((c) => Math.pow(Math.max(c, 0), 2.2)) as Vec3;
+}
+
+const LUMA = (v: Vec3): number => 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+
+function applyColorGrade(val: Vec3): Vec3 {
+  // Identity saturation/contrast at the live defaults, then the [0,1] clamp.
+  return val.map((c) => Math.min(Math.max(c, 0), 1)) as Vec3;
+}
+
+// The exact live SDR look: agx_eotf(apply_color_grade(agx(combined))).
+function sdrLook(combined: Vec3): Vec3 {
+  return agxEotf(applyColorGrade(agx(combined)));
+}
+
+function smoothstep(a: number, b: number, x: number): number {
+  const t = Math.min(Math.max((x - a) / (b - a), 0), 1);
+  return t * t * (3 - 2 * t);
+}
+
+function tonemapHdr(val: Vec3, headroom: number): Vec3 {
+  const combined = val.map((c) => Math.max(c, 0)) as Vec3;
+  const sdr = sdrLook(combined);
+  const sceneL = Math.max(LUMA(combined), 1e-6);
+  const thresh = 5.0;
+  const tau = 3.5;
+  const r = Math.max(Math.log2(sceneL) - Math.log2(thresh), 0) / tau;
+  const ext = Math.max(headroom, 0) * (1 - Math.exp(-r * r));
+  const bright = smoothstep(0.6, 1.0, LUMA(sdr));
+  return sdr.map((c) => c * (1 + ext * bright)) as Vec3;
+}
+
+describe("HDR-capture tonemap_hdr (highlight lift over the exact live AGX look)", () => {
+  const mids: Vec3[] = [
+    [0.05, 0.05, 0.05],
+    [0.2, 0.4, 0.1],
+    [1.0, 0.8, 0.6],
+    [3.0, 2.0, 1.0] // scene luma ~2.14, still below the threshold of 5
+  ];
+  it("keeps mids (scene luma below the threshold) bit-identical to the SDR path", () => {
+    for (const color of mids) {
+      expect(LUMA(color)).toBeLessThan(5);
+      const hdr = tonemapHdr(color, 4);
+      const sdr = sdrLook(color);
+      for (let i = 0; i < 3; i += 1) {
+        expect(hdr[i]).toBe(sdr[i]);
+      }
+    }
+  });
+  it("lifts genuine highlights above 1.0 toward (1 + headroom) x paper-white", () => {
+    const headroom = 3;
+    const hdr = tonemapHdr([40, 40, 40], headroom);
+    expect(Math.max(...hdr)).toBeGreaterThan(1.0);
+    // sdr is display-linear [0,1] and the ramp caps at headroom, so no channel may exceed 1 + headroom.
+    for (const c of hdr) {
+      expect(c).toBeLessThanOrEqual(1 + headroom + 1e-9);
+    }
+    // Larger headroom never lowers the peak (monotonic in headroom at fixed color).
+    const hdr2 = tonemapHdr([40, 40, 40], headroom * 2);
+    expect(Math.max(...hdr2)).toBeGreaterThanOrEqual(Math.max(...hdr));
+  });
+  it("keeps every output within [0, 1 + headroom] across the bright range", () => {
+    const headroom = 2;
+    for (let luma = 8; luma <= 64; luma *= 2) {
+      const hdr = tonemapHdr([luma, luma * 0.8, luma * 0.6], headroom);
+      for (const c of hdr) {
+        expect(c).toBeGreaterThanOrEqual(0);
+        expect(c).toBeLessThanOrEqual(1 + headroom + 1e-9);
+      }
+    }
+  });
+});
