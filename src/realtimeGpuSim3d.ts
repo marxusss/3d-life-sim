@@ -3210,10 +3210,18 @@ export class RealtimeGpuSim3d {
   // The canvas is rgba16float (4 half-floats per pixel); we decode to a plain
   // Float32Array of length width*height*4. Used by parity tests for true
   // linear-space color comparison (bypasses Chrome's tonemap+sRGB PNG path).
+  // Every HDR readback decodes rgba16float bytes (8 bytes per pixel, half floats). When the canvas
+  // falls back to SDR (?sdrCanvas=1, or HDR configure failure -> preferred canvas format), the
+  // canvas/scene/final textures are 4 bytes/px 8-bit, and the same decoder would silently misread
+  // the byte stride. Callers already treat null as "unavailable".
+  private hdrFormatIsRgba16Float(): boolean {
+    return this.format === "rgba16float";
+  }
+
   async readCanvasHDR(): Promise<{ width: number; height: number; pixels: Float32Array } | null> {
     const device = this.device;
     const context = this.context;
-    if (!device || !context) return null;
+    if (!device || !context || !this.hdrFormatIsRgba16Float()) return null;
     let tex: GPUTexture;
     try {
       tex = context.getCurrentTexture();
@@ -3224,14 +3232,14 @@ export class RealtimeGpuSim3d {
   }
 
   async readSceneHDR(): Promise<{ width: number; height: number; pixels: Float32Array } | null> {
-    if (!this.sceneTexture || this.sceneTextureSize[0] <= 0 || this.sceneTextureSize[1] <= 0) return null;
+    if (!this.sceneTexture || this.sceneTextureSize[0] <= 0 || this.sceneTextureSize[1] <= 0 || !this.hdrFormatIsRgba16Float()) return null;
     return this.readRgba16FloatTexture(this.sceneTexture, this.sceneTextureSize[0], this.sceneTextureSize[1]);
   }
 
   // Final post-processed HDR frame (bloom/vignette/grade applied) captured during render while
   // captureFinalHDR was set. This is what the offline HDR export reads — the full performance look.
   async readFinalHDR(): Promise<{ width: number; height: number; pixels: Float32Array } | null> {
-    if (!this.finalTexture || this.finalTextureSize[0] <= 0 || this.finalTextureSize[1] <= 0) return null;
+    if (!this.finalTexture || this.finalTextureSize[0] <= 0 || this.finalTextureSize[1] <= 0 || !this.hdrFormatIsRgba16Float()) return null;
     return this.readRgba16FloatTexture(this.finalTexture, this.finalTextureSize[0], this.finalTextureSize[1]);
   }
 
@@ -3240,7 +3248,7 @@ export class RealtimeGpuSim3d {
   // a 16-byte/px float array were ~1.3s/frame; shipping the raw 8-byte/px halves and decoding in node
   // roughly halves both the work and the transfer.
   async readFinalHDRRaw(): Promise<{ width: number; height: number; bytesPerRow: number; data: Uint8Array } | null> {
-    if (!this.finalTexture || this.finalTextureSize[0] <= 0 || this.finalTextureSize[1] <= 0) return null;
+    if (!this.finalTexture || this.finalTextureSize[0] <= 0 || this.finalTextureSize[1] <= 0 || !this.hdrFormatIsRgba16Float()) return null;
     const device = this.device!;
     const W = this.finalTextureSize[0];
     const H = this.finalTextureSize[1];
@@ -3496,8 +3504,10 @@ export class RealtimeGpuSim3d {
     await this.ensureInitialized(canvas, state.config);
     await this.ensureEcologyResources();
     const device = this.device!;
-    if (this.metabolism) for (const chunk of this.particleChunks) {
-      for (const id of state.ids.subarray(chunk.offset, chunk.offset + chunk.count)) if (id < chunk.offset || id >= chunk.offset + chunk.count) throw new Error("Metabolism snapshot identities cross GPU chunk boundaries");
+    // The per-chunk id-range invariant is relied on unconditionally (pick/inspection look particles
+    // up by id range), so validate it even when metabolism is disabled.
+    for (const chunk of this.particleChunks) {
+      for (const id of state.ids.subarray(chunk.offset, chunk.offset + chunk.count)) if (id < chunk.offset || id >= chunk.offset + chunk.count) throw new Error("Snapshot identities cross GPU chunk boundaries");
     }
     for (const chunk of this.particleChunks) {
       const start = chunk.offset * PARTICLE_STRIDE;
