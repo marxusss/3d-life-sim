@@ -4,7 +4,6 @@ import {
   MAX_SIMULATION_SPEED,
   particleSourceBufferIndexForLerp,
   planSimulationSteps,
-  renderLerpTForSimulationSpeed,
   smoothParticleDensityReference,
   visualFieldSourceBufferIndexForFrame
 } from "../realtimeGpuSim3d";
@@ -73,14 +72,6 @@ describe("simulation speed time scaling", () => {
       const expected = Math.min(MAX_SIMULATION_SPEED, Math.max(0, speed));
       expect(totalWholeStepTime(speed, frames) / frames).toBeCloseTo(expected, 2);
     }
-  });
-
-  it("uses low-speed accumulator phase for particle-only render interpolation", () => {
-    expect(renderLerpTForSimulationSpeed(0, 0)).toBe(1);
-    expect(renderLerpTForSimulationSpeed(-1, 0.25)).toBe(1);
-    expect(renderLerpTForSimulationSpeed(0.5, 0.25)).toBe(0.25);
-    expect(renderLerpTForSimulationSpeed(0.5, 1.25)).toBe(1);
-    expect(renderLerpTForSimulationSpeed(1.5, 0.25)).toBe(1);
   });
 
   it("chooses the whole-step particle buffer that matches the rendered phase", () => {

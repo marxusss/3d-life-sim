@@ -5712,11 +5712,6 @@ export function planSimulationSteps(
   };
 }
 
-export function renderLerpTForSimulationSpeed(simulationSpeed: number, accumulator: number): number {
-  const speed = clampNumber(simulationSpeed, 0, MAX_SIMULATION_SPEED);
-  return speed > 0 && speed < 1 ? clampNumber(accumulator, 0, 1) : 1;
-}
-
 export function particleSourceBufferIndexForLerp(readIndex: number, renderLerpT: number): number {
   const currentIndex = readIndex === 0 ? 0 : 1;
   return renderLerpT <= 0.000001 ? 1 - currentIndex : currentIndex;
@@ -6363,10 +6358,13 @@ export function computeRuleEvidence(config: LiveGpu3dConfig = defaultLiveGpu3dCo
   };
   const first = signatureFor(0);
   const repeat = signatureFor(0);
-  const second = signatureFor(Math.max(1, Math.min(config.cohorts - 1, 2)));
+  // Cohort rules only exist for cohorts the sim actually runs; with a single cohort there is no
+  // second cohort to compare against, so the flag must stay false instead of diffing a phantom
+  // cohort-1 signature against cohort 0.
+  const second = config.cohorts > 1 ? signatureFor(Math.min(config.cohorts - 1, 2)) : first;
   return {
     nonzero: Math.abs(first) > 0.001,
-    cohortDependent: Math.abs(first - second) > 0.001,
+    cohortDependent: config.cohorts > 1 && Math.abs(first - second) > 0.001,
     stable: first === repeat,
     firstSignature: first,
     secondSignature: second

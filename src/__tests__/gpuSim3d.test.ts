@@ -30,6 +30,12 @@ describe("3D WebGPU compute reference", () => {
     expect(evidence.stable).toBe(true);
   });
 
+  it("reports cohortDependent false for a single-cohort world", () => {
+    const evidence = computeRuleEvidence({ ...defaultLiveGpu3dConfig, cohorts: 1 });
+    expect(evidence.nonzero).toBe(true);
+    expect(evidence.cohortDependent).toBe(false);
+  });
+
   it("keeps particle projection and volume raymarch rays in the same camera space", () => {
     const camera = { yaw: 0.63, pitch: -0.41, distance: 3.15, aspect: 960 / 640 };
     const points: Array<readonly [number, number, number]> = [
