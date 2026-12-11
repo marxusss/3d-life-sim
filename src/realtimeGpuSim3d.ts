@@ -8544,32 +8544,10 @@ fn update_field_texture(@builtin(global_invocation_id) gid: vec3u) {
 }
 `;
 
-const liveSplatRenderCommon = /* wgsl */ `
-const PI = 3.141592653589793;
-
-// View depth (along the camera axis) at which a splat sits exactly on the near plane.
-// Anything at or in front of the camera by less than this is behind the viewer and culled.
-const PARTICLE_NEAR = 0.05;
-// Soft density cutoff: instead of hard-culling particles below particle_density_cutoff, the
-// splat scales down to zero size as the neighborhood density falls from this multiple of the
-// cutoff down to the cutoff itself, so the cloud edge dissolves instead of popping.
-const PARTICLE_CUTOFF_FADE = 2.25;
-// If a particle jumps farther than this between two whole-step states, treat it as a reset or
-// extreme aliasing event and snap to the current state instead of drawing an interpolation streak.
-const PARTICLE_INTERP_SNAP_DISTANCE = 0.35;
-// Legacy focal (1.85*0.92). The FOV slider feeds uniforms.focal_k; at this value the
-// projection is identical to the verified default.
-const DEFAULT_FOCAL_K = 1.702;
-// Reference view depth at which particle_size_px renders at its literal pixel value. This is
-// the default camera distance, so at default framing sizes match the slider; nearer particles
-// grow and farther ones shrink with true perspective.
-const PARTICLE_SIZE_REF_DEPTH = 3.15;
-
-struct Particle {
-  pos_cohort: vec4f,  // xyz = position, w = cohort
-  vel_id: vec4f,      // xyz = velocity, w = hue (was particle id; id is derivable from index)
-};
-
+// Single definition of the render-uniform layout. Every shader that binds the render
+// uniform buffer must see identical field offsets: WGSL uniform layout is offset-based,
+// so a hand-copied struct that drifts silently shifts uniform reads with no compile error.
+const renderUniformsStruct = /* wgsl */ `
 struct RenderUniforms {
   resolution: vec2f,
   width: u32,
@@ -8700,6 +8678,35 @@ struct RenderUniforms {
   particle_support_smoothing: f32,
   particle_haze_cull: f32,
 };
+`;
+
+const liveSplatRenderCommon = /* wgsl */ `
+const PI = 3.141592653589793;
+
+// View depth (along the camera axis) at which a splat sits exactly on the near plane.
+// Anything at or in front of the camera by less than this is behind the viewer and culled.
+const PARTICLE_NEAR = 0.05;
+// Soft density cutoff: instead of hard-culling particles below particle_density_cutoff, the
+// splat scales down to zero size as the neighborhood density falls from this multiple of the
+// cutoff down to the cutoff itself, so the cloud edge dissolves instead of popping.
+const PARTICLE_CUTOFF_FADE = 2.25;
+// If a particle jumps farther than this between two whole-step states, treat it as a reset or
+// extreme aliasing event and snap to the current state instead of drawing an interpolation streak.
+const PARTICLE_INTERP_SNAP_DISTANCE = 0.35;
+// Legacy focal (1.85*0.92). The FOV slider feeds uniforms.focal_k; at this value the
+// projection is identical to the verified default.
+const DEFAULT_FOCAL_K = 1.702;
+// Reference view depth at which particle_size_px renders at its literal pixel value. This is
+// the default camera distance, so at default framing sizes match the slider; nearer particles
+// grow and farther ones shrink with true perspective.
+const PARTICLE_SIZE_REF_DEPTH = 3.15;
+
+struct Particle {
+  pos_cohort: vec4f,  // xyz = position, w = cohort
+  vel_id: vec4f,      // xyz = velocity, w = hue (was particle id; id is derivable from index)
+};
+
+${renderUniformsStruct}
 
 @group(0) @binding(1) var<uniform> uniforms: RenderUniforms;
 
@@ -9809,123 +9816,7 @@ fn volume_fs(in: SplatOut) -> @location(0) vec4f {
 `;
 
 const liveFogCompositeShader = /* wgsl */ `
-struct RenderUniforms {
-  resolution: vec2f,
-  width: u32,
-  height: u32,
-  depth: u32,
-  particle_count: u32,
-  voxel_count: u32,
-  timestep: u32,
-  density: f32,
-  exposure: f32,
-  focus_distance: f32,
-  aperture: f32,
-  overlay: u32,
-  palette: u32,
-  filament: f32,
-  yaw_cos: f32,
-  yaw_sin: f32,
-  pitch_cos: f32,
-  pitch_sin: f32,
-  distance: f32,
-  ray_steps: u32,
-  fog_step_scale: f32,
-  fog_temporal_blend: f32,
-  fog_blue_noise: u32,
-  fog_frame: u32,
-  field_texture_mode: u32,
-  empty_space_skip: u32,
-  empty_space_threshold: f32,
-  empty_space_stride: f32,
-  particle_size_px: f32,
-  particle_min_px: f32,
-  particle_max_px: f32,
-  particle_opacity: f32,
-  particle_blend_mode: u32,
-  particle_density_cutoff: f32,
-  particle_density_radius: f32,
-  trail_opacity: f32,
-  trail_threshold: f32,
-  render_layer: u32,
-  camera_pan_x: f32,
-  camera_pan_y: f32,
-  trail_color_mode: u32,
-  fog_tint_r: f32,
-  fog_tint_g: f32,
-  fog_tint_b: f32,
-  particle_tint_r: f32,
-  particle_tint_g: f32,
-  particle_tint_b: f32,
-  scene_brightness: f32,
-  particle_brightness: f32,
-  fog_brightness: f32,
-  particle_color_mode: u32,
-  particle_velocity_stretch: u32,
-  particle_stretch: f32,
-  particle_gradient_sensitivity: f32,
-  focal_k: f32,
-  dof_blur: f32,
-  dof_debug: u32,
-  render_lerp_t: f32,
-  dof_enabled: u32,
-  density_pass_strength: f32,
-  density_small_scale: f32,
-  density_large_scale: f32,
-  density_large_threshold: f32,
-  density_contrast_gain: f32,
-  density_contrast_balance: f32,
-  density_emission_power: f32,
-  density_occlusion: f32,
-  cohorts: u32,
-  particle_slow_cutoff: f32,
-  particle_glow_core: f32,
-  particle_hot_core: f32,
-  accumulation_strength: f32,
-  accumulation_radius: f32,
-  accumulation_curve: f32,
-  accumulation_memory: f32,
-  accumulation_noise_reject: f32,
-  particle_density_reference: f32,
-  particle_density_normalize: f32,
-  particle_density_softness: f32,
-  particle_support_mask: f32,
-  particle_support_radius: f32,
-  particle_support_neighbors: f32,
-  particle_support_flow: f32,
-  particle_support_grid_size: u32,
-  particle_stretch_min: f32,
-  particle_stretch_speed: f32,
-  particle_speed_cutoff: f32,
-  variation_master: f32,
-  variation_time: f32,
-  variation_drift: f32,
-  variation_noise_mix: f32,
-  variation_freq: f32,
-  variation_octaves: u32,
-  variation_gain: f32,
-  variation_lacunarity: f32,
-  variation_size_amount: f32,
-  variation_size_curve: f32,
-  variation_size_min: f32,
-  variation_size_max: f32,
-  variation_bright_amount: f32,
-  variation_bright_curve: f32,
-  variation_bright_min: f32,
-  variation_bright_max: f32,
-  variation_opacity_amount: f32,
-  variation_opacity_curve: f32,
-  variation_opacity_min: f32,
-  variation_opacity_max: f32,
-  variation_color_amount: f32,
-  variation_color_curve: f32,
-  variation_color_min: f32,
-  variation_color_max: f32,
-  domain_shape: u32,
-  audio_low: f32,
-  audio_mid: f32,
-  audio_high: f32,
-};
+${renderUniformsStruct}
 
 @group(0) @binding(0) var fog_current: texture_2d<f32>;
 @group(0) @binding(1) var fog_history: texture_2d<f32>;
@@ -12275,6 +12166,7 @@ export const liveShaderSources = {
   ecologyDeposit: liveComputeEcologyDepositShader,
   ecologyUpdate: liveComputeEcologyUpdateShader,
   splatCommon: liveSplatRenderCommon,
+  fogComposite: liveFogCompositeShader,
   particleRender: liveParticleRenderShader,
   densitySplat: liveDensitySplatShader,
   densityComposite: liveDensityCompositeShader,
