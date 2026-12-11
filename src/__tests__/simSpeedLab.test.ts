@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { analyzeSimSpeedSamples, type SimSpeedLabSample } from "../simSpeedLab";
+import {
+  analyzeSimSpeedSamples,
+  mergeAccumulatedRenderErrors,
+  parseSpeedParam,
+  type SimSpeedLabEvent,
+  type SimSpeedLabSample
+} from "../simSpeedLab";
 
 function sample(frame: number, patch: Partial<SimSpeedLabSample> = {}): SimSpeedLabSample {
   return {
@@ -72,5 +78,44 @@ describe("sim speed debug lab analysis", () => {
     expect(report.longFrameEvents).toBe(1);
     expect(report.events.map((event) => event.kind)).toContain("stats-read");
     expect(report.events.map((event) => event.kind)).toContain("long-frame");
+  });
+});
+
+describe("lab speed param parsing", () => {
+  it("falls back to the 0.95 default when the speed param is missing, empty, or invalid", () => {
+    expect(parseSpeedParam("")).toBe(0.95);
+    expect(parseSpeedParam("?simSpeedLab=1")).toBe(0.95);
+    expect(parseSpeedParam("?speed=")).toBe(0.95);
+    expect(parseSpeedParam("?speed=abc")).toBe(0.95);
+    expect(parseSpeedParam("?speed=Infinity")).toBe(0.95);
+  });
+
+  it("uses a valid speed and clamps it to the slider range", () => {
+    expect(parseSpeedParam("?speed=0.5")).toBe(0.5);
+    expect(parseSpeedParam("?speed=9")).toBe(1.25);
+    expect(parseSpeedParam("?speed=-3")).toBe(0);
+  });
+});
+
+describe("render error accumulation survives report rebuilds", () => {
+  it("keeps the error count and event log across repeated sample-driven rebuilds", () => {
+    const accumulated = { count: 0, events: [] as SimSpeedLabEvent[] };
+    accumulated.count += 1;
+    accumulated.events.push({ frame: 3, timestep: 3, kind: "render-error", value: -1, renderLerpT: 0 });
+    const samples = Array.from({ length: 18 }, (_, frame) => sample(frame));
+
+    // Simulate publishes: every 6 frames the report is rebuilt from samples, which always
+    // carry renderErrorEvents: 0. The accumulated errors must survive each rebuild.
+    for (let publish = 0; publish < 5; publish += 1) {
+      const report = mergeAccumulatedRenderErrors(analyzeSimSpeedSamples(samples), accumulated);
+      expect(report.renderErrorEvents).toBe(1);
+      expect(report.events.some((event) => event.kind === "render-error")).toBe(true);
+    }
+    expect(accumulated.count).toBe(1);
+  });
+
+  it("returns the report unchanged when there are no accumulated errors", () => {
+    const report = analyzeSimSpeedSamples([]);
+    expect(mergeAccumulatedRenderErrors(report, { count: 0, events: [] })).toBe(report);
   });
 });

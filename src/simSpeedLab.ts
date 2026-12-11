@@ -169,6 +169,41 @@ function uniqueRounded(values: readonly number[], decimals: number): number[] {
   return [...new Set(values.map((value) => Math.round(value * scale) / scale))];
 }
 
+export const defaultLabSpeed = 0.95;
+export const maxLabSpeed = 1.25;
+
+// Parses the ?speed= URL param. The explicit empty/invalid guards matter: Number(null) and
+// Number("") are 0, so without them a missing param would launch the lab at 0x instead of
+// the intended default.
+export function parseSpeedParam(search: string): number {
+  const raw = new URLSearchParams(search).get("speed");
+  if (raw === null || raw.trim() === "") return defaultLabSpeed;
+  const value = Number(raw);
+  if (!Number.isFinite(value)) return defaultLabSpeed;
+  return Math.max(0, Math.min(maxLabSpeed, value));
+}
+
+export type AccumulatedRenderErrors = {
+  count: number;
+  events: SimSpeedLabEvent[];
+};
+
+// Reports are rebuilt from samples on every publish and samples always carry
+// renderErrorEvents: 0; render errors only surface through the render catch path. Errors must
+// therefore be accumulated outside the samples and merged back into every rebuilt report,
+// or the Errors metric and event log reset ~6 frames after the first failure.
+export function mergeAccumulatedRenderErrors(
+  report: SimSpeedLabReport,
+  accumulated: AccumulatedRenderErrors
+): SimSpeedLabReport {
+  if (accumulated.count === 0) return report;
+  return {
+    ...report,
+    renderErrorEvents: report.renderErrorEvents + accumulated.count,
+    events: [...report.events, ...accumulated.events].slice(-64)
+  };
+}
+
 function likelyCadence(frames: readonly number[]): number | null {
   if (frames.length < 3) return null;
   const gaps = frames.slice(1).map((frame, index) => frame - frames[index]).filter((gap) => gap > 0);
