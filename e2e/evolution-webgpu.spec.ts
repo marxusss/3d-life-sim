@@ -76,7 +76,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("predation transfers energy from prey cohort to hunter cohort and can deplete prey", async ({ page }) => {
-  test.slow();
+  test.setTimeout(240_000);
   const metabolism = { ...sterile, initialFood: 0.5, predationRate: 0.5, predationRange: 0.25 };
   // stepTimeScale is 1 per advanceSteps step, so a 0.02 rate moves ~1310 energy units per step;
   // 10 steps keep the prey alive while still proving a directional transfer.
@@ -122,10 +122,10 @@ test("predation transfers energy from prey cohort to hunter cohort and can deple
   expect(depletion.activeAfter).toBe(1);
   expect(hunterAfter).not.toBeNull();
   expect(hunterAfter!.lifetime.energyUnits).toBeGreaterThan(Math.round(0.3 * RESOURCE));
-}, 240_000);
+});
 
 test("energy specialization reversibly switches cohorts at the differentiation thresholds", async ({ page }) => {
-  test.slow();
+  test.setTimeout(240_000);
   const metabolism = { ...sterile, differentiationThreshold: 0.8, differentiationHysteresis: 0.1 };
   const config = { ...baseConfig, metabolism };
 
@@ -164,10 +164,10 @@ test("energy specialization reversibly switches cohorts at the differentiation t
     seedParticles: [{ position: [0, 0, 0], velocity: [0, 0, 0], cohort: 1, storedEnergy: 0.75, lifetime: 9 }]
   });
   expect(hold.paintedCohortCount).toBe(0);
-}, 240_000);
+});
 
 test("offspring inherit the founder behavioral genome and survive a snapshot v6 round trip", async ({ page }) => {
-  test.slow();
+  test.setTimeout(240_000);
   const result = await probe(page, {
     strength: 0,
     steps: 120,
@@ -208,10 +208,10 @@ test("offspring inherit the founder behavioral genome and survive a snapshot v6 
     expect(record.behavioralGenome, "descendant carries a genome").toBeDefined();
     expect([101, 202]).toContain(record.behavioralGenome!.seed);
   }
-}, 240_000);
+});
 
 test("non-kin contact bonds form, persist in a snapshot v7 round trip and rupture at distance", async ({ page }) => {
-  test.slow();
+  test.setTimeout(240_000);
   const metabolism = {
     ...sterile,
     contactBondStrength: 0.02,
@@ -263,10 +263,10 @@ test("non-kin contact bonds form, persist in a snapshot v7 round trip and ruptur
   expect(rb).not.toBeNull();
   expect(ra!.lifetime.contactBond, "first bond ruptured").toBeUndefined();
   expect(rb!.lifetime.contactBond, "second bond ruptured").toBeUndefined();
-}, 240_000);
+});
 
 test("pheromone channels decay independently and cohorts emit only into their own channel", async ({ page }) => {
-  test.slow();
+  test.setTimeout(240_000);
   const decay = await probe(page, {
     strength: 0,
     steps: 10,
@@ -301,10 +301,10 @@ test("pheromone channels decay independently and cohorts emit only into their ow
   expect(emitted[0], "cohort rule emits into channel 0").toBeGreaterThan(0.15);
   expect(emitted[0]).toBeLessThan(0.6);
   for (const other of emitted.slice(1)) expect(other, "other channels stay empty").toBeLessThan(1e-6);
-}, 240_000);
+});
 
 test("the isolated evolution lab runs paired branches and leaves the live world untouched", async ({ page }) => {
-  test.slow();
+  test.setTimeout(240_000);
   // Wait for the live world's first frame, then retry while the renderer is busy or still
   // initializing (an earlier probe may have left it mid-frame).
   await expect
@@ -336,10 +336,10 @@ test("the isolated evolution lab runs paired branches and leaves the live world 
   expect(comparison.b.samples).toHaveLength(3);
   expect(comparison.a.mutation).toBe(0);
   expect(comparison.b.mutation).toBe(0.3);
-}, 240_000);
+});
 
 test("the exact energy ledger balances: created minus burned equals the resource change", async ({ page }) => {
-  test.slow();
+  test.setTimeout(240_000);
   const metabolism = { ...sterile, initialFood: 0.5, basalCost: 0.01, movementCost: 0.05, intake: 0.05, replenishment: 0.02 };
   const result = await probe(page, {
     strength: 0,
@@ -361,10 +361,10 @@ test("the exact energy ledger balances: created minus burned equals the resource
   expect(stats.ledgerBurned, "basal cost and movement burn energy units").toBeGreaterThan(0);
   // Exact accounting: no created energy escapes the ledger.
   expect(stats.energyUnits + stats.foodUnits - baseline - stats.ledgerCreated + stats.ledgerBurned).toBe(0);
-}, 240_000);
+});
 
 test("dense packing forms contact bonds and the bond count is deterministic", async ({ page }) => {
-  test.slow();
+  test.setTimeout(240_000);
   const metabolism = { ...sterile, contactBondStrength: 0.02, contactFormationRange: 0.06, contactRestLength: 0.03, contactBreakRange: 0.12 };
   const config = { ...baseConfig, particleCount: 1024, metabolism };
   const seedParticles = Array.from({ length: 1024 }, (_, n) => {
@@ -390,10 +390,10 @@ test("dense packing forms contact bonds and the bond count is deterministic", as
   const second = await run();
   expect(first, "dense packing forms contact bonds").toBeGreaterThan(0);
   expect(second, "bond formation is deterministic").toBe(first);
-}, 240_000);
+});
 
 test("the combined pheromone rules reproduce each alone channel exactly", async ({ page }) => {
-  test.slow();
+  test.setTimeout(240_000);
   const particles = [
     ...Array.from({ length: 6 }, (_, k) => ({ position: [-0.35 + 0.02 * k, 0, 0], velocity: [0, 0, 0], cohort: 0 })),
     ...Array.from({ length: 6 }, (_, k) => ({ position: [0.35 + 0.02 * k, 0, 0], velocity: [0, 0, 0], cohort: 1 }))
@@ -424,4 +424,4 @@ test("the combined pheromone rules reproduce each alone channel exactly", async 
   expect(combined[1], "combined channel 1 equals the alone channel-1 run").toBe(alone1[1]);
   expect(combined[2], "channel 2 stays empty").toBe(0);
   expect(combined[3], "channel 3 stays empty").toBe(0);
-}, 240_000);
+});

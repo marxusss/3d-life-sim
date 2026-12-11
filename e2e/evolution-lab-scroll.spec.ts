@@ -70,7 +70,7 @@ test.describe("evolution laboratory drawer scroll (mobile)", () => {
       if (!panel) throw new Error("control panel missing");
       panel.scrollTop = panel.scrollHeight;
       const panelBox = panel.getBoundingClientRect();
-      const results = {};
+      const results: Record<string, boolean> = {};
       for (const testId of ["lab-seed", "lab-replenishment", "run-evolution-lab"]) {
         const element = document.querySelector(`[data-testid="${testId}"]`);
         const box = element?.getBoundingClientRect();

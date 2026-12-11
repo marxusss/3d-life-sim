@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { NEUTRAL_GENES } from "../src/behavioralGenome";
+import { NEUTRAL_GENES, type BehavioralGenome } from "../src/behavioralGenome";
 import type { WorldForce } from "../src/worldForces";
 
 // Seeded GPU acceptance for the world-editor material slice: regional mutagen, surface
@@ -8,7 +8,7 @@ import type { WorldForce } from "../src/worldForces";
 
 type ProbeOptions = Record<string, unknown>;
 
-type LifetimeProbe = { lifetime: { slotId: number; lifetime: number; behavioralGenome?: { seed: number; packed: number; sensorMemory: number } } } | null;
+type LifetimeProbe = { lifetime: { slotId: number; lifetime: number; behavioralGenome?: BehavioralGenome } } | null;
 
 type ProbeResult = {
   lifetimeProbes?: LifetimeProbe[];
@@ -71,7 +71,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("a regional mutagen mutates one inherited gene inside the region and leaves it untouched outside", async ({ page }) => {
-  test.slow();
+  test.setTimeout(240_000);
   const mutagen: WorldForce = { id: "mutagen", kind: "mutagen", center: [0, 0, 0], radius: 0.3, strength: 1, enabled: true };
   const result = await probe(page, {
     strength: 0,
@@ -98,11 +98,11 @@ test("a regional mutagen mutates one inherited gene inside the region and leaves
     [genome.sensorRange, genome.sensorGain, genome.emission, genome.ruleVariation];
   expect(traits(inside!.lifetime.behavioralGenome!), "inside the region one gene changed").not.toEqual(neutralTraits);
   expect(traits(outside!.lifetime.behavioralGenome!), "outside the region the genome is untouched").toEqual(neutralTraits);
-}, 240_000);
+});
 
 for (const [kind, sign] of [["surface-attract", -1], ["surface-repel", 1]] as const) {
   test(`the ${kind} material pushes a nearby particle ${sign < 0 ? "toward" : "away from"} the box surface`, async ({ page }) => {
-    test.slow();
+    test.setTimeout(240_000);
     // Box half extent 0.2: the +x face sits at x=0.2; the particle starts 0.12 outside it,
     // inside the 0.25 interaction range.
     const surface: WorldForce = { id: "surface", kind, center: [0, 0, 0], radius: 0.2, surfaceRange: 0.25, strength: 1, enabled: true };
@@ -121,11 +121,11 @@ for (const [kind, sign] of [["surface-attract", -1], ["surface-repel", 1]] as co
     const finalX = positions[0][0];
     if (sign < 0) expect(finalX, "attraction moved the particle toward the face").toBeLessThan(start - 0.02);
     else expect(finalX, "repulsion moved the particle away from the face").toBeGreaterThan(start + 0.02);
-  }, 240_000);
+  });
 }
 
 test("linked portals teleport a particle and the cooldown blocks immediate re-traversal", async ({ page }) => {
-  test.slow();
+  test.setTimeout(240_000);
   const portals: WorldForce[] = [
     { id: "portal-a", kind: "portal", center: [0, 0, 0.3], radius: 0.25, strength: 100, portalCooldownTicks: 100, portalTargetId: "portal-b", enabled: true },
     { id: "portal-b", kind: "portal", center: [0, 0, -0.3], radius: 0.25, strength: 100, portalCooldownTicks: 100, portalTargetId: "portal-a", enabled: true }
@@ -151,10 +151,10 @@ test("linked portals teleport a particle and the cooldown blocks immediate re-tr
   const position = (result.activePositions ?? [])[0];
   expect(position, "the particle survived at the destination").toBeDefined();
   expect(Math.hypot(position[0] - 0, position[1] - 0, position[2] + 0.05), "the particle exited at portal B").toBeLessThan(0.35);
-}, 240_000);
+});
 
 test("the pheromone paint brush writes only into the selected channel", async ({ page }) => {
-  test.slow();
+  test.setTimeout(240_000);
   const result = await probe(page, {
     tool: "paint-pheromone",
     center: [0, 0, 0],
@@ -172,4 +172,4 @@ test("the pheromone paint brush writes only into the selected channel", async ({
     if (index === 2) continue;
     expect(total, `channel ${index + 1} stayed empty`).toBeLessThan(1e-6);
   }
-}, 240_000);
+});

@@ -12,7 +12,7 @@ async function profile(page: Page): Promise<Profile> {
 
 async function waitReady(page: Page): Promise<void> {
   await expect(page.getByTestId("preset-select")).toBeVisible();
-  await expect.poll(() => page.evaluate(() => Boolean(window.__lifesimDiagnostics))).toBe(true);
+  await expect.poll(() => page.evaluate(() => Boolean((window as unknown as { __lifesimDiagnostics?: unknown }).__lifesimDiagnostics))).toBe(true);
 }
 
 test("volume and rayRes launch params apply over the boot state", async ({ page }) => {
