@@ -46,9 +46,22 @@ export function createPerformanceAudioRecorder(): PerformanceAudioRecorder {
   let startMs = 0;
   let mimeType = "";
 
+  // Finalize the current take: drop the recorder state and hand back the collected
+  // Blob (null when nothing was recorded).
+  const finishTake = (nowMs: number) => {
+    const type = mimeType || "audio/webm";
+    const blob = new Blob(chunks, { type });
+    recorder = null;
+    chunks = [];
+    return blob.size > 0 ? { blob, mimeType: type, durationMs: Math.max(0, nowMs - startMs) } : null;
+  };
+
   return {
     start(stream, nowMs) {
       if (typeof MediaRecorder === "undefined") return false;
+      // Starting again mid-take would leave the old recorder pushing data into the
+      // new take's chunks; refuse the redundant start instead.
+      if (recorder && recorder.state === "recording") return false;
       const audioTracks = stream.getAudioTracks();
       if (audioTracks.length === 0) return false;
       try {
@@ -73,22 +86,23 @@ export function createPerformanceAudioRecorder(): PerformanceAudioRecorder {
     stop(nowMs) {
       return new Promise((resolve) => {
         const active = recorder;
-        if (!active || active.state === "inactive") {
-          recorder = null;
+        if (!active) {
           resolve(null);
           return;
         }
-        active.onstop = () => {
-          const type = mimeType || active.mimeType || "audio/webm";
-          const blob = new Blob(chunks, { type });
-          recorder = null;
-          chunks = [];
-          resolve(blob.size > 0 ? { blob, mimeType: type, durationMs: Math.max(0, nowMs - startMs) } : null);
-        };
+        if (active.state === "inactive") {
+          // The recorder already ended on its own — e.g. an error because the input
+          // device was lost mid-take. Keep the chunks collected so far instead of
+          // discarding the take.
+          resolve(finishTake(nowMs));
+          return;
+        }
+        active.onstop = () => resolve(finishTake(nowMs));
         try {
           active.stop();
         } catch {
           recorder = null;
+          chunks = [];
           resolve(null);
         }
       });
