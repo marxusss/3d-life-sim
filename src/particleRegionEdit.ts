@@ -61,16 +61,15 @@ export function editParticleRegion(state: WorldState, selection: RegionSelection
     if (edit.kind === "recolor") state.particles[targetBase+3] = edit.cohort;
     state.previousParticles.set(state.particles.subarray(targetBase,targetBase+PARTICLE_STRIDE),targetBase);
     if(edit.kind === "duplicate" && state.metabolism?.contacts){
-      const contacts=state.metabolism.contacts,id=state.ids[target],base=id*4,partner=contacts[base+1];
-      if(partner&&contacts[(partner-1)*4+1]===id+1)contacts.fill(0,(partner-1)*4,(partner-1)*4+4);
+      const contacts=state.metabolism.contacts,base=target*4,partner=contacts[base+1];
+      if(partner&&contacts[(partner-1)*4+1]===target+1)contacts.fill(0,(partner-1)*4,(partner-1)*4+4);
       contacts.fill(0,base,base+4);
     }
-    if(edit.kind === "duplicate" && state.metabolism?.genome)state.metabolism.genome.fill(0,state.ids[target]*4,state.ids[target]*4+4);
+    if(edit.kind === "duplicate" && state.metabolism?.genome)state.metabolism.genome.fill(0,target*4,target*4+4);
     if(edit.kind === "duplicate" && state.portalState)state.portalState.fill(0,state.ids[target]*2,state.ids[target]*2+2);
     if (edit.kind === "duplicate" && state.metabolism) {
-      const id = state.ids[target];
-      state.metabolism.energy[id] = 0;
-      if (state.metabolism.activity) state.metabolism.activity[id] = 0;
+      state.metabolism.energy[target] = 0;
+      if (state.metabolism.activity) state.metabolism.activity[target] = 0;
     }
   }
   return selected.length;
