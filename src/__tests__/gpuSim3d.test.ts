@@ -904,3 +904,25 @@ describe("particle pool initialization", () => {
     expect(createInitialParticles({ ...config, initialPopulationFraction: 1 })[3]).toBeGreaterThanOrEqual(0);
   });
 });
+
+describe("live step encoding cleanup", () => {
+  it("writes the global sim uniforms exactly once per simulation step", () => {
+    const source = readFileSync(new URL("../realtimeGpuSim3d.ts", import.meta.url), "utf8");
+    const stepBody = source.slice(
+      source.indexOf("private encodeStepPasses("),
+      source.indexOf("private shouldUseVisualFieldSmoothing(")
+    );
+    const writes = stepBody.split("device.queue.writeBuffer(this.simUniformBuffer!").length - 1;
+    expect(writes).toBe(1);
+  });
+
+  it("copies the visual-field sync source buffer by its computed index directly", () => {
+    const source = readFileSync(new URL("../realtimeGpuSim3d.ts", import.meta.url), "utf8");
+    const smoothBody = source.slice(
+      source.indexOf("private encodeVisualFieldSmoothing("),
+      source.indexOf("private timestampWrites(")
+    );
+    expect(smoothBody).toContain("this.fieldBuffers[sourceFieldBufferIndex]");
+    expect(smoothBody).not.toContain("sourceFieldBufferIndex === 0 ? 0 : 1");
+  });
+});
