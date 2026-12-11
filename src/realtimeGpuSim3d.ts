@@ -501,8 +501,9 @@ const RIBBON_TRAIL_MAX = 32;
 // 128MB maxStorageBufferBindingSize: 240k * 32 * 16B = 123MB. Higher fractions cap at this count.
 const RIBBON_MAX = 240_000;
 const ribbonUniformByteLength = 48; // 5 u32 (stride,max,frame,length,joints) + 4 f32 (width,fade,fade_start,edge_fade), padded
+// renderUniformByteLength growth history:
 // 480B held slots 0-119. Grown to 496B (slots 0-123) for the render-side optimization toggles:
-// slot 118 = particle_cutoff_prepass (A); slots 119-123 stay reserved for volume-density toggles.
+// slot 118 = particle_cutoff_prepass (A); slots 119-122 hold the inspection cohort/isolation/particleId and splatScanline fields; slot 123 stays reserved.
 // Grown to 512B (slots 124-127) for the particle haze/contrast controls.
 const renderUniformByteLength = 512;
 // Duration of the automatic color-mode cross-fade (ms). Short/"quick" so switching feels responsive.
@@ -6564,7 +6565,7 @@ struct SimConfig {
   paint_cohort: u32,
   initial_population_fraction: f32,
   world_solid_count: u32,
-  // Transient click/drag brush (slots 68..74; slots 65..67 are the vec3f alignment padding).
+  // Transient click/drag brush (slots 68..74; slots 65..67 hold paint_cohort, initial_population_fraction and world_solid_count - there is no padding, the 16-byte-aligned vec3f center naturally starts at word 68).
   // active == 0 -> no branch runs, so the view-only simulation is byte-identical.
   pointer_center: vec3f,
   pointer_mode: u32,
