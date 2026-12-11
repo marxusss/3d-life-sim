@@ -58,6 +58,19 @@ describe("motion telemetry", () => {
     // speeds {0, REF}: std = REF/2, so dispersion = 0.5 * REF / REF.
     expect(frame.groups[0].dispersion).toBeCloseTo(0.5, 6);
   });
+  it("skips rows with non-finite velocity so one corrupt particle cannot NaN a group", () => {
+    const particles = new Float32Array([
+      ...row(0, 0, 0, 0, MOTION_SPEED_REFERENCE, 0, 0),
+      ...row(0, 0, 0, 0, Number.NaN, 0, 0),
+      ...row(0, 0, 0, 0, 0, 0, 0)
+    ]);
+    const frame = computeMotionFeatures(particles, 3, 1);
+    // The corrupt row is excluded; the mean covers only the two finite rows.
+    expect(frame.groups[0].meanSpeed).toBeCloseTo(0.5, 6);
+    expect(Number.isFinite(frame.groups[0].dispersion)).toBe(true);
+    expect(Number.isFinite(frame.activity)).toBe(true);
+  });
+
   it("stays finite and calm on zero motion and on an empty world", () => {
     const still = new Float32Array([
       ...row(0, 0, 0, 0, 0, 0, 0),

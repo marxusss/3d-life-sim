@@ -1,11 +1,13 @@
+import { PARTICLE_STRIDE } from "./particleInspection";
+
 export type ParticleOscillationSample = {
   step: number;
   position: [number, number, number];
 };
 
 export type ParticleOscillationTrack = {
+  // Particle slot index in the captured buffer; particle ids are derivable from this index.
   index: number;
-  id: number;
   cohort: number;
   score: number;
   reversalMean: number;
@@ -47,11 +49,11 @@ export type ParticleOscillationAnalysisOptions = {
   snapDistance?: number;
 };
 
-const defaultStride = 12;
+const defaultStride = PARTICLE_STRIDE;
 const epsilon = 1e-9;
 
 function finitePosition(frame: Float32Array, base: number): boolean {
-  return Number.isFinite(frame[base]) && Number.isFinite(frame[base + 1]) && Number.isFinite(frame[base + 2]);
+  return Number.isFinite(frame[base]) && Number.isFinite(frame[base + 1]) && Number.isFinite(frame[base + 2]) && Number.isFinite(frame[base + 3]);
 }
 
 function shortestDelta(a: readonly [number, number, number], b: readonly [number, number, number]): [number, number, number] {
@@ -195,7 +197,6 @@ export function analyzeParticleOscillation(
 
     tracks.push({
       index: particleIndex,
-      id: frames[frameCount - 1][base + 7],
       cohort,
       score,
       reversalMean,
