@@ -53,7 +53,9 @@ const runProbe = async (request, label) => {
 
 const startedAt = new Date().toISOString();
 const predationSweep = await runProbe({ kind: "predation-sweep" }, "predation sweep");
-console.log("predation sweep done:", JSON.stringify(predationSweep.result.summary));
+// Sweep results carry bigint ledger counters; serialize them as decimal strings for JSON output.
+const jsonSafe = (_key, value) => typeof value === "bigint" ? value.toString() : value;
+console.log("predation sweep done:", JSON.stringify(predationSweep.result.summary, jsonSafe));
 const bondStress = await runProbe({ kind: "bond-stress" }, "bond stress");
 console.log("bond stress done: peak", bondStress.result.formation.peakBonds, "deterministic", bondStress.result.deterministic);
 const pheromoneAb = await runProbe({ kind: "pheromone-ab" }, "pheromone A/B");
@@ -75,6 +77,6 @@ const document = {
 };
 
 await mkdir(dirname(out), { recursive: true });
-await writeFile(out, JSON.stringify(document, null, 2));
+await writeFile(out, JSON.stringify(document, jsonSafe, 2));
 console.log("wrote", out);
 await browser.close();
