@@ -42,4 +42,21 @@ describe("bounded collision mesh conversion",()=>{
     expect(()=>parseMesh("bad.obj",textBuffer("v Infinity 0 0\nf 1 1 1"))).toThrow();
     expect(()=>parseMesh("bad.glb",glbFixture().slice(0,-1))).toThrow();
   });
+  it("accepts a binary STL with bounded trailing padding bytes",()=>{
+    const ascii=parseMesh("a.stl",textBuffer("solid a\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid"));
+    const b=new ArrayBuffer(138),v=new DataView(b);v.setUint32(80,1,true);v.setFloat32(108,1,true);v.setFloat32(124,1,true);
+    expect(parseMesh("b.stl",b)).toEqual(ascii);
+  });
+  it("parses GLB indexed accessors with byteStride padding",()=>{
+    const bin=new ArrayBuffer(56),v=new DataView(bin);
+    v.setFloat32(16,1,true);v.setFloat32(36,1,true);
+    v.setUint16(48,2,true);v.setUint16(50,1,true);v.setUint16(52,0,true);
+    const meta={asset:{version:"2.0"},buffers:[{byteLength:56}],bufferViews:[{buffer:0,byteOffset:0,byteLength:48,byteStride:16},{buffer:0,byteOffset:48,byteLength:6}],accessors:[{bufferView:0,componentType:5126,count:3,type:"VEC3"},{bufferView:1,componentType:5123,count:3,type:"SCALAR"}],meshes:[{primitives:[{attributes:{POSITION:0},indices:1}]}],nodes:[{mesh:0}],scenes:[{nodes:[0]}],scene:0};
+    const json=new TextEncoder().encode(JSON.stringify(meta)),len=Math.ceil(json.length/4)*4;
+    const buffer=new ArrayBuffer(12+8+len+8+56),bv=new DataView(buffer),bytes=new Uint8Array(buffer);
+    bv.setUint32(0,0x46546c67,true);bv.setUint32(4,2,true);bv.setUint32(8,buffer.byteLength,true);
+    bv.setUint32(12,len,true);bv.setUint32(16,0x4e4f534a,true);bytes.fill(32,20,20+len);bytes.set(json,20);
+    bv.setUint32(20+len,56,true);bv.setUint32(24+len,0x004e4942,true);bytes.set(new Uint8Array(bin),28+len);
+    expect(parseMesh("i.glb",buffer)).toEqual([[[0,1,0],[1,0,0],[0,0,0]]]);
+  });
 });

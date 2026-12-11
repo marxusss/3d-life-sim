@@ -7,6 +7,8 @@ type Mat = number[];
 const MAX_BYTES=32*1024*1024;
 const MAX_TRIANGLES=100000;
 const MAX_GRID=16;
+// Some exporters pad binary STL files with trailing sector alignment or filler bytes.
+const MAX_STL_TRAILING_SLACK=512;
 
 function finiteVec(v:unknown): Vec {
   if(!Array.isArray(v)||v.length!==3||v.some(n=>typeof n!=="number"||!Number.isFinite(n)))throw new Error("Invalid mesh vertex");
@@ -47,7 +49,8 @@ function parseStl(buffer:ArrayBuffer):Triangle[]{
   const d=new DataView(buffer),out:Triangle[]=[];
   if(buffer.byteLength>=84){
     const count=d.getUint32(80,true);
-    if(84+count*50===buffer.byteLength){
+    const slack=buffer.byteLength-84-count*50;
+    if(slack>=0&&slack<=MAX_STL_TRAILING_SLACK){
       if(count>MAX_TRIANGLES)throw new Error("Mesh exceeds triangle limit");
       for(let i=0;i<count;i++){
         const p=84+i*50+12;
