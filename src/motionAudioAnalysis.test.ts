@@ -6,6 +6,7 @@ import {
   mapMotionToSound,
   HEADROOM_BUDGET,
   PENTATONIC_OFFSETS,
+  PULSE_SPEED_FLOOR,
   SOUND_BUS
 } from "./motionAudioAnalysis";
 
@@ -116,6 +117,16 @@ describe("mapMotionToSound", () => {
       2 * SOUND_BUS.swellPeak * SOUND_BUS.swellBus;
     expect(fast).toBeLessThanOrEqual(HEADROOM_BUDGET);
     expect(equilibrium).toBeLessThanOrEqual(HEADROOM_BUDGET);
+  });
+
+  it("shares one speed floor with the engine and reports the real note rate", () => {
+    expect(PULSE_SPEED_FLOOR).toBe(0.12);
+    const atFloor = mapMotionToSound({ ...base, speed: PULSE_SPEED_FLOOR });
+    const above = mapMotionToSound({ ...base, speed: PULSE_SPEED_FLOOR + 0.01 });
+    expect(atFloor.pulseRateHz).toBe(0);
+    expect(above.pulseRateHz).toBeGreaterThan(0);
+    // pulseRateHz is the rate the engine actually schedules: one note per beat = bpm/60.
+    expect(above.pulseRateHz).toBeCloseTo(above.bpm / 60, 10);
   });
 
   it("clamps non-finite inputs instead of producing NaN", () => {
