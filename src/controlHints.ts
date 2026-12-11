@@ -88,6 +88,7 @@ export const CONTROL_HINTS: Record<string, string> = {
   "Hue Hi": "High end of the color-variation hue range across particles.",
   "Hue Lo": "Low end of the color-variation hue range across particles.",
   "Spawn Layout": "The initial particle distribution, used at start, restart, and respawn. Changing it during playback morphs particles toward the new layout. It does not change the containment volume.",
+  "Inspect Cohorts": "Click a particle in the view to inspect its cohort and sensor readings. Selection only changes the view.",
   "Instant Demo": "Starts the auto-drift demo right away instead of waiting for idle time.",
   "Lateral": "Scales the left/right component of the force and sideways slip produced by trail readings. Positive turns one way, negative the other, 0 removes that component.",
   "Lenia": "Adds a Lenia growth term to the density field: it adds density where the surrounding average is near Lenia Mu and removes it elsewhere. It does not steer particles directly; it changes the field that MIPS, Quorum, Chemotaxis and other field readers respond to.",
@@ -195,6 +196,7 @@ export const CONTROL_HINTS: Record<string, string> = {
   "Vign Soft": "How gradual the vignette fade is. Higher = darkness only in corners.",
   "Vignette": "Darkening of the frame edges. Higher = stronger edge shadow.",
   "Voxel": "Readout: world size of one grid cell. Smaller = finer spatial detail.",
+  "World editor overlay": "Draws the overlay of solid world objects so you can see where the shapes sit while editing world forces.",
   "Yaw": "Rotates the camera left/right around the scene.",
   "Zoom": "How far the camera sits from the scene. Lower = closer in.",
 };
