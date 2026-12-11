@@ -11,7 +11,14 @@ export type CameraMath3d = {
   panY?: number;
 };
 
-export const liveCameraFocal = 1.85 * 0.92;
+// DOF focus: the renderer encodes screen-space depth as DOF_DEPTH_K / view_depth (an
+// FOV-independent metric, realtimeGpuSim3d.ts splat_vs), and the `focusDistance` uniform is
+// compared in that same space. So the focus PLANE sits at a real camera-space distance of
+// DOF_DEPTH_K / focusDistance. The stored `focusDistance` is therefore inverse-distance and
+// non-intuitive; these convert to/from an actual world focal distance for the UI.
+export const DOF_DEPTH_K = 1.85;
+
+export const liveCameraFocal = DOF_DEPTH_K * 0.92;
 
 export function worldToCamera(position: Vec3, camera: CameraMath3d): [number, number, number] {
   const cy = Math.cos(camera.yaw);
@@ -48,7 +55,7 @@ function rayOrigin(camera: CameraMath3d): [number, number, number] {
 export function projectWorldToNdc(position: Vec3, camera: CameraMath3d): [number, number, number] {
   const cameraPosition = worldToCamera(position, camera);
   const depth = Math.max(0.05, camera.distance + cameraPosition[2]);
-  const perspective = 1.85 / depth;
+  const perspective = DOF_DEPTH_K / depth;
   const focal = cameraFocal(camera) / depth;
   return [
     (cameraPosition[0] + (camera.panX ?? 0)) * focal / camera.aspect,
@@ -96,13 +103,6 @@ function normalize(value: Vec3): [number, number, number] {
   if (length <= 0) return [0, 0, 0];
   return [value[0] / length, value[1] / length, value[2] / length];
 }
-
-// DOF focus: the renderer encodes screen-space depth as DOF_DEPTH_K / view_depth (an
-// FOV-independent metric, realtimeGpuSim3d.ts splat_vs), and the `focusDistance` uniform is
-// compared in that same space. So the focus PLANE sits at a real camera-space distance of
-// DOF_DEPTH_K / focusDistance. The stored `focusDistance` is therefore inverse-distance and
-// non-intuitive; these convert to/from an actual world focal distance for the UI.
-export const DOF_DEPTH_K = 1.85;
 
 // World camera-space focal distance -> stored focusDistance uniform.
 export function focalToFocus(focalDistance: number): number {
