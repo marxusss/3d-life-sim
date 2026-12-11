@@ -103,7 +103,8 @@ export const WorldSnapshotPanel = forwardRef<WorldSnapshotPanelHandle, Props>(fu
       setSelectedId(null);
       setStatus("Next capture starts a new root");
     }}>New root</button>
-    <button type="button" disabled={busy || history.entries.length === 0} onClick={() => {
+    <button type="button" disabled={busy || history.entries.length === 0} data-testid="checkpoint-clear-history" onClick={() => {
+      if (!window.confirm(`Clear all ${history.entries.length} checkpoint${history.entries.length === 1 ? "" : "s"} and branches? This cannot be undone.`)) return;
       history.clear();
       setSelectedId(null);
       setStatus("Checkpoint history cleared");

@@ -82,3 +82,45 @@ test("the checkpoint graph survives a browser reload through the exported archiv
   await page.getByTestId("checkpoint-select").selectOption({ index: 1 });
   await clickUntilStatus(page, "checkpoint-restore", "Checkpoint restored (paused)");
 });
+
+// Capture checkpoints until the select lists optionCount entries (plus the placeholder option).
+// Manual captures are the only source here; a click that loses the renderer race is retried.
+async function captureUntil(page: Page, optionCount: number) {
+  const options = page.getByTestId("checkpoint-select").locator("option");
+  const status = page.getByTestId("world-status");
+  const deadline = Date.now() + 25_000;
+  while (Date.now() < deadline) {
+    if ((await options.count()) >= optionCount) return;
+    if ((await status.innerText()) !== "Processing world…") {
+      await page.getByTestId("checkpoint-capture").click().catch(() => {});
+    }
+    await page.waitForTimeout(300);
+  }
+  await expect.poll(async () => (await options.count())).toBeGreaterThanOrEqual(optionCount);
+}
+
+test("Clear history asks for confirmation and only clears the graph on accept", async ({ page }) => {
+  await page.goto("/?particles=512");
+  await expect(page.getByTestId("preset-select")).toBeVisible();
+  const profile = JSON.parse(await page.getByTestId("profile-json").innerText());
+  if (!profile.webgpu?.deviceOk && process.env.LIFESIM_REAL_GPU !== "1") {
+    test.skip(true, "No usable WebGPU device in this browser.");
+  }
+
+  await page.locator("#control-panel summary", { hasText: "World snapshots" }).click();
+  await captureUntil(page, 3); // two manual checkpoints plus the placeholder option
+
+  // Declined confirmation: the dialog is dismissed and nothing is lost.
+  page.once("dialog", dialog => void dialog.dismiss());
+  await page.getByTestId("checkpoint-clear-history").click();
+  await expect(page.getByTestId("world-status")).not.toHaveText("Checkpoint history cleared");
+  await expect(page.getByTestId("checkpoint-select").locator("option")).toHaveCount(3);
+  await expect(page.getByTestId("checkpoint-clear-history")).toBeEnabled();
+
+  // Accepted confirmation: the whole graph is cleared.
+  page.once("dialog", dialog => void dialog.accept());
+  await page.getByTestId("checkpoint-clear-history").click();
+  await expect(page.getByTestId("world-status")).toHaveText("Checkpoint history cleared");
+  await expect(page.getByTestId("checkpoint-select")).toBeDisabled();
+  await expect(page.getByTestId("checkpoint-clear-history")).toBeDisabled();
+});
