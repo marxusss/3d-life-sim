@@ -27,7 +27,7 @@ const rendererRuntimeHmr: Plugin = {
 export default defineConfig({
   plugins: [react(), rendererRuntimeHmr],
   test: {
-    include: ["src/**/*.test.ts", "src/**/*.test.tsx"]
+    include: ["src/**/*.test.ts", "src/**/*.test.tsx", "scripts/**/*.test.mjs"]
   },
   server: {
     host: "127.0.0.1",
