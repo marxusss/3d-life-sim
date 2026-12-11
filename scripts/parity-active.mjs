@@ -20,6 +20,7 @@ import { chromium } from "@playwright/test";
 import { execFileSync, spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
+import { summarizeParityRows } from "./parity-verdict.mjs";
 
 const output = resolve(process.argv[2] ?? `results/parity-active-${Date.now()}.json`);
 const port = Number(process.env.LIFESIM_PARITY_PORT ?? 4345);
@@ -179,22 +180,10 @@ try {
     }
   }
 
-  const gated = report.rows.filter(r => r.gatePassed === true);
-  const exact = gated.filter(r => r.exact === true);
-  report.summary = {
-    fixtures: report.rows.length,
-    gated: gated.length,
-    exactMatches: exact.length,
-    scanlineExactlyEquivalent: gated.length === report.rows.length && exact.length === report.rows.length,
-    verdict: gated.length === report.rows.length && exact.length === report.rows.length
-      ? "EXACT_EQUIVALENCE_PROVEN"
-      : exact.length === 0 && gated.length === report.rows.length
-        ? "NOT_EXACTLY_EQUIVALENT"
-        : "INVALID_EVIDENCE"
-  };
+  report.summary = summarizeParityRows(report.rows);
   await save();
   console.log("SUMMARY " + JSON.stringify(report.summary));
-  process.exitCode = report.summary.scanlineExactlyEquivalent ? 0 : (report.summary.verdict === "INVALID_EVIDENCE" ? 2 : 1);
+  process.exitCode = report.summary.exitCode;
 } catch (error) {
   report.error = String(error);
   await save();
