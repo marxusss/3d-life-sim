@@ -1,6 +1,7 @@
 import { chromium } from "@playwright/test";
 import { writeFile, mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
+import { runProbe } from "./probe-retry.mjs";
 
 // Round-2 evolution E2 evidence runner: drives the app's isolated GPU sweep probe
 // (__lifesimEvolutionSweepProbe) against a served build and writes one machine-readable JSON
@@ -31,32 +32,23 @@ await page.goto(`${url}/?particles=1024`, { waitUntil: "domcontentloaded" });
 await page.waitForFunction(() => typeof window.__lifesimEvolutionSweepProbe === "function", null, { timeout: 60_000 });
 await page.waitForFunction(() => ((window.__lifesimDiagnostics?.()?.frames ?? 0) > 0), null, { timeout: 60_000 });
 
-const runProbe = async (request, label) => {
-  for (let attempt = 0; attempt < 30; attempt += 1) {
-    try {
-      return await page.evaluate(async req => {
-        const fn = window.__lifesimEvolutionSweepProbe;
-        if (!fn) throw new Error("Sweep probe is not registered");
-        return fn(req);
-      }, request);
-    } catch (error) {
-      const message = String(error);
-      if (!message.includes("World renderer is busy") && !message.includes("World is not initialized") && attempt < 29) {
-        await page.waitForTimeout(1000);
-        continue;
-      }
-      if (attempt === 29) throw error;
-    }
-  }
-  throw new Error(`${label} did not settle`);
-};
+const runSweepProbe = (request, label) => runProbe(
+  page,
+  async req => page.evaluate(async r => {
+    const fn = window.__lifesimEvolutionSweepProbe;
+    if (!fn) throw new Error("Sweep probe is not registered");
+    return fn(r);
+  }, req),
+  request,
+  label
+);
 
 const startedAt = new Date().toISOString();
-const predationSweep = await runProbe({ kind: "predation-sweep" }, "predation sweep");
+const predationSweep = await runSweepProbe({ kind: "predation-sweep" }, "predation sweep");
 console.log("predation sweep done:", JSON.stringify(predationSweep.result.summary));
-const bondStress = await runProbe({ kind: "bond-stress" }, "bond stress");
+const bondStress = await runSweepProbe({ kind: "bond-stress" }, "bond stress");
 console.log("bond stress done: peak", bondStress.result.formation.peakBonds, "deterministic", bondStress.result.deterministic);
-const pheromoneAb = await runProbe({ kind: "pheromone-ab" }, "pheromone A/B");
+const pheromoneAb = await runSweepProbe({ kind: "pheromone-ab" }, "pheromone A/B");
 console.log("pheromone A/B done:", JSON.stringify(pheromoneAb.result.checks));
 
 const document = {
