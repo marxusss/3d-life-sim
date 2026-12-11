@@ -28,6 +28,8 @@ export function computeMotionFeatures(
     const vy = particles[b + 5];
     const vz = particles[b + 6];
     const speed = Math.sqrt(vx * vx + vy * vy + vz * vz);
+    // A single corrupt row must not NaN the whole group's features for the audio engine.
+    if (!Number.isFinite(speed)) continue;
     sumSpeed[group] += speed;
     sumSpeedSq[group] += speed * speed;
     counts[group] += 1;

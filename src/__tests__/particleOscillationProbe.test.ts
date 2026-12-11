@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { analyzeParticleOscillation } from "../particleOscillationProbe";
+import { PARTICLE_STRIDE } from "../particleInspection";
 
-const stride = 12;
+// Production GPU particle layout (PARTICLE_STRIDE = 8): xyz position, cohort, vx/vy/vz, hue.
+const stride = PARTICLE_STRIDE;
 
 function frame(positions: Array<readonly [number, number, number]>, cohorts: readonly number[] = []): Float32Array {
   const values = new Float32Array(positions.length * stride);
@@ -11,8 +13,7 @@ function frame(positions: Array<readonly [number, number, number]>, cohorts: rea
     values[base + 1] = positions[i][1];
     values[base + 2] = positions[i][2];
     values[base + 3] = cohorts[i] ?? 0;
-    values[base + 7] = i;
-    values[base + 11] = 0.045;
+    values[base + 7] = 0;
   }
   return values;
 }
@@ -71,5 +72,33 @@ describe("particle oscillation probe", () => {
     expect(cohort20?.maxStepDistance).toBeCloseTo(0.4, 5);
     expect(cohort22?.snapRiskFraction).toBe(0);
     expect(cohort22?.wrapCrossingFraction).toBe(0);
+  });
+
+  it("identifies tracks by particle slot index in the stride-8 layout", () => {
+    const frames = [
+      frame([[0, 0, 0], [0, 0, 0], [0, 0, 0]]),
+      frame([[0, 0, 0], [0.08, 0, 0], [0, 0, 0]]),
+      frame([[0, 0, 0], [0, 0, 0], [0, 0, 0]]),
+      frame([[0, 0, 0], [0.08, 0, 0], [0, 0, 0]])
+    ];
+
+    const report = analyzeParticleOscillation(frames, { topK: 3, minStepDistance: 0 });
+
+    expect(report.top[0].index).toBe(1);
+    expect(report.analyzedParticles).toBe(1);
+    expect("id" in report.top[0]).toBe(false);
+  });
+
+  it("skips particles whose cohort word is non-finite", () => {
+    const frames = [
+      frame([[0, 0, 0], [0, 0, 0]], [1, 2]),
+      frame([[0.1, 0, 0], [0.1, 0, 0]], [1, 2]),
+      frame([[0, 0, 0], [0, 0, 0]], [1, 2])
+    ];
+    frames[1][1 * stride + 3] = Number.NaN;
+
+    const report = analyzeParticleOscillation(frames, { particleCount: 2, topK: 2, minStepDistance: 0 });
+
+    expect(report.cohorts.map((cohort) => cohort.cohort)).toEqual([1]);
   });
 });
