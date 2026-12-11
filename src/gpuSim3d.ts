@@ -92,14 +92,18 @@ export async function runWebGpuComputeConformance(
       return failureResult(config, cpu, "no WebGPU adapter returned", "unavailable");
     }
     const device = await adapter.requestDevice();
-    const gpu = await withTimeout(runGpu3d(device, config), 10_000, "WebGPU 3D compute timed out");
-    const summary = summarizeStates(config, cpu, gpu);
-    device.destroy();
-    return {
-      ...summary,
-      gpuField: Array.from(gpu.field),
-      cpuField: Array.from(cpu.field)
-    };
+    try {
+      // The timeout can only stop waiting for the conformance run; in-flight GPU work is not cancellable.
+      const gpu = await withTimeout(runGpu3d(device, config), 10_000, "WebGPU 3D compute timed out");
+      const summary = summarizeStates(config, cpu, gpu);
+      return {
+        ...summary,
+        gpuField: Array.from(gpu.field),
+        cpuField: Array.from(cpu.field)
+      };
+    } finally {
+      device.destroy();
+    }
   } catch (error) {
     return failureResult(config, cpu, error instanceof Error ? error.message : String(error), "failed");
   }
