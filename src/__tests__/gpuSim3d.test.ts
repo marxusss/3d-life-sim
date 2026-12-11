@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { projectWorldToNdc, rayForNdc, rayPointForProjectedWorld, worldToCamera } from "../cameraMath3d";
 import { defaultGpuSim3dConfig, runCpuReference3d } from "../gpuSim3d";
-import { computeRuleEvidence, createInitialParticles, defaultLiveGpu3dConfig, liveShaderSources } from "../realtimeGpuSim3d";
+import { computeRuleEvidence, createInitialParticles, defaultLiveGpu3dConfig, liveShaderSources, RealtimeGpuSim3d } from "../realtimeGpuSim3d";
+import type { WorldState } from "../worldSnapshot";
 import { hdrCanvasColorSpace, hdrCanvasFormat, hdrCanvasToneMappingMode, wideGamut2dSettings } from "../webgpuCanvas";
 
 describe("3D WebGPU compute reference", () => {
@@ -902,5 +903,87 @@ describe("particle pool initialization", () => {
     expect(Array.from({ length: 128 }, (_, i) => particles[i * 8 + 3]).filter(cohort => cohort === -1)).toHaveLength(96);
     expect(createInitialParticles({ ...config, initialPopulationFraction: 0 })[3]).toBe(-1);
     expect(createInitialParticles({ ...config, initialPopulationFraction: 1 })[3]).toBeGreaterThanOrEqual(0);
+  });
+});
+
+
+describe("HDR readback format guard and world restore validation", () => {
+  const half = (value: number): number => {
+    // IEEE 754 half for 1.0 is 0x3C00; only exact 1.0 is needed for the decode check.
+    expect(value).toBe(1);
+    return 0x3c00;
+  };
+
+  it("refuses every HDR readback when the canvas format is not rgba16float", async () => {
+    const sim = new RealtimeGpuSim3d();
+    const internals = sim as unknown as Record<string, unknown>;
+    // Truthy stand-ins: the format guard must reject before touching any GPU resource.
+    internals["device"] = {};
+    internals["context"] = { getCurrentTexture: () => { throw new Error("swapchain read in SDR fallback"); } };
+    internals["format"] = "bgra8unorm";
+    internals["finalTexture"] = {};
+    internals["finalTextureSize"] = [8, 8];
+    internals["sceneTexture"] = {};
+    internals["sceneTextureSize"] = [8, 8];
+    await expect(sim.readCanvasHDR()).resolves.toBeNull();
+    await expect(sim.readSceneHDR()).resolves.toBeNull();
+    await expect(sim.readFinalHDR()).resolves.toBeNull();
+    await expect(sim.readFinalHDRRaw()).resolves.toBeNull();
+  });
+
+  it("decodes rgba16float readbacks when the format matches", async () => {
+    const sim = new RealtimeGpuSim3d();
+    const internals = sim as unknown as Record<string, unknown>;
+    // Node has no WebGPU globals; the fake staging buffer only needs the enum flags to exist.
+    const globals = globalThis as unknown as Record<string, unknown>;
+    globals["GPUBufferUsage"] ??= { COPY_DST: 32, MAP_READ: 1 };
+    globals["GPUMapMode"] ??= { READ: 1 };
+    // One pixel of rgba16float 1.0/1.0/1.0/1.0 in the first 8 bytes of a 256-aligned row.
+    const mapped = new ArrayBuffer(256);
+    new Uint16Array(mapped, 0, 4).fill(half(1));
+    const staging = { mapAsync: async () => {}, getMappedRange: () => mapped, unmap: () => {}, destroy: () => {} };
+    internals["device"] = {
+      createBuffer: () => staging,
+      createCommandEncoder: () => ({ copyTextureToBuffer: () => {}, finish: () => ({}) }),
+      queue: { submit: () => {} }
+    };
+    internals["format"] = "rgba16float";
+    internals["finalTexture"] = {};
+    internals["finalTextureSize"] = [1, 1];
+    const frame = await sim.readFinalHDR();
+    expect(frame).not.toBeNull();
+    expect(Array.from(frame!.pixels)).toEqual([1, 1, 1, 1]);
+  });
+
+  function restoreStub(): { sim: RealtimeGpuSim3d; state: WorldState } {
+    const sim = new RealtimeGpuSim3d();
+    const internals = sim as unknown as Record<string, unknown>;
+    internals["reset"] = async () => {};
+    internals["ensureInitialized"] = async () => {};
+    internals["ensureEcologyResources"] = async () => {};
+    internals["device"] = { queue: { writeBuffer: () => {}, onSubmittedWorkDone: async () => {} } };
+    internals["particleChunks"] = [{ offset: 0, count: 64, buffers: [{}, {}], sortIdBuffer: {} }];
+    internals["fieldBuffers"] = [{}, {}];
+    internals["readIndex"] = 0;
+    const state: WorldState = {
+      config: { ...defaultLiveGpu3dConfig, width: 2, height: 2, depth: 2, particleCount: 64 },
+      timestep: 1, simulationTime: 1, accumulator: 0, renderLerpT: 0, morphStepsRemaining: 0,
+      particles: new Float32Array(64 * 8), previousParticles: new Float32Array(64 * 8),
+      ids: Uint32Array.from({ length: 64 }, (_, i) => i),
+      field: new Float32Array(2 * 2 * 2 * 4), previousField: new Float32Array(2 * 2 * 2 * 4),
+      ecology: null
+    };
+    return { sim, state };
+  }
+
+  it("rejects restored ids outside their chunk range even without metabolism", async () => {
+    const { sim, state } = restoreStub(); // fresh sim: metabolism is disabled by default
+    state.ids[63] = 64; // first chunk owns [0, 64)
+    await expect(sim.restoreWorld({} as HTMLCanvasElement, state)).rejects.toThrow("cross GPU chunk boundaries");
+  });
+
+  it("accepts a snapshot whose ids stay inside their chunk ranges", async () => {
+    const { sim, state } = restoreStub();
+    await expect(sim.restoreWorld({} as HTMLCanvasElement, state)).resolves.toBeUndefined();
   });
 });
