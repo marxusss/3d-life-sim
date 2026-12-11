@@ -40,8 +40,16 @@ export async function probeWebGpu(): Promise<WebGpuDiagnostics> {
       error: "navigator.gpu unavailable"
     };
   }
+  // Track which stages were actually reached so the diagnostics do not blame device
+  // creation for a failure that happened later (e.g. during the buffer roundtrip).
+  let adapterOk = false;
+  let deviceOk = false;
+  let adapter: GPUAdapter | null = null;
+  let device: GPUDevice | undefined;
+  let buffer: GPUBuffer | undefined;
+  let readback: GPUBuffer | undefined;
   try {
-    const adapter = await requestHighPerformanceWebGpuAdapter(gpu);
+    adapter = await requestHighPerformanceWebGpuAdapter(gpu);
     if (!adapter) {
       return {
         checked: true,
@@ -53,13 +61,15 @@ export async function probeWebGpu(): Promise<WebGpuDiagnostics> {
         error: "no adapter returned"
       };
     }
-    const device = await adapter.requestDevice();
+    adapterOk = true;
+    device = await adapter.requestDevice();
+    deviceOk = true;
     const input = new Uint32Array([0x46554f44, 7, 11, 13]);
-    const buffer = device.createBuffer({
+    buffer = device.createBuffer({
       size: input.byteLength,
       usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC
     });
-    const readback = device.createBuffer({
+    readback = device.createBuffer({
       size: input.byteLength,
       usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ
     });
@@ -73,8 +83,8 @@ export async function probeWebGpu(): Promise<WebGpuDiagnostics> {
     return {
       checked: true,
       available: true,
-      adapterOk: true,
-      deviceOk: true,
+      adapterOk,
+      deviceOk,
       bufferRoundtripOk: output.every((value, index) => value === input[index]),
       adapterInfo: describeWebGpuAdapter(adapter)
     };
@@ -82,11 +92,17 @@ export async function probeWebGpu(): Promise<WebGpuDiagnostics> {
     return {
       checked: true,
       available: true,
-      adapterOk: false,
-      deviceOk: false,
+      adapterOk,
+      deviceOk,
       bufferRoundtripOk: false,
-      adapterInfo: "probe failed",
+      adapterInfo: adapter ? describeWebGpuAdapter(adapter) : "probe failed",
       error: error instanceof Error ? error.message : String(error)
     };
+  } finally {
+    // The probe owns these resources end to end; destroy them so a passing probe does
+    // not leave a GPUDevice and two buffers alive until GC.
+    readback?.destroy();
+    buffer?.destroy();
+    device?.destroy();
   }
 }
