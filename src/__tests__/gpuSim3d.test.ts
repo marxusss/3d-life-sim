@@ -91,7 +91,8 @@ describe("3D WebGPU compute reference", () => {
     expect(source).toContain("dofEnabled: controls.dofEnabled ? 1 : 0,");
     expect(source).toContain("let focus_defocus = particle_focus_defocus(projected.z);");
     expect(source).toContain("let focus_blur_px = particle_dof_blur_px_from_defocus(focus_defocus);");
-    expect(source).toContain("let dof_focus_gain = 1.0 / (1.0 + abs(normalized_depth - uniforms.focus_distance) * uniforms.aperture * 4.0);");
+    expect(source).toContain("let fog_depth_metric = 1.85 / max(PARTICLE_NEAR, view_depth);");
+    expect(source).toContain("let dof_focus_gain = 1.0 / (1.0 + focus_error * uniforms.aperture * 8.0);");
     expect(source).toContain("let focus_gain = select(1.0, dof_focus_gain, uniforms.dof_enabled == 1u);");
     expect(source).toContain("let palette_anchor = palette(uniforms.palette, density_signal, confidence, 0.42 + confidence * 0.28);");
     expect(source).toContain("let visible_signal = smoothstep(0.018, 1.0, signal);");
