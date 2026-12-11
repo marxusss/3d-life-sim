@@ -9780,8 +9780,15 @@ fn volume_fs(in: SplatOut) -> @location(0) vec4f {
     let signal = max(0.0, compressed - adaptive_threshold);
     let visible_signal = smoothstep(0.018, 1.0, signal);
     let shaped_signal = pow(visible_signal, shape_power);
-    let normalized_depth = clamp((ray_t - t) / max(0.0001, t_end - t), 0.0, 1.0);
-    let dof_focus_gain = 1.0 / (1.0 + abs(normalized_depth - uniforms.focus_distance) * uniforms.aperture * 4.0);
+    // DOF depth metric matches the particle splat path (particle_focus_defocus): the focal plane
+    // sits at world view depth DOF_DEPTH_K / focus_distance, and depth is encoded as
+    // DOF_DEPTH_K / max(PARTICLE_NEAR, view_depth) (project()'s .z). The old code compared a
+    // ray-fraction (0..1 inside the box) against the same uniform, so fog never sharpened at the
+    // particle focal plane. Aperture scale (x8) matches particle_focus_defocus too.
+    let view_depth = uniforms.distance + world_to_camera(position).z;
+    let fog_depth_metric = 1.85 / max(PARTICLE_NEAR, view_depth);
+    let focus_error = abs(fog_depth_metric - uniforms.focus_distance);
+    let dof_focus_gain = 1.0 / (1.0 + focus_error * uniforms.aperture * 8.0);
     let focus_gain = select(1.0, dof_focus_gain, uniforms.dof_enabled == 1u);
     let sample_alpha = clamp(shaped_signal * alpha_scale * focus_gain, 0.0, 1.0);
     if (sample_alpha > 0.000001) {
