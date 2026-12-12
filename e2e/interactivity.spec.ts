@@ -27,7 +27,13 @@ test("keeps orbit as the default pointer tool", async ({ page }) => {
   if (!box) return;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
-  await page.waitForTimeout(80);
+  // Wait for the pointer-state diagnostic hook to answer instead of a blind 80 ms sleep.
+  await expect
+    .poll(() => page.evaluate(() => {
+      const read = (window as unknown as { __lifesimPointerState?: () => PointerState }).__lifesimPointerState;
+      return read?.() ?? null;
+    }), { timeout: 10_000 })
+    .not.toBeNull();
   const state = await page.evaluate(() => {
     const read = (window as unknown as { __lifesimPointerState?: () => PointerState }).__lifesimPointerState;
     return read?.() ?? null;
@@ -79,7 +85,12 @@ test("attract tool picks a 3D point and applies a GPU force", async ({ page }) =
     const read = (window as unknown as { __lifesimPointerState?: () => PointerState }).__lifesimPointerState;
     return read?.() ?? null;
   });
-  await page.waitForTimeout(350);
+  // Keep the pointer held while the simulation demonstrably advances at least one more
+  // frame (was a blind 350 ms hold), so the release assertion below always runs against
+  // a live render loop.
+  const readFrames = () => page.evaluate(() => (window as unknown as { __lifesimDiagnostics?: () => { frames?: number } }).__lifesimDiagnostics?.().frames ?? 0);
+  const framesBeforeRelease = await readFrames();
+  await expect.poll(readFrames, { timeout: 10_000 }).toBeGreaterThan(framesBeforeRelease);
   await page.mouse.up();
   await expect.poll(() => page.evaluate(() => {
     const read = (window as unknown as { __lifesimPointerState?: () => PointerState }).__lifesimPointerState;
