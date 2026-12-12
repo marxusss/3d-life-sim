@@ -8,7 +8,9 @@ import {
   SwimmerTracker,
   PARTICLE_STRIDE,
   type Spring,
-  type Ray
+  type Ray,
+  type GrowParams,
+  type Cluster
 } from "../cameraTracking";
 
 function buildParticles(points: Array<[number, number, number]>): Float32Array {
@@ -225,5 +227,215 @@ describe("SwimmerTracker", () => {
     expect(t.state.active).toBe(true);
     t.recluster(sparse, 5, 100 + PARAMS.reacquireTimeoutMs + 1);
     expect(t.state.active).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Numeric-grid parity: the original string-keyed growCluster grid, kept here as
+// a reference ONLY so seeded equivalence tests can prove the optimized
+// (numeric-key) growCluster returns identical results for any input.
+// ---------------------------------------------------------------------------
+function growClusterStringGrid(
+  particles: Float32Array,
+  count: number,
+  seedIndex: number,
+  params: GrowParams
+): Cluster {
+  if (seedIndex < 0 || seedIndex >= count || particles[seedIndex * PARTICLE_STRIDE + 3] < 0) return { members: [], centroid: [0, 0, 0], velocity: [0, 0, 0], boundingRadius: 0 };
+  const { eps, maxMembers, maxRadius, cohesion } = params;
+  const minCohesionSpeed = 1e-4; // MIN_COHESION_SPEED
+  const cosThreshold = 2 * cohesion - 1;
+  const svb = seedIndex * PARTICLE_STRIDE;
+  const seedVx = particles[svb + 4], seedVy = particles[svb + 5], seedVz = particles[svb + 6];
+  const seedSpeed = Math.sqrt(seedVx * seedVx + seedVy * seedVy + seedVz * seedVz);
+
+  const grid = new Map<string, number[]>();
+  for (let i = 0; i < count; i++) {
+    const b = i * PARTICLE_STRIDE;
+    if (particles[b + 3] < 0) continue;
+    const key = `${Math.floor(particles[b] / eps)},${Math.floor(particles[b + 1] / eps)},${Math.floor(particles[b + 2] / eps)}`;
+    const bucket = grid.get(key);
+    if (bucket) bucket.push(i);
+    else grid.set(key, [i]);
+  }
+
+  const eps2 = eps * eps;
+  const maxR2 = maxRadius * maxRadius;
+  const sb = seedIndex * PARTICLE_STRIDE;
+  const seed: [number, number, number] = [particles[sb], particles[sb + 1], particles[sb + 2]];
+  const visited = new Set<number>([seedIndex]);
+  const members: number[] = [];
+  const queue: number[] = [seedIndex];
+
+  while (queue.length > 0 && members.length < maxMembers) {
+    const idx = queue.shift() as number;
+    const b = idx * PARTICLE_STRIDE;
+    const x = particles[b], y = particles[b + 1], z = particles[b + 2];
+    const drx = x - seed[0], dry = y - seed[1], drz = z - seed[2];
+    if (drx * drx + dry * dry + drz * drz > maxR2) continue;
+    members.push(idx);
+    const cx = Math.floor(x / eps), cy = Math.floor(y / eps), cz = Math.floor(z / eps);
+    for (let gx = -1; gx <= 1; gx++)
+      for (let gy = -1; gy <= 1; gy++)
+        for (let gz = -1; gz <= 1; gz++) {
+          const bucket = grid.get(`${cx + gx},${cy + gy},${cz + gz}`);
+          if (!bucket) continue;
+          for (const j of bucket) {
+            if (visited.has(j)) continue;
+            const jb = j * PARTICLE_STRIDE;
+            const ddx = particles[jb] - x, ddy = particles[jb + 1] - y, ddz = particles[jb + 2] - z;
+            if (ddx * ddx + ddy * ddy + ddz * ddz > eps2) continue;
+            if (cosThreshold > -1 && seedSpeed > minCohesionSpeed) {
+              const jvx = particles[jb + 4], jvy = particles[jb + 5], jvz = particles[jb + 6];
+              const jSpeed = Math.sqrt(jvx * jvx + jvy * jvy + jvz * jvz);
+              if (jSpeed > minCohesionSpeed) {
+                const cos = (jvx * seedVx + jvy * seedVy + jvz * seedVz) / (jSpeed * seedSpeed);
+                if (cos < cosThreshold) continue;
+              }
+            }
+            visited.add(j);
+            queue.push(j);
+          }
+        }
+  }
+
+  let sx = 0, sy = 0, sz = 0, svx = 0, svy = 0, svz = 0;
+  for (const idx of members) {
+    const b = idx * PARTICLE_STRIDE;
+    sx += particles[b]; sy += particles[b + 1]; sz += particles[b + 2];
+    svx += particles[b + 4]; svy += particles[b + 5]; svz += particles[b + 6];
+  }
+  const n = Math.max(1, members.length);
+  const centroid: [number, number, number] = [sx / n, sy / n, sz / n];
+  let boundingRadius = 0;
+  for (const idx of members) {
+    const b = idx * PARTICLE_STRIDE;
+    const ex = particles[b] - centroid[0], ey = particles[b + 1] - centroid[1], ez = particles[b + 2] - centroid[2];
+    boundingRadius = Math.max(boundingRadius, Math.sqrt(ex * ex + ey * ey + ez * ez));
+  }
+  return { members, centroid, velocity: [svx / n, svy / n, svz / n], boundingRadius };
+}
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let x = a;
+    x = Math.imul(x ^ (x >>> 15), x | 1);
+    x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function makeCloud(n: number, rng: () => number, spread: number, velScale: number): Float32Array {
+  const buf = new Float32Array(n * PARTICLE_STRIDE);
+  for (let i = 0; i < n; i++) {
+    const b = i * PARTICLE_STRIDE;
+    buf[b] = (rng() * 2 - 1) * spread;
+    buf[b + 1] = (rng() * 2 - 1) * spread;
+    buf[b + 2] = (rng() * 2 - 1) * spread;
+    buf[b + 3] = 0; // alive cohort
+    buf[b + 4] = (rng() * 2 - 1) * velScale;
+    buf[b + 5] = (rng() * 2 - 1) * velScale;
+    buf[b + 6] = (rng() * 2 - 1) * velScale;
+  }
+  return buf;
+}
+
+function expectIdentical(particles: Float32Array, count: number, seedIndex: number, params: GrowParams): void {
+  expect(growCluster(particles, count, seedIndex, params)).toEqual(growClusterStringGrid(particles, count, seedIndex, params));
+}
+
+describe("growCluster numeric grid parity", () => {
+  it("matches the string grid on seeded random clouds (no cohesion)", () => {
+    for (const seed of [1, 42, 1337]) {
+      const rng = mulberry32(seed);
+      const particles = makeCloud(1500, rng, 6, 0);
+      for (const seedIndex of [0, 7, 300, 1499]) {
+        expectIdentical(particles, 1500, seedIndex, { eps: 0.75, maxMembers: 100000, maxRadius: 5, cohesion: 0 });
+      }
+    }
+  });
+
+  it("matches with velocity-cohesion gating active", () => {
+    const rng = mulberry32(99);
+    const particles = makeCloud(1200, rng, 5, 2);
+    expectIdentical(particles, 1200, 0, { eps: 1, maxMembers: 100000, maxRadius: 4, cohesion: 0.8 });
+    expectIdentical(particles, 1200, 500, { eps: 1, maxMembers: 100000, maxRadius: 4, cohesion: 0.55 });
+  });
+
+  it("matches with particles exactly on cell boundaries (floor edge cases)", () => {
+    const eps = 1;
+    const rows: Array<[number, number, number]> = [];
+    // exact multiples of eps (floor flips at the boundary), plus straddling pairs
+    for (const k of [-3, -2, -1, 0, 1, 2, 3]) {
+      rows.push([k * eps, k * eps, 0]);
+      rows.push([k * eps + 1e-7, k * eps - 1e-7, eps / 2]);
+      rows.push([k * eps - 1e-7, k * eps + eps - 1e-7, -eps / 2]);
+    }
+    rows.push([-eps, 0, eps], [0, -eps, 0], [eps, eps, -eps]);
+    const buf = new Float32Array(rows.length * PARTICLE_STRIDE);
+    rows.forEach((p, i) => {
+      buf[i * PARTICLE_STRIDE] = p[0];
+      buf[i * PARTICLE_STRIDE + 1] = p[1];
+      buf[i * PARTICLE_STRIDE + 2] = p[2];
+      buf[i * PARTICLE_STRIDE + 3] = 0;
+    });
+    for (let i = 0; i < rows.length; i++) {
+      expectIdentical(buf, rows.length, i, { eps, maxMembers: 100000, maxRadius: 10, cohesion: 0 });
+    }
+  });
+
+  it("matches with dead (cohort < 0) particles interleaved", () => {
+    const rng = mulberry32(7);
+    const particles = makeCloud(600, rng, 4, 0);
+    for (let i = 0; i < 600; i += 3) particles[i * PARTICLE_STRIDE + 3] = -1;
+    expectIdentical(particles, 600, 1, { eps: 0.9, maxMembers: 100000, maxRadius: 6, cohesion: 0 });
+  });
+
+  it("matches under maxMembers truncation (order-sensitive)", () => {
+    const rng = mulberry32(2024);
+    const particles = makeCloud(2000, rng, 8, 0.5);
+    expectIdentical(particles, 2000, 0, { eps: 0.6, maxMembers: 50, maxRadius: 20, cohesion: 0.3 });
+  });
+
+  it("matches when cell coordinates exceed the packed-key range (string fallback)", () => {
+    // Cell coords far beyond MAX_GRID_CELL must use the string-key fallback grid.
+    const buf = new Float32Array((20 + 20 + 5) * PARTICLE_STRIDE);
+    let i = 0;
+    for (const [cx, cy, cz] of [[200000, -300000, 500000], [-150000, 120000, -250000]] as const) {
+      for (let k = 0; k < 20; k++) {
+        const b = i * PARTICLE_STRIDE;
+        buf[b] = cx + k * 0.1; buf[b + 1] = cy + k * 0.1; buf[b + 2] = cz;
+        buf[b + 3] = 0;
+        i++;
+      }
+    }
+    // one in-range cluster, spatially separate from both far clusters
+    for (let k = 0; k < 5; k++) {
+      const b = i * PARTICLE_STRIDE;
+      buf[b] = k * 0.1; buf[b + 1] = 0; buf[b + 2] = 0;
+      buf[b + 3] = 0;
+      i++;
+    }
+    expectIdentical(buf, i, 0, { eps: 0.5, maxMembers: 100000, maxRadius: 100, cohesion: 0 });
+    // and the far cluster actually clusters (fallback path is exercised, not just empty)
+    expect(growCluster(buf, i, 0, { eps: 0.5, maxMembers: 100000, maxRadius: 100, cohesion: 0 }).members.length).toBe(20);
+  });
+
+  it("matches with NaN coordinates (SameValueZero NaN map keys)", () => {
+    const buf = new Float32Array(6 * PARTICLE_STRIDE);
+    const pts: Array<[number, number, number]> = [
+      [0, 0, 0], [0.1, 0, 0], [Number.NaN, 1, 1], [Number.NaN, Number.NaN, Number.NaN], [2, 2, 2], [0.2, 0.1, 0]
+    ];
+    pts.forEach((p, i) => {
+      buf[i * PARTICLE_STRIDE] = p[0];
+      buf[i * PARTICLE_STRIDE + 1] = p[1];
+      buf[i * PARTICLE_STRIDE + 2] = p[2];
+      buf[i * PARTICLE_STRIDE + 3] = 0;
+    });
+    for (let i = 0; i < pts.length; i++) {
+      expectIdentical(buf, pts.length, i, { eps: 0.5, maxMembers: 100, maxRadius: 10, cohesion: 0 });
+    }
   });
 });

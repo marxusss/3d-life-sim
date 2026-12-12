@@ -71,6 +71,28 @@ export type GrowParams = { eps: number; maxMembers: number; maxRadius: number; c
 
 const MIN_COHESION_SPEED = 1e-4;
 
+// Uniform-grid cell keys packed into exact 53-bit integers when all three cell coordinates
+// fit within +/-MAX_GRID_CELL (the common case), avoiding a template-literal string key per
+// particle per BFS neighbor lookup. Coordinates beyond that range fall back to the original
+// string-key map, so growCluster output is identical for any input.
+const MAX_GRID_CELL = 65536;
+const GRID_KEY_BASE = 2 * MAX_GRID_CELL + 2;
+
+function gridKey(cx: number, cy: number, cz: number): number {
+  return ((cx + MAX_GRID_CELL) * GRID_KEY_BASE + (cy + MAX_GRID_CELL)) * GRID_KEY_BASE + (cz + MAX_GRID_CELL);
+}
+
+// gridKey is linear in the cell coords, so the 27 neighbor keys of an interior cell are
+// baseKey + offset. Precomputed in ascending (gx, gy, gz) order to keep BFS order identical.
+const GRID_NEIGHBOR_OFFSETS: number[] = (() => {
+  const offsets: number[] = [];
+  for (let gx = -1; gx <= 1; gx++)
+    for (let gy = -1; gy <= 1; gy++)
+      for (let gz = -1; gz <= 1; gz++)
+        offsets.push(gx * GRID_KEY_BASE * GRID_KEY_BASE + gy * GRID_KEY_BASE + gz);
+  return offsets;
+})();
+
 // Density + velocity-cohesion region-grow (BFS) over a uniform spatial-hash grid.
 // Cohort-agnostic: an organism is a clump whose members also move together (cohesion>0).
 export function growCluster(
@@ -86,14 +108,27 @@ export function growCluster(
   const seedVx = particles[svb + 4], seedVy = particles[svb + 5], seedVz = particles[svb + 6];
   const seedSpeed = Math.sqrt(seedVx * seedVx + seedVy * seedVy + seedVz * seedVz);
 
-  const grid = new Map<string, number[]>();
+  const grid = new Map<number, number[]>();
+  const gridFar = new Map<string, number[]>();
   for (let i = 0; i < count; i++) {
     const b = i * PARTICLE_STRIDE;
     if (particles[b + 3] < 0) continue;
-    const key = `${Math.floor(particles[b] / eps)},${Math.floor(particles[b + 1] / eps)},${Math.floor(particles[b + 2] / eps)}`;
-    const bucket = grid.get(key);
-    if (bucket) bucket.push(i);
-    else grid.set(key, [i]);
+    const cx = Math.floor(particles[b] / eps);
+    const cy = Math.floor(particles[b + 1] / eps);
+    const cz = Math.floor(particles[b + 2] / eps);
+    if (cx >= -MAX_GRID_CELL && cx <= MAX_GRID_CELL && cy >= -MAX_GRID_CELL && cy <= MAX_GRID_CELL && cz >= -MAX_GRID_CELL && cz <= MAX_GRID_CELL) {
+      const key = gridKey(cx, cy, cz);
+      const bucket = grid.get(key);
+      if (bucket) bucket.push(i);
+      else grid.set(key, [i]);
+    } else {
+      // Out-of-range or non-finite coordinates (NaN/Infinity route here via the failed
+      // comparisons, matching the old string-key grouping exactly).
+      const key = `${cx},${cy},${cz}`;
+      const bucket = gridFar.get(key);
+      if (bucket) bucket.push(i);
+      else gridFar.set(key, [i]);
+    }
   }
 
   const eps2 = eps * eps;
@@ -104,6 +139,7 @@ export function growCluster(
   const members: number[] = [];
   const queue: number[] = [seedIndex];
 
+  const neighborBuckets: Array<number[] | undefined> = [];
   while (queue.length > 0 && members.length < maxMembers) {
     const idx = queue.shift() as number;
     const b = idx * PARTICLE_STRIDE;
@@ -112,10 +148,26 @@ export function growCluster(
     if (drx * drx + dry * dry + drz * drz > maxR2) continue;
     members.push(idx);
     const cx = Math.floor(x / eps), cy = Math.floor(y / eps), cz = Math.floor(z / eps);
-    for (let gx = -1; gx <= 1; gx++)
-      for (let gy = -1; gy <= 1; gy++)
-        for (let gz = -1; gz <= 1; gz++) {
-          const bucket = grid.get(`${cx + gx},${cy + gy},${cz + gz}`);
+    neighborBuckets.length = 0;
+    if (cx >= 1 - MAX_GRID_CELL && cx <= MAX_GRID_CELL - 1 && cy >= 1 - MAX_GRID_CELL && cy <= MAX_GRID_CELL - 1 && cz >= 1 - MAX_GRID_CELL && cz <= MAX_GRID_CELL - 1) {
+      // Interior cell: every neighbor is in range, so keys are baseKey + precomputed offsets.
+      const baseKey = gridKey(cx, cy, cz);
+      for (let k = 0; k < 27; k++) neighborBuckets.push(grid.get(baseKey + GRID_NEIGHBOR_OFFSETS[k]));
+    } else {
+      // Boundary or non-finite cell: resolve each neighbor individually.
+      for (let gx = -1; gx <= 1; gx++)
+        for (let gy = -1; gy <= 1; gy++)
+          for (let gz = -1; gz <= 1; gz++) {
+            const nx = cx + gx, ny = cy + gy, nz = cz + gz;
+            neighborBuckets.push(
+              nx >= -MAX_GRID_CELL && nx <= MAX_GRID_CELL && ny >= -MAX_GRID_CELL && ny <= MAX_GRID_CELL && nz >= -MAX_GRID_CELL && nz <= MAX_GRID_CELL
+                ? grid.get(gridKey(nx, ny, nz))
+                : gridFar.get(`${nx},${ny},${nz}`)
+            );
+          }
+    }
+    for (let k = 0; k < 27; k++) {
+          const bucket = neighborBuckets[k];
           if (!bucket) continue;
           for (const j of bucket) {
             if (visited.has(j)) continue;
