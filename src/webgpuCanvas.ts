@@ -15,8 +15,32 @@ export function configureHdrWebGpuCanvas(context: GPUCanvasContext, device: GPUD
   // Add COPY_SRC so verification tests can read the canvas back to CPU as linear HDR
   // and avoid browser PNG conversion variance in brightness measurements.
   const readbackUsage = GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC;
-  if (shouldUseSdrCanvas()) {
-    const fallbackFormat = navigator.gpu.getPreferredCanvasFormat();
+  if (!shouldUseSdrCanvas()) {
+    const hdrConfiguration: GPUCanvasConfiguration = {
+      device,
+      format: hdrCanvasFormat,
+      alphaMode: "opaque",
+      colorSpace: hdrCanvasColorSpace,
+      toneMapping: { mode: hdrCanvasToneMappingMode },
+      usage: readbackUsage
+    };
+    try {
+      context.configure(hdrConfiguration);
+      return readCanvasColor(context, hdrCanvasFormat, false);
+    } catch (error) {
+      console.warn("HDR WebGPU canvas configuration failed, falling back to preferred canvas format", error);
+    }
+  }
+  return configureSdrCanvas(context, device, readbackUsage);
+}
+
+// The SDR fallback never requests the "extended" tone-mapping mode: that mode belongs to the
+// rgba16float HDR canvas format, so asking for it on the 8-bit preferred format can fail for
+// the same reason the HDR configuration failed and turn the fallback into a second exception.
+// Omitting toneMapping keeps the default "standard" mode.
+function configureSdrCanvas(context: GPUCanvasContext, device: GPUDevice, readbackUsage: number): WebGpuCanvasColor {
+  const fallbackFormat = navigator.gpu.getPreferredCanvasFormat();
+  try {
     context.configure({
       device,
       format: fallbackFormat,
@@ -25,30 +49,11 @@ export function configureHdrWebGpuCanvas(context: GPUCanvasContext, device: GPUD
       usage: readbackUsage
     });
     return readCanvasColor(context, fallbackFormat, true);
-  }
-  const hdrConfiguration: GPUCanvasConfiguration = {
-    device,
-    format: hdrCanvasFormat,
-    alphaMode: "opaque",
-    colorSpace: hdrCanvasColorSpace,
-    toneMapping: { mode: hdrCanvasToneMappingMode },
-    usage: readbackUsage
-  };
-  try {
-    context.configure(hdrConfiguration);
-    return readCanvasColor(context, hdrCanvasFormat, false);
   } catch (error) {
-    console.warn("HDR WebGPU canvas configuration failed, falling back to preferred canvas format", error);
-    const fallbackFormat = navigator.gpu.getPreferredCanvasFormat();
-    context.configure({
-      device,
-      format: fallbackFormat,
-      alphaMode: "opaque",
-      colorSpace: hdrCanvasColorSpace,
-      toneMapping: { mode: hdrCanvasToneMappingMode },
-      usage: readbackUsage
-    });
-    return readCanvasColor(context, fallbackFormat, true);
+    // Even the SDR configuration failed, so the canvas cannot render at all. Throw an error
+    // the app classifies as terminal (isTerminalWebGpuError) so it shows the persistent
+    // "WebGPU is unavailable" alert instead of rebuilding the renderer every frame.
+    throw new Error(`WebGPU is unavailable: canvas configuration failed (${error instanceof Error ? error.message : String(error)})`);
   }
 }
 
