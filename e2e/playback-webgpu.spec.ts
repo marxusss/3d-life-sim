@@ -47,12 +47,21 @@ test("pause stops stepping while rendering continues, and restart resumes with c
 
   await play.click();
   await expect(play).toHaveText("Play");
-  await page.waitForTimeout(400);
+  // Wait for the pause to actually take hold in the profile instead of a blind 400 ms sleep.
+  await expect
+    .poll(async () => (await readProfile(page)).playing, { timeout: 30_000 })
+    .toBe(false);
   const pausedA = await readProfile(page);
-  await page.waitForTimeout(1200);
-  const pausedB = await readProfile(page);
-  expect(pausedB.playing).toBe(false);
-  expect(pausedB.frames).toBe(pausedA.frames);
+  // Keep the original 1200 ms frozen-window semantics, sampling it so a frame that
+  // advances while paused fails at once instead of after the whole window.
+  const frozenUntil = Date.now() + 1_200;
+  let pausedB = pausedA;
+  while (Date.now() < frozenUntil) {
+    await page.waitForTimeout(200);
+    pausedB = await readProfile(page);
+    expect(pausedB.playing).toBe(false);
+    expect(pausedB.frames).toBe(pausedA.frames);
+  }
   expect(pausedB.fps).toBeGreaterThan(0);
 
   // The frame keeps being drawn while paused: orbit the camera and the image changes.
@@ -64,9 +73,11 @@ test("pause stops stepping while rendering continues, and restart resumes with c
   await page.mouse.move(470, 350, { steps: 8 });
   await page.mouse.up();
   await expect.poll(async () => Math.abs((await readProfile(page)).controls.cameraYaw - yawBefore)).toBeGreaterThan(0.1);
-  await page.waitForTimeout(1200);
-  const afterOrbit = await canvas.screenshot();
-  expect(afterOrbit.equals(beforeOrbit)).toBe(false);
+  // The paused render loop keeps drawing: poll until the orbit is visible in a fresh
+  // frame instead of a blind 1200 ms sleep before comparing screenshots.
+  await expect
+    .poll(async () => !(await canvas.screenshot()).equals(beforeOrbit), { timeout: 30_000, message: "canvas pixels change after the orbit" })
+    .toBe(true);
   expect((await readProfile(page)).frames).toBe(pausedB.frames);
 
   await play.click();
@@ -75,9 +86,12 @@ test("pause stops stepping while rendering continues, and restart resumes with c
 
   await play.click();
   await expect(play).toHaveText("Play");
-  await page.waitForTimeout(1200);
+  // Poll for resumed frames instead of the blind 1200 ms sleep that flaked on loaded
+  // software-rendered runners (the frame counter had not passed the threshold yet).
+  await expect
+    .poll(async () => (await readProfile(page)).frames, { timeout: 60_000 })
+    .toBeGreaterThan(2);
   const beforeRestart = await readProfile(page);
-  expect(beforeRestart.frames).toBeGreaterThan(2);
   const restartSeed = beforeRestart.liveConfig.seed;
   await page.getByTestId("restart-simulation").click();
   await expect(play).toHaveText("Pause");

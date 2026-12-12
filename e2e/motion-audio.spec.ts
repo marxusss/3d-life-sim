@@ -30,8 +30,25 @@ test("motion audio mute and volume survive a reload", async ({ page }) => {
   await page.locator("#control-panel summary", { hasText: "Motion audio" }).first().click();
   await page.getByTestId("motion-audio-mute").check();
   await page.getByTestId("motion-audio-volume").fill("0.35");
-  // Let the autosave debounce write the UI snapshot before the reload restore path runs.
-  await page.waitForTimeout(1200);
+  // Wait until the autosave debounce has actually persisted the snapshot (debounce is
+  // autoSaveDebounceMs = 500, src/autoSave.ts:5) instead of guessing with a fixed
+  // 1200 ms sleep before the reload restore path runs.
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          const raw = window.localStorage.getItem("3d-life-sim.autosave.v1");
+          if (!raw) return null;
+          try {
+            const ui = JSON.parse(raw)?.settings?.ui?.motionAudio;
+            return ui ? `${ui.muted}/${ui.volume}` : null;
+          } catch {
+            return null;
+          }
+        }),
+      { timeout: 10_000, message: "autosaved motion-audio snapshot" }
+    )
+    .toBe("true/0.35");
   await page.reload();
   await page.getByTestId("preset-select").waitFor();
   await page.locator("#control-panel summary", { hasText: "Motion audio" }).first().click();
