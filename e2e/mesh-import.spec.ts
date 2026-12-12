@@ -31,6 +31,20 @@ test("uploading an OBJ converts it into collision boxes and selects the first on
   await expect(panel.getByLabel("Half size X")).toBeVisible();
 });
 
+test("uploading a binary STL converts it into collision boxes", async ({ page }) => {
+  const panel = await openWorldForces(page);
+  await panel.locator('input[type="file"]').setInputFiles("e2e/fixtures/tetra.stl");
+  await expect(panel.locator('p[role="status"]')).toHaveText(/Imported 4 triangles as [1-9]\d* collision boxes \(\d+³ grid\)\./, { timeout: 30_000 });
+  await expect(panel).toContainText(/[1-9]\d* \/ 16 world objects/);
+});
+
+test("uploading an indexed GLB converts it into collision boxes", async ({ page }) => {
+  const panel = await openWorldForces(page);
+  await panel.locator('input[type="file"]').setInputFiles("e2e/fixtures/tetra.glb");
+  await expect(panel.locator('p[role="status"]')).toHaveText(/Imported 4 triangles as [1-9]\d* collision boxes \(\d+³ grid\)\./, { timeout: 30_000 });
+  await expect(panel).toContainText(/[1-9]\d* \/ 16 world objects/);
+});
+
 test("a mesh without triangles is rejected with a clear message", async ({ page }) => {
   const panel = await openWorldForces(page);
   await panel.locator('input[type="file"]').setInputFiles("e2e/fixtures/empty.obj");
