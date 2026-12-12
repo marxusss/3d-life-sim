@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ParticleSensorReading } from "./particleSensorProbe";
 import { COHORT_TRAITS, createSeededCohortRule, crossCohortRules, mutateCohortRule, parseRuleCoefficients, sanitizeCohortRules, type CohortRule, type CohortTraits, type CohortTraitKey } from "./cohortRules";
 
@@ -16,20 +16,31 @@ export function CohortRulePanel({ cohorts, selectedCohort, rules, defaults, upda
   const sourceRule = rules.find(item => item.cohort === sourceCohort);
   const savedText = rule ? JSON.stringify(rule.coefficients) : "";
   const [draft, setDraft] = useState(savedText);
+  const draftDirtyRef = useRef(false);
+  const lastCohortRef = useRef(cohort);
   useEffect(() => { if (selectedCohort !== null) setTarget(selectedCohort); }, [selectedCohort]);
-  useEffect(() => { setDraft(savedText); setError(""); }, [cohort, savedText]);
+  // Reset the draft when the target cohort changes, or when the saved rule changes while the
+  // textarea holds no unsaved edits; external rule updates must not clobber typed text.
+  useEffect(() => {
+    const cohortChanged = lastCohortRef.current !== cohort;
+    lastCohortRef.current = cohort;
+    if (cohortChanged || !draftDirtyRef.current) {
+      draftDirtyRef.current = false;
+      setDraft(savedText);
+      setError("");
+    }
+  }, [cohort, savedText]);
   const apply = (coefficients: number[], traits: CohortTraits = rule?.traits ?? {}) => {
     const parsed = parseRuleCoefficients(coefficients);
     if (!parsed) { setError("Enter exactly 80 finite coefficients between -16 and 16."); return; }
     update(sanitizeCohortRules([...rules.filter(item => item.cohort !== cohort), { cohort, coefficients: parsed, traits }]));
-    setError("");
   };
   const options = Array.from({ length: cohorts }, (_, i) => <option key={i} value={i}>Cohort {i + 1}{rules.some(item => item.cohort === i) ? " · authored" : ""}</option>);
   return <div className="editor-panel" data-testid="cohort-rule-panel">
     <label>Target <select aria-label="Target" value={cohort} onChange={event => setTarget(Number(event.target.value))}>{options}</select></label>
     <p>{rule ? "Explicit Fourier rule · fixed coefficients" : "Inherited global / procedural rule"}</p>
-    <details><summary>Advanced: rule coefficients (JSON)</summary><label>Rule coefficients (JSON)<textarea value={draft} onChange={event => setDraft(event.target.value)} rows={5} /></label>
-    <button type="button" onClick={() => { try { const parsed = parseRuleCoefficients(JSON.parse(draft)); if (!parsed) throw new Error(); apply(parsed); } catch { setError("Enter exactly 80 finite coefficients between -16 and 16."); } }}>Apply without reset</button></details>
+    <details><summary>Advanced: rule coefficients (JSON)</summary><label>Rule coefficients (JSON)<textarea value={draft} onChange={event => { draftDirtyRef.current = true; setDraft(event.target.value); }} rows={5} /></label>
+    <button type="button" onClick={() => { try { const parsed = parseRuleCoefficients(JSON.parse(draft)); if (!parsed) throw new Error(); apply(parsed); draftDirtyRef.current = false; setError(""); } catch { setError("Enter exactly 80 finite coefficients between -16 and 16."); } }}>Apply without reset</button></details>
     <label>Seed <input type="number" value={seed} min={0} max={4294967295} step={1} onChange={event => setSeed(Math.max(0, Math.min(4294967295, Math.floor(Number(event.target.value) || 0))))} /></label>
     <button type="button" onClick={() => apply(createSeededCohortRule(seed))}>Generate authored rule</button>
     <label>Source <select aria-label="Source" value={sourceCohort} onChange={event => setSource(Number(event.target.value))}>{options}</select></label>
