@@ -103,6 +103,12 @@ describe("simulation speed time scaling", () => {
     expect(smoothParticleDensityReference(0.004, 0.002)).toBeCloseTo(0.00392, 8);
   });
 
+  it("decays a positive density reference toward zero while the field is empty", () => {
+    expect(smoothParticleDensityReference(0.004, 0)).toBeCloseTo(0.004 * 0.96, 8);
+    expect(smoothParticleDensityReference(0.001, -0.5)).toBeCloseTo(0.001 * 0.96, 8);
+    expect(smoothParticleDensityReference(0, 0)).toBe(0);
+  });
+
 });
 
 describe("trail deposition is time-integrated once", () => {

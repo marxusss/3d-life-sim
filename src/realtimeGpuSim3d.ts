@@ -5575,7 +5575,9 @@ function particleDensityReferenceForStats(stats: LiveFieldStats): number {
 
 export function smoothParticleDensityReference(current: number, target: number, blend = 0.04): number {
   if (target <= 0) {
-    return current > 0 ? current : 0;
+    // An empty field must not hold render normalization at a stale positive reference forever;
+    // decay toward zero with the same blend so a later density recovery ramps back up smoothly.
+    return current > 0 ? current * (1 - clampNumber(blend, 0, 1)) : 0;
   }
   if (current <= 0) {
     return target;
