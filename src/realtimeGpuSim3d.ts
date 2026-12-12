@@ -3257,7 +3257,9 @@ export class RealtimeGpuSim3d {
   }
 
   private ensureFinalTexture(width: number, height: number): void {
-    if (this.finalTexture && this.finalTextureSize[0] === width && this.finalTextureSize[1] === height) return;
+    // A same-size canvas format toggle (e.g. SDR<->HDR reconfigure) must not reuse the old
+    // format's texture, so the reuse check also keys on the texture's current format.
+    if (this.finalTexture && this.finalTexture.format === this.format && this.finalTextureSize[0] === width && this.finalTextureSize[1] === height) return;
     this.finalTexture?.destroy();
     this.finalTexture = this.device!.createTexture({
       size: { width, height },
