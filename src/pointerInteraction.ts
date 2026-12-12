@@ -72,8 +72,9 @@ export function pointerToolLabel(tool: PointerTool): string {
 }
 
 // Sim uniform slots. Slots 0..64 are the classic + emergent config (63..64 are quorum arrest and
-// run-tumble); slots 65..67 are the vec3f alignment padding before the pointer block. Keep in sync
-// with SimConfig in realtimeGpuSim3d.ts.
+// run-tumble); slots 65..67 hold paint_cohort, initial_population_fraction and world_solid_count
+// (no padding - the vec3f pointer block naturally starts at the 16-byte-aligned slot 68).
+// Keep in sync with SimConfig in realtimeGpuSim3d.ts.
 export const POINTER_UNIFORM_SLOTS = {
   center: 68,
   mode: 71,
