@@ -618,8 +618,8 @@ describe("3D WebGPU compute reference", () => {
     expect(source).toContain("const screenDensityQueryCount = useScreenDensityTimings ? 6 : 0;");
     expect(source).toContain("const supportQueryCount = useParticleSupportTimings ? 6 : 0;");
     expect(source).toContain("const postQueryCount = 2;");
-    expect(source).toContain("const postTimestampStart = renderTimestampStart + renderQueryCount;");
-    expect(source).toContain("const baseTimestampQueryCount = (stepSimulation ? 8 : 0) + supportQueryCount + renderQueryCount + postQueryCount;");
+    expect(source).toContain("const postTimestampStart = timestampLayout.postStart;");
+    expect(source).toContain("const baseTimestampQueryCount = timestampLayout.totalQueryCount;");
     expect(source).toContain("const fogCompositeMs = temporalFog && temporalHistory ? deltaMs(renderBase + 2, renderBase + 3) : 0;");
     expect(source).toContain("const fogPresentMs = temporalFog ? deltaMs(renderBase + (temporalHistory ? 4 : 2), renderBase + (temporalHistory ? 5 : 3)) : 0;");
     expect(source).toContain("const density = densityTimings(renderBase + (temporalFog ? (temporalHistory ? 6 : 4) : 2));");
@@ -682,8 +682,8 @@ describe("3D WebGPU compute reference", () => {
     expect(source).toContain("const useVolumeDensityTimings = useVolumeDensityPipeline && controls.densityPassStrength > 0;");
     expect(source).toContain("const rebuildVolumeDensity = useVolumeDensityPipeline && controls.densityPassStrength > 0 && this.shouldRebuildVolumeDensity(controls, stepSimulation);");
     expect(source).toContain("? (stepSimulation ? 14 : rebuildVolumeDensity ? 14 : 2)");
-    expect(source).toContain("const renderTimestampStart = supportTimestampStart + supportQueryCount;");
-    expect(source).toContain("const baseTimestampQueryCount = (stepSimulation ? 8 : 0) + supportQueryCount + renderQueryCount + postQueryCount;");
+    expect(source).toContain("const renderTimestampStart = timestampLayout.renderStart;");
+    expect(source).toContain("const baseTimestampQueryCount = timestampLayout.totalQueryCount;");
     expect(source).toContain("const volumeDensityBlurMs = deltaMs(renderBase + 6, renderBase + 7) + deltaMs(renderBase + 8, renderBase + 9) + deltaMs(renderBase + 10, renderBase + 11);");
     expect(source).toContain("private shouldRebuildVolumeDensity(controls: RenderControls, stepSimulation: boolean): boolean");
     expect(source).toContain("return this.volumeDensityPreparedKey !== this.volumeDensityCacheKey(controls);");
@@ -920,9 +920,9 @@ describe("timestamp query layout", () => {
     });
     expect(timestampQueryLayout({ stepSimulation: false, supportQueryCount: 0, renderQueryCount: 4, postQueryCount: 2 })).toEqual({
       supportStart: 0,
-      renderStart: 4,
-      postStart: 8,
-      totalQueryCount: 10
+      renderStart: 0,
+      postStart: 4,
+      totalQueryCount: 6
     });
     expect(timestampQueryLayout({ stepSimulation: true, supportQueryCount: 0, renderQueryCount: 2 })).toEqual({
       supportStart: 8,
