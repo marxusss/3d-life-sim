@@ -115,18 +115,21 @@ describe("post-process shader stack", () => {
 });
 
 // TS mirror of the WGSL tonemap_hdr highlight-lift chain in livePostShader
-// (agx() -> apply_color_grade() -> agx_eotf(), then the highlight ramp). The mat3x3
-// constructors are column-major exactly as written in the WGSL source. Grade defaults
+// (agx() -> apply_color_grade() -> agx_eotf(), then the highlight ramp). The arrays below
+// hold the agx()/agx_eotf() mat3x3 constructor arguments in WGSL source order, which is
+// column-major: each triple is one column, matching the WGSL `let agx_mat = mat3x3(...)`
+// and `let agx_mat_inv = mat3x3(...)` literals verbatim. mat3Mul therefore computes the
+// same M * v product the shader computes for any (including non-gray) input. Grade defaults
 // (saturation 1, contrast 1) make apply_color_grade() the identity + [0,1] clamp.
 const AGX_MAT_COLS = [
-  [0.842479062253094, 0.0423282422610123, 0.0423756549057051],
-  [0.0784335999999992, 0.878468636469772, 0.0784336],
-  [0.0792237451477643, 0.0791661274605434, 0.879142973793104]
+  [0.842479062253094, 0.0784335999999992, 0.0792237451477643],
+  [0.0423282422610123, 0.878468636469772, 0.0791661274605434],
+  [0.0423756549057051, 0.0784336, 0.879142973793104]
 ];
 const AGX_MAT_INV_COLS = [
-  [1.19687900512017, -0.0528968517574562, -0.0529716355144438],
-  [-0.0980208811401368, 1.15190312990417, -0.0980434501171241],
-  [-0.0990297440797205, -0.0989611768448433, 1.15107367264116]
+  [1.19687900512017, -0.0980208811401368, -0.0990297440797205],
+  [-0.0528968517574562, 1.15190312990417, -0.0989611768448433],
+  [-0.0529716355144438, -0.0980434501171241, 1.15107367264116]
 ];
 
 type Vec3 = [number, number, number];
@@ -188,6 +191,17 @@ function tonemapHdr(val: Vec3, headroom: number): Vec3 {
 }
 
 describe("HDR-capture tonemap_hdr (highlight lift over the exact live AGX look)", () => {
+  it("pins the highlight-ramp and log-range constants in the WGSL source (mirror fidelity guard)", () => {
+    // Same pattern as the knee_prefilter guard: the TS mirror above is only useful if the
+    // shader still contains the constants it copies.
+    const src = liveShaderSources.post;
+    expect(src).toContain("let thresh = 5.0;");
+    expect(src).toContain("let tau = 3.5;");
+    expect(src).toContain("let ext = max(headroom, 0.0) * (1.0 - exp(-r * r));");
+    expect(src).toContain("let bright = smoothstep(0.6, 1.0, dot(sdr, vec3f(0.2126, 0.7152, 0.0722)));");
+    expect(src).toContain("let min_ev = -12.47393;");
+    expect(src).toContain("let max_ev = 4.026069;");
+  });
   const mids: Vec3[] = [
     [0.05, 0.05, 0.05],
     [0.2, 0.4, 0.1],
