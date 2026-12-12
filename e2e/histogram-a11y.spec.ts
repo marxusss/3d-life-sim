@@ -28,17 +28,21 @@ test("metabolism histogram bars expose accessible names", async ({ page }) => {
   }
   await expect(panel.getByTestId("activity-histogram")).toBeVisible();
 
-  // Ten activity bins, each named like "0.5–0.6×: <count>".
+  // Every activity bin, each named like "0.5–0.6×: <count>".
   const activity = panel.getByTestId("activity-histogram").getByRole("img");
   await expect(activity).toHaveCount(10);
-  await expect(activity.nth(0)).toHaveAccessibleName(/^0\.5–0\.6×: \d+$/);
-  await expect(activity.nth(9)).toHaveAccessibleName(/^1\.4–1\.5×: \d+$/);
+  for (let i = 0; i < 10; i += 1) {
+    const low = (0.5 + i / 10).toFixed(1);
+    const high = (0.6 + i / 10).toFixed(1);
+    await expect(activity.nth(i)).toHaveAccessibleName(new RegExp(`^${low}\u2013${high}\u00d7: \\d+$`));
+  }
 
-  // The energy and food stock histograms follow the same pattern.
+  // The energy and food stock histograms follow the same pattern: "0–10%: <count>" through "90–100%: <count>".
   for (const name of ["Living energy distribution", "Food stock distribution"]) {
     const bars = page.locator(`[aria-label="${name}"]`).getByRole("img");
     await expect(bars).toHaveCount(10);
-    await expect(bars.nth(0)).toHaveAccessibleName(/^0–10%: \d+$/);
-    await expect(bars.nth(9)).toHaveAccessibleName(/^90–100%: \d+$/);
+    for (let i = 0; i < 10; i += 1) {
+      await expect(bars.nth(i)).toHaveAccessibleName(new RegExp(`^${i * 10}\u2013${(i + 1) * 10}%: \\d+$`));
+    }
   }
 });
