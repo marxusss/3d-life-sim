@@ -3687,6 +3687,12 @@ export function App() {
     updateLiveConfig({ worldForces: sanitized });
   }, [captureWorldForceEdit, updateLiveConfig]);
 
+  // A committed gizmo drag keeps the force count, so the count gate in updateWorldForces
+  // never fires for it; the overlay reports drag end with the pre-drag force list instead.
+  const commitWorldForceDrag = useCallback((previous: WorldForce[]) => {
+    void captureWorldForceEdit(previous, liveConfigRef.current.worldForces ?? []);
+  }, [captureWorldForceEdit]);
+
   const updateParticleBudget = useCallback((particleCount: number) => {
     const count = clampParticleCount(particleCount);
     const volumeSize = recommendedVolumeSize(count, liveConfigRef.current.width);
@@ -4298,7 +4304,7 @@ export function App() {
           onAuxClick={(event) => event.preventDefault()}
         />
         {inspectionMode && sensorReading && <ParticleSensorOverlay canvas={canvasRef} camera={cameraRef} reading={sensorReading} />}
-        {worldEditor && showWorldObjects && <WorldObjectOverlay canvas={canvasRef} camera={cameraRef} forces={liveConfig.worldForces ?? []} selected={liveConfig.worldForces?.some(item => item.id === selectedWorldForce) ? selectedWorldForce : liveConfig.worldForces?.[0]?.id ?? ""} select={setSelectedWorldForce} update={updateWorldForces} />}
+        {worldEditor && showWorldObjects && <WorldObjectOverlay canvas={canvasRef} camera={cameraRef} forces={liveConfig.worldForces ?? []} selected={liveConfig.worldForces?.some(item => item.id === selectedWorldForce) ? selectedWorldForce : liveConfig.worldForces?.[0]?.id ?? ""} select={setSelectedWorldForce} update={updateWorldForces} commit={commitWorldForceDrag} />}
         {pointerTool !== "orbit" ? (
           <div className="pointer-tool-hint" data-testid="pointer-tool-hint" role="status">
             <strong>{pointerToolLabel(pointerTool)}</strong>
