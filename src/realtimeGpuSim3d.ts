@@ -5584,7 +5584,7 @@ export function smoothParticleDensityReference(current: number, target: number, 
   return current + (target - current) * t;
 }
 
-function encodeSimUniforms(
+export function encodeSimUniforms(
   config: LiveGpu3dConfig,
   timestep: number,
   stepTimeScale: number,
