@@ -1,0 +1,30 @@
+name: Header drift watch
+
+# Scheduled drift detection: the deploy-time check in `pnpm deploy` only runs at
+# publish, so between deploys nothing verifies the LIVE site still serves the
+# security policy checked into public/_headers. This job closes that gap.
+# Non-blocking for now (continue-on-error) so transient production/network
+# failures do not page anyone; the script itself already retries 6x5s.
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-headers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+      - name: Verify deployed security headers
+        env:
+          DEPLOY_URL: https://3d-life-sim.pages.dev/
+        run: node scripts/verifyDeployedHeaders.mjs
