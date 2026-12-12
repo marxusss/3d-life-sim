@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { configureHdrWebGpuCanvas } from "../webgpuCanvas";
 
@@ -60,6 +62,8 @@ describe("configureHdrWebGpuCanvas HDR fallback", () => {
     const color = configureHdrWebGpuCanvas(context, device);
     expect(calls).toHaveLength(2);
     expect(calls[1].format).toBe("bgra8unorm-srgb");
+    // The 8-bit fallback canvas must stay in sRGB; display-p3 on an 8-bit format is invalid.
+    expect(calls[1].colorSpace).toBe("srgb");
     expect(calls[1].toneMapping?.mode ?? "standard").toBe("standard");
     expect(color.fallback).toBe(true);
     expect(color.hdr).toBe(false);
@@ -80,9 +84,19 @@ describe("configureHdrWebGpuCanvas HDR fallback", () => {
     expect(calls).toHaveLength(2);
     expect(thrown).toBeInstanceOf(Error);
     const message = (thrown as Error).message;
-    expect(message).toMatch(/WebGPU is unavailable/i);
-    expect(message).toMatch(/WebGPU (?:is )?(?:unavailable|not supported)/i);
+    // Verbatim copy of the isTerminalWebGpuError regex from src/App.tsx. The sync check below
+    // fails this suite if App.tsx's pattern drifts away from this copy.
+    const appTerminalPattern = /navigator\.gpu unavailable|No WebGPU adapter|No WebGPU canvas context|No WebGPU device|WebGPU (?:is )?(?:unavailable|not supported)/i;
+    expect(appTerminalPattern.test(message)).toBe(true);
     expect(message).toContain("context lost");
+  });
+
+  it("keeps the terminal WebGPU error pattern in sync with src/App.tsx", () => {
+    // Pins the regex source literal used by isTerminalWebGpuError in App.tsx. If App's terminal
+    // classification changes, this test fails until the verbatim copy above is updated.
+    const appSource = readFileSync(fileURLToPath(new URL("../App.tsx", import.meta.url)), "utf8");
+    const appRegexSource = "/navigator\\.gpu unavailable|No WebGPU adapter|No WebGPU canvas context|No WebGPU device|WebGPU (?:is )?(?:unavailable|not supported)/i";
+    expect(appSource).toContain(appRegexSource);
   });
 });
 
