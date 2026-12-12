@@ -14,6 +14,7 @@ type Props = {
   selected: string;
   select: (id: string) => void;
   update: (forces: WorldForce[]) => void;
+  commit?: (previous: WorldForce[]) => void;
 };
 type Drag = { id: string; initial: WorldForce; mode: Mode; axis: Axis | null; start: [number, number]; camera: CameraMath3d; width: number; height: number; pointerId?: number };
 const colors: Record<WorldForce["kind"], string> = { attract: "#63d8b4", repel: "#f29a88", vortex: "#91b7ff", "solid-sphere": "#e8cf93", "solid-box": "#e8cf93", permeable: "#9b9da5", nutrient: "#92dc75", absorber: "#bd83d9", viscosity: "#66c8d1", sticky: "#e2a463", "cohort-barrier": "#e4a7e8", portal: "#b4a6ff", "time-region": "#e7ca74", emitter: "#85e6ac", hazard: "#ff7777", "food-source": "#b2e87b", "food-sink": "#e9ac75", mutagen:"#c6a1ef","surface-attract":"#63d8b4","surface-repel":"#f29a88" };
@@ -24,6 +25,15 @@ export function projectedEditorPoint(point: Vec3, camera: CameraMath3d, width: n
   if (camera.distance + worldToCamera(point, camera)[2] <= 0.05) return null;
   const [x, y] = projectWorldToNdc(point, camera);
   return [(x + 1) * width / 2, (1 - y) * height / 2];
+}
+
+// Pre-drag force list for a committed gizmo drag: the dragged force restored to its
+// drag-start state, every other force untouched. Returns null when the committed drag
+// changed nothing, so no-op drags record no checkpoint.
+export function worldForceDragCommit(forces: WorldForce[], drag: { id: string; initial: WorldForce }): WorldForce[] | null {
+  const after = forces.find(item => item.id === drag.id);
+  if (!after || JSON.stringify(after) === JSON.stringify(drag.initial)) return null;
+  return forces.map(force => force.id === drag.id ? drag.initial : force);
 }
 
 export function transformWorldForce(drag: Drag, x: number, y: number): WorldForce {
@@ -93,7 +103,14 @@ export function WorldObjectOverlay(props: Props) {
     current.update(current.forces.map(force => force.id === next.id ? next : force));
   };
   const finish = (cancel = false) => {
-    if (cancel && dragRef.current) apply(dragRef.current.initial);
+    const drag = dragRef.current;
+    if (drag) {
+      if (cancel) apply(drag.initial);
+      else {
+        const previous = worldForceDragCommit(latest.current.forces, drag);
+        if (previous && latest.current.commit) latest.current.commit(previous);
+      }
+    }
     dragRef.current = null;
     setMode(null);
     setAxis(null);
