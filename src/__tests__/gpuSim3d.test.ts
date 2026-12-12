@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { projectWorldToNdc, rayForNdc, rayPointForProjectedWorld, worldToCamera } from "../cameraMath3d";
 import { defaultGpuSim3dConfig, runCpuReference3d } from "../gpuSim3d";
-import { computeRuleEvidence, createInitialParticles, defaultLiveGpu3dConfig, liveShaderSources } from "../realtimeGpuSim3d";
+import { computeRuleEvidence, createInitialParticles, defaultLiveGpu3dConfig, liveShaderSources, STEP_TIMESTAMP_PASS_QUERIES, STEP_TIMESTAMP_QUERY_COUNT, timestampQueryLayout } from "../realtimeGpuSim3d";
 import { hdrCanvasColorSpace, hdrCanvasFormat, hdrCanvasToneMappingMode, wideGamut2dSettings } from "../webgpuCanvas";
 
 describe("3D WebGPU compute reference", () => {
@@ -902,5 +902,49 @@ describe("particle pool initialization", () => {
     expect(Array.from({ length: 128 }, (_, i) => particles[i * 8 + 3]).filter(cohort => cohort === -1)).toHaveLength(96);
     expect(createInitialParticles({ ...config, initialPopulationFraction: 0 })[3]).toBe(-1);
     expect(createInitialParticles({ ...config, initialPopulationFraction: 1 })[3]).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe("timestamp query layout", () => {
+  it("pins the step-block query pairs to the 8-query step table", () => {
+    expect(STEP_TIMESTAMP_QUERY_COUNT).toBe(8);
+    expect(STEP_TIMESTAMP_PASS_QUERIES).toEqual({ clearBrush: [0, 1], deposit: [2, 3], particleUpdate: [4, 5], fieldUpdate: [6, 7] });
+  });
+
+  it("places support/render/post blocks contiguously after the step block", () => {
+    expect(timestampQueryLayout({ stepSimulation: true, supportQueryCount: 6, renderQueryCount: 14, postQueryCount: 2 })).toEqual({
+      supportStart: 8,
+      renderStart: 14,
+      postStart: 28,
+      totalQueryCount: 30
+    });
+    expect(timestampQueryLayout({ stepSimulation: false, supportQueryCount: 0, renderQueryCount: 4, postQueryCount: 2 })).toEqual({
+      supportStart: 0,
+      renderStart: 4,
+      postStart: 8,
+      totalQueryCount: 10
+    });
+    expect(timestampQueryLayout({ stepSimulation: true, supportQueryCount: 0, renderQueryCount: 2 })).toEqual({
+      supportStart: 8,
+      renderStart: 8,
+      postStart: 10,
+      totalQueryCount: 10
+    });
+  });
+
+  it("derives every timestamp base from the shared layout helper", () => {
+    const source = readFileSync(new URL("../realtimeGpuSim3d.ts", import.meta.url), "utf8");
+    const stepBody = source.slice(
+      source.indexOf("private encodeStepPasses("),
+      source.indexOf("private shouldUseVisualFieldSmoothing(")
+    );
+    expect(stepBody).toContain("STEP_TIMESTAMP_PASS_QUERIES.clearBrush");
+    expect(stepBody).toContain("STEP_TIMESTAMP_PASS_QUERIES.deposit");
+    expect(stepBody).toContain("STEP_TIMESTAMP_PASS_QUERIES.particleUpdate");
+    expect(stepBody).toContain("STEP_TIMESTAMP_PASS_QUERIES.fieldUpdate");
+    expect(source).toContain("timestampQueryLayout({ stepSimulation,");
+    expect(source).toContain("timestampQueryLayout({ stepSimulation: playing,");
+    expect(source).not.toContain("stepSimulation ? 8 : 0");
+    expect(source).not.toContain("playing ? 8 : 0");
   });
 });
