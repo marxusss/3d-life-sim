@@ -54,39 +54,61 @@ describe("selectDemoDriftCandidates", () => {
     expect(touched.length).toBe(untouched.length - 1);
   });
 
-  it("never drifts structural denylisted controls even when MIDI-mapped", () => {
+  // Regression for the old substring denylist: word tokens ("width"/"height"/"depth") froze these
+  // REAL modulation keys -- all motion sliders that never reallocate buffers -- so the demo left
+  // them static. They must be candidates again.
+  it("drifts the real motion sliders whose names contain size words", () => {
     const modulations: SliderModulationSettings = {
-      "seed-slider": mapped(),
-      "particle-count-slider": mapped(),
+      "flare-height-slider": mapped(),
+      "pulse-depth-slider": mapped(),
+      "lenia-width-slider": mapped()
+    };
+    const registry = registryFor(Object.keys(modulations));
+    const result = selectDemoDriftCandidates(modulations, registry, new Set());
+    expect(result.sort()).toEqual(["flare-height-slider", "lenia-width-slider", "pulse-depth-slider"]);
+  });
+
+  it("never drifts the orbit-speed slider, which has its own dedicated drive block", () => {
+    const modulations: SliderModulationSettings = {
       "orbit-speed-slider": mapped(),
-      "volume-x-slider": mapped(),
       "trail-amount-slider": mapped()
     };
     const registry = registryFor(Object.keys(modulations));
     const result = selectDemoDriftCandidates(modulations, registry, new Set());
     expect(result).toEqual(["trail-amount-slider"]);
-    for (const token of DEMO_DRIFT_DENYLIST) {
-      expect(result.some((k) => k.includes(token))).toBe(false);
-    }
   });
 
-  // The instant demo kept flipping the deliberately-chosen palette over to green/solid render
-  // states. Color-mode sliders are denylisted so the preset's color choice stays put; structural
-  // and motion sliders still drift. Semantic delta: removing "color" from the denylist would let
-  // the color-mode slider back into the candidate set.
-  it("never drifts color-mode sliders, so the chosen palette sticks", () => {
+  // The denylist matches EXACT registry keys, not substrings: a motion key that merely contains a
+  // frozen key's words must not be blocked, and the frozen set must name real registry keys only.
+  it("matches denylist entries by exact key, not substring", () => {
     const modulations: SliderModulationSettings = {
+      "orbit-speed-slider": mapped(),
+      "orbit-speed-slider-2": mapped(),
       "particle-color-mode-slider": mapped(),
-      "trail-color-mode-slider": mapped(),
-      "force-slider": mapped(),
+      "color-saturation-slider-extra": mapped(),
       "trail-amount-slider": mapped()
     };
     const registry = registryFor(Object.keys(modulations));
     const result = selectDemoDriftCandidates(modulations, registry, new Set());
-    expect(result.sort()).toEqual(["force-slider", "trail-amount-slider"]);
-    expect(result).not.toContain("particle-color-mode-slider");
-    expect(result).not.toContain("trail-color-mode-slider");
-    expect(DEMO_DRIFT_DENYLIST).toContain("color");
+    expect(result.sort()).toEqual(["color-saturation-slider-extra", "orbit-speed-slider-2", "trail-amount-slider"]);
+  });
+
+  // The instant demo kept flipping the deliberately-chosen palette over to green/solid render
+  // states. The frozen color-family keys (all real registry keys) keep the preset's color choice
+  // put; motion sliders still drift. Semantic delta: removing a color key from the denylist would
+  // let it back into the candidate set.
+  it("never drifts the frozen color-family keys, so the chosen palette sticks", () => {
+    const modulations: SliderModulationSettings = {
+      "particle-color-mode-slider": mapped(),
+      "color-saturation-slider": mapped(),
+      "variation-color-amount-slider": mapped(),
+      "trail-amount-slider": mapped()
+    };
+    const registry = registryFor(Object.keys(modulations));
+    const result = selectDemoDriftCandidates(modulations, registry, new Set());
+    expect(result).toEqual(["trail-amount-slider"]);
+    expect(DEMO_DRIFT_DENYLIST).toContain("particle-color-mode-slider");
+    expect(DEMO_DRIFT_DENYLIST).toContain("color-saturation-slider");
   });
 
   it("skips MIDI-mapped sliders that have no live registry entry", () => {
