@@ -504,7 +504,7 @@ const ribbonUniformByteLength = 48; // 5 u32 (stride,max,frame,length,joints) + 
 // 480B held slots 0-119. Grown to 496B (slots 0-123) for the render-side optimization toggles:
 // slot 118 = particle_cutoff_prepass (A); slots 119-123 stay reserved for volume-density toggles.
 // Grown to 512B (slots 124-127) for the particle haze/contrast controls.
-const renderUniformByteLength = 512;
+export const renderUniformByteLength = 512;
 // Duration of the automatic color-mode cross-fade (ms). Short/"quick" so switching feels responsive.
 const COLOR_BLEND_MS = 260;
 const particleSupportIndirectDrawReset = new Uint32Array([4, 0, 0, 0]);
