@@ -40,6 +40,8 @@ Useful shortcuts:
 
 The preset dropdown contains four bundled looks: `Default`, `Electric Current`, `Ice Flower`, and `Viridian Aurora`. Your controls, simulation settings, audio mappings, and selected preset are saved automatically in this browser and restored the next time you open the app — there is nothing to export or import. Named presets you create are also stored in this browser. Camera lock is always disabled when a preset loads.
 
+A second, URL-only preset surface lives in [`src/livePresets.ts`](src/livePresets.ts). Adding `?preset=<id>` to the launch URL applies one of ten built-in physics presets that never appear in the dropdown: `shimmer-orb`, `angles`, `circuits`, `web`, `sidewinder`, `discovery-ember-ring`, `discovery-solar-halo`, `discovery-aurora-shell`, `discovery-thermal-swarm`, and `trail-probe`. An unknown or missing id falls back to the first preset, `shimmer-orb`. These presets are meant for internal testing and link sharing; the evolution lab also uses them as starting points for surveys.
+
 ## Audio reactivity
 
 Any slider in the cockpit can be driven by live audio.
