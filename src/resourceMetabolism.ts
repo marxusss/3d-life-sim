@@ -54,13 +54,20 @@ export type EnergyLedger = { created: bigint; burned: bigint };
 export type MetabolismState = { energy: Uint32Array; food: Uint32Array; lineage?: Uint32Array; activity?: Uint32Array; genome?: Uint32Array; contacts?: Uint32Array; ledger?: EnergyLedger };
 export type LifetimeRecord = { slotId: number; lifetime: number; parentSlotId: number | null; parentLifetime: number | null; generation: number; energyUnits: number; metabolicActivity?: number; behavioralGenome?: BehavioralGenome; contactBond?: ContactBond };
 
+// The GPU writer clamps sensor memory, so decodeBehavioralGenome only throws for corrupt readbacks;
+// live sampling must degrade to a missing genome instead of failing the whole record.
+function decodeGenomeGuarded(genome: Uint32Array, offset: number): BehavioralGenome | null {
+  try { return decodeBehavioralGenome(genome, offset); } catch { return null; }
+}
+
 export function readLifetime(state: MetabolismState, slotId: number): LifetimeRecord | null {
   if (!state.lineage || !Number.isInteger(slotId) || slotId < 0 || slotId >= state.energy.length) return null;
   const offset = slotId * LINEAGE_WORDS;
   const lifetime = state.lineage[offset];
   if (!lifetime || !state.energy[slotId]) return null;
   const parent = state.lineage[offset + 1];
-  return { slotId, lifetime, parentSlotId: parent ? parent - 1 : null, parentLifetime: parent ? state.lineage[offset + 2] : null, generation: state.lineage[offset + 3], energyUnits: state.energy[slotId], ...(state.activity ? { metabolicActivity: (state.activity[slotId] || ACTIVITY_UNIT) / ACTIVITY_UNIT } : {}), ...(state.genome && state.genome[offset] === lifetime ? {behavioralGenome:decodeBehavioralGenome(state.genome,offset)!}: {}),...(readContactBond(state.contacts,slotId,lifetime)?{contactBond:readContactBond(state.contacts,slotId,lifetime)!}:{}) };
+  const genome = state.genome && state.genome[offset] === lifetime ? decodeGenomeGuarded(state.genome, offset) : null;
+  return { slotId, lifetime, parentSlotId: parent ? parent - 1 : null, parentLifetime: parent ? state.lineage[offset + 2] : null, generation: state.lineage[offset + 3], energyUnits: state.energy[slotId], ...(state.activity ? { metabolicActivity: (state.activity[slotId] || ACTIVITY_UNIT) / ACTIVITY_UNIT } : {}), ...(genome ? {behavioralGenome:genome}: {}),...(readContactBond(state.contacts,slotId,lifetime)?{contactBond:readContactBond(state.contacts,slotId,lifetime)!}:{}) };
 }
 
 export const defaultMetabolism: MetabolismConfig = {
@@ -902,7 +909,8 @@ export class ResourceMetabolism {
     if (!energy[0] || !ancestry[0]) return null;
     const contact=this.contactBuffers?await this.read(this.contactBuffers[index],(id-this.chunks[index].offset)*CONTACT_WORDS*4,CONTACT_WORDS*4):undefined;
     const genes=this.genomeBuffers?await this.read(this.genomeBuffers[index],(id-this.chunks[index].offset)*GENOME_WORDS*4,GENOME_WORDS*4):undefined;
-    return { slotId: id, lifetime: ancestry[0], parentSlotId: ancestry[1] ? ancestry[1] - 1 : null, parentLifetime: ancestry[1] ? ancestry[2] : null, generation: ancestry[3], energyUnits: energy[0], metabolicActivity: (activity[0] || ACTIVITY_UNIT) / ACTIVITY_UNIT, ...(genes && genes[0]===ancestry[0]?{behavioralGenome:decodeBehavioralGenome(genes,0)!}:{}),...(readContactBond(contact,0,ancestry[0])?{contactBond:readContactBond(contact,0,ancestry[0])!}:{}) };
+    const genome=genes && genes[0]===ancestry[0] ? decodeGenomeGuarded(genes,0) : null;
+    return { slotId: id, lifetime: ancestry[0], parentSlotId: ancestry[1] ? ancestry[1] - 1 : null, parentLifetime: ancestry[1] ? ancestry[2] : null, generation: ancestry[3], energyUnits: energy[0], metabolicActivity: (activity[0] || ACTIVITY_UNIT) / ACTIVITY_UNIT, ...(genome?{behavioralGenome:genome}:{}),...(readContactBond(contact,0,ancestry[0])?{contactBond:readContactBond(contact,0,ancestry[0])!}:{}) };
   }
 
   async capture(): Promise<MetabolismState> {
