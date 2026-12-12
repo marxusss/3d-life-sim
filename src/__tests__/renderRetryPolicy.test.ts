@@ -62,8 +62,12 @@ describe("render loop retry policy", () => {
     expect(decisions[limitIndex].recover).toBe(false);
     expect(decisions[limitIndex].log).toBe(true);
     // Exhaustion is sticky: further identical errors keep reporting exhausted without
-    // recovering, so the loop stays idle until a successful frame resets the state.
+    // recovering. The loop keeps re-arming frames but stays silent: console/banner log
+    // fires exactly once at the transition (consecutive === limit), never again, until
+    // a successful frame resets the state.
     expect(decisions.slice(limitIndex).every((d) => d.exhausted && !d.recover)).toBe(true);
+    expect(decisions[limitIndex].log).toBe(true);
+    expect(decisions.slice(limitIndex + 1).every((d) => !d.log)).toBe(true);
   });
 
   it("honors a custom limit", () => {

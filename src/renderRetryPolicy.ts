@@ -26,7 +26,10 @@ export type RenderRetryDecision = {
   // True when recover() should run this frame (immediately on the first error of a
   // bucket, then at exponential backoff points: frames 1, 2, 4, 8, ...).
   recover: boolean;
-  // True when the error should be logged / the banner state published this frame.
+  // True when the error should be logged / the banner state published this frame:
+  // on the first error, on recover ticks, and exactly once at the exhaustion
+  // transition (consecutive === limit). Sticky post-exhaustion frames never re-log,
+  // so console + banner updates stay bounded even while the loop keeps spinning.
   log: boolean;
   // True once the consecutive count has reached the limit: stop recovering.
   exhausted: boolean;
@@ -42,6 +45,6 @@ export function nextRenderRetryDecision(
   const consecutive = bucket === state.message ? state.consecutive + 1 : 1;
   const exhausted = consecutive >= limit;
   const recover = !exhausted && (consecutive === 1 || (consecutive & (consecutive - 1)) === 0);
-  const log = consecutive === 1 || recover || exhausted;
+  const log = consecutive === 1 || recover || consecutive === limit;
   return { state: { message: bucket, consecutive }, recover, log, exhausted };
 }
