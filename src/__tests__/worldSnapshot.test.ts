@@ -79,13 +79,32 @@ describe("binary world snapshots", () => {
     await expect(decodeWorldSnapshot(new Blob([blob, new Uint8Array(4)]))).rejects.toThrow("length mismatch");
   });
 
-  it("rejects invalid particle identities and non-finite state", () => {
+  it("rejects invalid particle identities on encode", () => {
     const duplicate = sample();
     duplicate.state.ids[1] = duplicate.state.ids[0];
     expect(() => encodeWorldSnapshot(duplicate)).toThrow("invalid particle IDs");
+  });
+
+  it("skips the bulk finite scan on encode but keeps it on decode", async () => {
+    const large = sample();
+    large.state.config.particleCount = 65536;
+    large.state.particles = new Float32Array(65536 * 8);
+    large.state.previousParticles = large.state.particles.slice();
+    large.state.ids = Uint32Array.from({ length: 65536 }, (_, i) => i);
+    const originalIsFinite = Number.isFinite;
+    let calls = 0;
+    Number.isFinite = (value: unknown) => { calls += 1; return originalIsFinite(value); };
+    try {
+      encodeWorldSnapshot(large);
+    } finally {
+      Number.isFinite = originalIsFinite;
+    }
+    // The scan would touch 65536 * 8 * 2 particle floats plus 32^3 * 4 * 2 field floats;
+    // encode should now only hit the few scalar metadata checks.
+    expect(calls).toBeLessThan(50);
     const invalid = sample();
     invalid.state.field[0] = NaN;
-    expect(() => encodeWorldSnapshot(invalid)).toThrow("non-finite simulation data");
+    await expect(decodeWorldSnapshot(encodeWorldSnapshot(invalid))).rejects.toThrow("non-finite simulation data");
   });
 });
 

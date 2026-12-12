@@ -68,16 +68,21 @@ function validateMetadata(meta: Metadata): void {
   dimensions(meta.config);
 }
 
-export function validateWorldState(state: WorldState): void {
+export function validateWorldState(state: WorldState, skipFiniteScan = false): void {
   const sizes = dimensions(state.config);
   if (state.particles.length !== sizes.particles || state.previousParticles.length !== sizes.particles ||
       state.ids.length !== state.config.particleCount || state.field.length !== sizes.field ||
       state.previousField.length !== sizes.field || (state.ecology && state.ecology.length !== sizes.field)) {
     throw new Error("World snapshot buffer sizes do not match configuration");
   }
-  for (const values of [state.particles, state.previousParticles, state.field, state.previousField, state.ecology]) {
-    if (values) for (const value of values) {
-      if (!Number.isFinite(value)) throw new Error("World snapshot contains non-finite simulation data");
+  // The per-float finite scan dominates encode cost at large world sizes (up to
+  // maxLiveParticles * PARTICLE_STRIDE floats per buffer). Encode snapshots come from
+  // trusted GPU-origin state and decode re-validates untrusted input, so encode skips it.
+  if (!skipFiniteScan) {
+    for (const values of [state.particles, state.previousParticles, state.field, state.previousField, state.ecology]) {
+      if (values) for (const value of values) {
+        if (!Number.isFinite(value)) throw new Error("World snapshot contains non-finite simulation data");
+      }
     }
   }
   if (state.metabolism) {
@@ -131,7 +136,7 @@ export function encodeWorldSnapshot(snapshot: WorldSnapshot): Blob {
   const { particles, previousParticles, ids, field, previousField, ecology, metabolism, portalState, ...rest } = state;
   const metadata: Metadata = { ...rest, magic, version: metabolism?.contacts ? 7 : metabolism?.genome ? 6 : portalState ? 5 : metabolism?.activity ? 4 : metabolism?.lineage ? 3 : metabolism ? 2 : 1, controls, ecologyPresent: ecology !== null, ...(metabolism ? { metabolismPresent: true } : {}), ...(metabolism?.lineage ? { lineagePresent: true } : {}), ...(metabolism?.activity ? { activityPresent: true } : {}), ...(portalState ? { portalStatePresent: true } : {}), ...(metabolism?.genome?{genomePresent:true}:{}), ...(metabolism?.contacts?{contactsPresent:true}:{}) };
   validateMetadata(metadata);
-  validateWorldState(state);
+  validateWorldState(state, true);
   const header = new TextEncoder().encode(JSON.stringify(metadata));
   if (header.length > headerLimit) throw new Error("Snapshot header too large");
   const prefix = new ArrayBuffer(4);
