@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { autoSaveBlockedMessage, autoSaveLaunchPolicy, newerSnapshot } from "../autoSave";
+import { autoSaveBlockedMessage, autoSaveLaunchPolicy, demoAtLaunch, newerSnapshot, playingAtLaunch } from "../autoSave";
 
 describe("automatic save launch policy", () => {
   it("restores and writes on a plain visit", () => {
@@ -23,6 +23,29 @@ describe("automatic save launch policy", () => {
     for (const search of ["?embed=1&particles=16384", "?profileGpu=1", "?skipAppCompute=1"]) {
       expect(autoSaveLaunchPolicy(search), search).toEqual({ restore: false, write: false });
     }
+  });
+});
+
+describe("launch param precedence over the automatic save", () => {
+  it("lets an explicit ?playing param win over the restored playback state", () => {
+    expect(playingAtLaunch("?playing=0", true)).toBe(false);
+    expect(playingAtLaunch("?playing=1", false)).toBe(true);
+  });
+
+  it("falls back to the snapshot, then to the plain launch default", () => {
+    expect(playingAtLaunch("", true)).toBe(true);
+    expect(playingAtLaunch("", false)).toBe(false);
+    expect(playingAtLaunch("", undefined)).toBe(true);
+  });
+
+  it("lets an explicit ?demo param win over the restored demo state", () => {
+    expect(demoAtLaunch("?demo=instant", { demoMode: false, instantDemo: false })).toEqual({ demoMode: true, instantDemo: true });
+    expect(demoAtLaunch("?demo=instant", { demoMode: true, instantDemo: true })).toEqual({ demoMode: true, instantDemo: true });
+  });
+
+  it("keeps the restored demo state when no demo param is present", () => {
+    expect(demoAtLaunch("", { demoMode: true, instantDemo: true })).toEqual({ demoMode: true, instantDemo: true });
+    expect(demoAtLaunch("", {})).toEqual({ demoMode: false, instantDemo: false });
   });
 });
 

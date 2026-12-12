@@ -1,6 +1,8 @@
 // Settings are persisted to localStorage after each change instead of being exported by hand.
 // These helpers stay pure so the launch policy and failure wording can be unit-tested.
 
+import { demoLaunchFromSearch, shouldStartPlaying } from "./launchOptions";
+
 export const autoSaveStorageKey = "3d-life-sim.autosave.v1";
 export const autoSaveDebounceMs = 500;
 
@@ -19,6 +21,27 @@ export function autoSaveLaunchPolicy(search: string): { restore: boolean; write:
     restore: !blocks(restoreBlockingParams),
     write: [...params.keys()].every((key) => writeSafeParams.has(key))
   };
+}
+
+// An explicit ?playing / ?demo launch param describes the current launch, so it wins over the
+// last visit's saved playback/demo state: a shared ?playing=0 or ?demo=instant link must behave
+// the same for a first-time visitor and for someone with a prior autosave. Without the param the
+// snapshot decides, and with no snapshot the plain launch default applies.
+export function playingAtLaunch(search: string, savedPlaying: boolean | undefined): boolean {
+  const params = new URLSearchParams(search);
+  if (params.has("playing")) return params.get("playing") !== "0";
+  return savedPlaying ?? shouldStartPlaying(search);
+}
+
+export function demoAtLaunch(
+  search: string,
+  saved: { demoMode?: boolean; instantDemo?: boolean }
+): { demoMode: boolean; instantDemo: boolean } {
+  const launch = demoLaunchFromSearch(search);
+  if (new URLSearchParams(search).has("demo")) {
+    return { demoMode: launch.idle, instantDemo: launch.instant };
+  }
+  return { demoMode: saved.demoMode ?? launch.idle, instantDemo: saved.instantDemo ?? launch.instant };
 }
 
 export function newerSnapshot<T extends { savedAt: number }>(a: T | null, b: T | null): T | null {

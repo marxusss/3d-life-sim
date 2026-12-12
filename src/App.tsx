@@ -89,7 +89,7 @@ import { audioMicFromLaunch, chooseBootSettingsId, demoLaunchFromSearch, embedFr
 import { isCoarsePointerClient, mobileParticleCount } from "./mobileLaunch";
 import { curatedPresetIds, defaultCuratedPresetId } from "./curatedPresets";
 import { maxPresetNameLength, sanitizePresetName } from "./presetFiles";
-import { autoSaveBlockedMessage, autoSaveDebounceMs, autoSaveLaunchPolicy, autoSaveStorageKey, newerSnapshot } from "./autoSave";
+import { autoSaveBlockedMessage, autoSaveDebounceMs, autoSaveLaunchPolicy, autoSaveStorageKey, demoAtLaunch, newerSnapshot, playingAtLaunch } from "./autoSave";
 import {
   createBrowserAudio,
   type BrowserAudioController,
@@ -1099,7 +1099,7 @@ export function App() {
   }, [pendingRestore]);
   const profileGpu = useMemo(() => shouldEnableGpuProfiling(new URLSearchParams(window.location.search)), []);
   const initialPlaying = useMemo(
-    () => pendingRestore?.settings.ui.playing ?? shouldStartPlaying(window.location.search),
+    () => playingAtLaunch(window.location.search, pendingRestore?.settings.ui.playing),
     [pendingRestore]
   );
   const parallelPipelines = useMemo(() => parallelPipelinesFromLaunch(window.location.search), []);
@@ -1282,16 +1282,23 @@ export function App() {
   // Idle "demo mode": arming toggle (off by default). When armed and the user has been idle for
   // DEMO_IDLE_MS, the rAF loop gently orbits and drifts MIDI-mapped sliders. Audio reactivity is
   // NOT treated as interaction; any real pointer/key/wheel/UI input or new MIDI CC exits demo.
-  const [demoMode, setDemoMode] = useState(() => pendingRestore?.settings.ui.demoMode ?? demoLaunchFromSearch(window.location.search).idle);
-  const demoModeRef = useRef(pendingRestore?.settings.ui.demoMode ?? false);
+  const launchDemo = useMemo(
+    () => demoAtLaunch(window.location.search, {
+      demoMode: pendingRestore?.settings.ui.demoMode,
+      instantDemo: pendingRestore?.instantDemo
+    }),
+    [pendingRestore]
+  );
+  const [demoMode, setDemoMode] = useState(launchDemo.demoMode);
+  const demoModeRef = useRef(launchDemo.demoMode);
   // Instant demo: a separate toggle (off by default) that runs the SAME demo motion as the idle
   // mode above, but engages immediately (no DEMO_IDLE_MS wait) and never exits on interaction --
   // so an embedded sim auto-runs and a viewer can still grab sliders. Sliders the viewer touches
   // are recorded in touchedSlidersRef and dropped from the drift so manual control always wins.
   // Boots on when launched with ?demo=instant (used by the website embed), which also arms the
   // idle demo so the sim re-enters demo if a viewer toggles Instant Demo off and walks away.
-  const [instantDemo, setInstantDemo] = useState(() => pendingRestore?.instantDemo ?? demoLaunchFromSearch(window.location.search).instant);
-  const instantDemoRef = useRef(pendingRestore?.instantDemo ?? false);
+  const [instantDemo, setInstantDemo] = useState(launchDemo.instantDemo);
+  const instantDemoRef = useRef(launchDemo.instantDemo);
   const touchedSlidersRef = useRef<Set<string>>(new Set());
   // True once the viewer manually toggles the Orbit checkbox (or nudges Orbit Speed) during a demo
   // session. Like touchedSlidersRef, it makes manual control win: the demo's auto-orbit yields, so
@@ -3850,9 +3857,17 @@ export function App() {
       controlsRef.current = next.controls;
       setLiveConfig(next.config);
       setControls(next.controls);
-      if (params.get("playing") === "0") {
-        setPlaying(false);
-        playingRef.current = false;
+      if (params.has("playing")) {
+        const nextPlaying = shouldStartPlaying(window.location.search);
+        setPlaying(nextPlaying);
+        playingRef.current = nextPlaying;
+      }
+      if (params.has("demo")) {
+        const launch = demoLaunchFromSearch(window.location.search);
+        setDemoMode(launch.idle);
+        demoModeRef.current = launch.idle;
+        setInstantDemo(launch.instant);
+        instantDemoRef.current = launch.instant;
       }
     };
     if (pendingHmrRecovery && pendingRestore === pendingHmrRecovery) {
@@ -3866,6 +3881,7 @@ export function App() {
       panelOpenRef.current = pendingHmrRecovery.panelOpen;
       setSelectedSettingsId(pendingHmrRecovery.selectedSettingsId);
       setSelectedBuiltInPresetId(pendingHmrRecovery.selectedBuiltInPresetId);
+      applyLaunchOverrides();
       try {
         window.sessionStorage.removeItem(hmrRecoveryStorageKey);
       } catch {
