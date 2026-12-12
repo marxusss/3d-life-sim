@@ -28,6 +28,7 @@ import { ResourceMetabolismPanel } from "./ResourceMetabolismPanel";
 import type { FoodSliceAxis } from "./foodSlice";
 import { EvolutionLabPanel } from "./EvolutionLabPanel";
 import { countContactBonds, runEvolutionComparison, runEvolutionSweep, type EvolutionExperiment, type EvolutionSweepRequest, type EvolutionSweepResult } from "./evolutionLab";
+import { EMPTY_RENDER_RETRY_STATE, nextRenderRetryDecision, type RenderRetryState } from "./renderRetryPolicy";
 import { GENOME_WORDS, NEUTRAL_GENES } from "./behavioralGenome";
 import { ACTIVITY_UNIT, LINEAGE_WORDS, MIN_ACTIVITY, MAX_ACTIVITY, RESOURCE_UNIT, sanitizeMetabolism, type LifetimeRecord } from "./resourceMetabolism";
 import { CohortRulePanel } from "./CohortRulePanel";
@@ -2135,6 +2136,8 @@ export function App() {
     let cancelled = false;
     let raf = 0;
     let fatal = false;
+    // Bounds the non-terminal render-error retry path; reset on every successful frame.
+    let retryState: RenderRetryState = EMPTY_RENDER_RETRY_STATE;
     const loop = async () => {
       // Frame-rate cap: if the target interval hasn't elapsed since the last rendered frame, skip
       // this refresh (re-arm and return) so frames are paced to an even cadence instead of beating
@@ -2415,21 +2418,35 @@ export function App() {
               rendererStartupErrorRef.current = null;
               setLoadError(null);
             }
+            retryState = EMPTY_RENDER_RETRY_STATE;
           }
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
           const terminal = isTerminalWebGpuError(message);
-          console.error(error);
-          if (!cancelled) {
-            loadErrorShownRef.current = true;
-            setFatalRenderError(terminal);
-            rendererStartupErrorRef.current = message;
-            setLoadError(terminal ? terminalWebGpuMessage(message) : message);
-          }
           if (terminal) {
+            console.error(error);
+            if (!cancelled) {
+              loadErrorShownRef.current = true;
+              setFatalRenderError(true);
+              rendererStartupErrorRef.current = message;
+              setLoadError(terminalWebGpuMessage(message));
+            }
             fatal = true;
           } else {
-            liveRendererRef.current.recover();
+            // Bound persistent non-terminal errors: recover with exponential backoff and
+            // stop recovering after RENDER_RETRY_LIMIT consecutive identical errors, instead
+            // of cycling throw -> recover -> throw at display refresh rate. Device loss never
+            // lands here: render() self-heals internally (realtimeGpuSim3d deviceLost branch).
+            const decision = nextRenderRetryDecision(retryState, message);
+            retryState = decision.state;
+            if (decision.log) console.error(error);
+            if (!cancelled && decision.log) {
+              loadErrorShownRef.current = true;
+              setFatalRenderError(false);
+              rendererStartupErrorRef.current = message;
+              setLoadError(message);
+            }
+            if (decision.recover) liveRendererRef.current.recover();
           }
         } finally {
           renderBusyRef.current = false;
