@@ -11,6 +11,7 @@ import { chromium } from "@playwright/test";
 import { execFileSync, spawn } from "node:child_process";
 import { mkdir, writeFile, readdir, readFile } from "node:fs/promises";
 import { dirname, resolve, join } from "node:path";
+import { deriveSegmentLabel, waitForParticleCountSettle } from "./preset-rotation-evidence.mjs";
 
 const output = resolve(process.argv[2] ?? `results/preset-rotation-${Date.now()}.json`);
 const port = Number(process.env.LIFESIM_ROTATION_PORT ?? 4350);
@@ -33,7 +34,7 @@ const save = () => writeFile(output, JSON.stringify(report, null, 2));
 const presetNames = (await readdir(presetsDir)).filter(f => f.endsWith(".json")).sort();
 const presets = [];
 for (const name of presetNames) presets.push({ file: name, ...(JSON.parse(await readFile(join(presetsDir, name), "utf8"))) });
-report.presets = presets.map(p => ({ file: p.file, name: p.name, presetId: p.presetId, particleCount: p.liveConfig?.particleCount ?? null }));
+report.presets = presets.map((p, i) => ({ file: p.file, name: p.name, presetId: p.presetId, segmentLabel: deriveSegmentLabel(p, i), particleCount: p.liveConfig?.particleCount ?? null }));
 const segmentMs = Math.floor(durationMs / presets.length);
 
 const server = spawn(process.execPath, ["node_modules/vite/bin/vite.js", "preview", "--host", "127.0.0.1", "--port", String(port), "--strictPort"], { stdio: "inherit" });
@@ -77,9 +78,17 @@ try {
     }
     await page.evaluate(() => window.__lifesimSetPlaying(true));
     await page.waitForFunction(() => window.__lifesimDiagnostics()?.playing === true, null, { timeout: 30_000 });
-    await pause(5_000); // warmup after the budget switch
+    // Warmup: poll the renderer's actual particleCount until it is stable at the expected budget
+    // (bounded). The old fixed 5 s pause under-sampled the particle ramp on large budgets.
+    const warmupStartedAt = Date.now();
+    const warmup = await waitForParticleCountSettle(
+      async () => page.evaluate(() => window.__lifesimDiagnostics()?.renderer?.particleCount ?? null),
+      { expected: expectedParticles, pollMs: 500, stableReads: 4, timeoutMs: 180_000, sleep: pause }
+    );
+    const warmupMs = Date.now() - warmupStartedAt;
+    if (warmup.timedOut) console.warn(`WARMUP_TIMEOUT ${preset.file}: particleCount not stable after ${warmup.elapsedMs} ms (last=${warmup.particleCount}, expected=${expectedParticles})`);
 
-    const segment = { index, file: preset.file, name: preset.name, presetId: preset.presetId, expectedParticles, segStartMs: segStart, samples: [], heapAtSwitchMB: null };
+    const segment = { index, file: preset.file, name: preset.name, presetId: preset.presetId, segmentLabel: deriveSegmentLabel(preset, index), expectedParticles, segStartMs: segStart, warmupMs, warmupTimedOut: warmup.timedOut, warmupParticleCount: warmup.particleCount, samples: [], heapAtSwitchMB: null };
     const heapAtSwitch = await page.evaluate(() => performance.memory?.usedJSHeapSize ?? null);
     segment.heapAtSwitchMB = heapAtSwitch !== null ? +(heapAtSwitch / 1e6).toFixed(2) : null;
 
@@ -116,7 +125,7 @@ try {
       // Keep sampled time aligned with wall clock so each segment really spans segmentMs.
       const drift = (Date.now() - segWallStart) - segElapsed;
       if (drift > 0) await pause(Math.min(drift, 2000));
-      console.log("ROTATION " + JSON.stringify({ preset: preset.name, tMs: Math.round(segElapsed), stepsPerSecond: +sample.stepsPerSecond.toFixed(2), fps: +sample.fps.toFixed(1), heapMB: sample.usedJSHeapSize ? +(sample.usedJSHeapSize / 1e6).toFixed(1) : null }));
+      console.log("ROTATION " + JSON.stringify({ segment: segment.segmentLabel, preset: preset.name, tMs: Math.round(segElapsed), stepsPerSecond: +sample.stepsPerSecond.toFixed(2), fps: +sample.fps.toFixed(1), heapMB: sample.usedJSHeapSize ? +(sample.usedJSHeapSize / 1e6).toFixed(1) : null }));
       if (!sample.playing) { report.error ??= `Playback stopped during ${preset.name} at t=${Math.round(segElapsed)}`; break; }
     }
 
@@ -137,7 +146,7 @@ try {
     };
     report.segments.push(segment);
     await save();
-    console.log("ROTATION_SEGMENT " + JSON.stringify({ preset: preset.name, ...segment.summary }));
+    console.log("ROTATION_SEGMENT " + JSON.stringify({ segment: segment.segmentLabel, preset: preset.name, ...segment.summary }));
     index++;
   }
 
