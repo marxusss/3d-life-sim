@@ -2218,9 +2218,10 @@ export function App() {
               }
               // Every ~8s, retarget EVERY MIDI-mapped slider to a new value within its mapping range.
               // The MIDI mapping is the selection mechanism: if the user mapped it, demo drives it --
-              // including discrete/mode sliders like P Color (the eased value is quantized to the
-              // slider's step below). orbit-speed is driven by the dedicated block above; the denylist
-              // backstops structural controls (seed/volume/count) that reallocate buffers or reseed.
+              // motion sliders like flare height, pulse depth, and lenia width included. orbit-speed
+              // is driven by the dedicated block above; the exact-key denylist freezes orbit-speed
+              // and the color family (palette + mode sliders like P Color) so the preset's palette
+              // stays put.
               if (demo.picks.length === 0 || nowMs - demo.lastPickMs > 24000) {
                 demo.lastPickMs = nowMs;
                 // Sliders the viewer has grabbed (touchedSlidersRef) are excluded so manual control

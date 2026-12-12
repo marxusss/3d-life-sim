@@ -11,27 +11,26 @@ export type DriftRegistryEntry = {
   onChange: (value: number) => void;
 };
 
-// Structural controls that demo never drives: seeds/rules/cohorts reseed or rebuild buffers, the
-// volume/size params reallocate, and orbit-speed is driven by its own dedicated block in the loop.
+// Controls the demo never drives, matched by EXACT registry key so motion sliders whose names
+// contain size words (flare-height-slider, pulse-depth-slider, lenia-width-slider) keep drifting.
+// orbit-speed has its own dedicated drive block in the loop; the color family is frozen so the
+// preset's audio-reactive palette stays put. To freeze a new control, add its exact registry key.
 export const DEMO_DRIFT_DENYLIST = [
-  "seed",
-  "cohort",
-  "rule",
-  "volume",
-  "width",
-  "height",
-  "depth",
-  "particle-input",
-  "particle-count",
-  "orbit-speed",
-  // Color-mode sliders: the demo kept flipping the chosen palette over to green/solid render
-  // states. Freeze color so the preset's audio-reactive palette stays put; motion still drifts.
-  "color"
+  "orbit-speed-slider",
+  // Color-mode/palette keys: the demo kept flipping the chosen palette over to green/solid render
+  // states. Freeze color so the preset's palette stays put; motion still drifts.
+  "particle-color-mode-slider",
+  "color-saturation-slider",
+  "color-contrast-slider",
+  "variation-color-amount-slider",
+  "variation-color-curve-slider",
+  "variation-color-min-slider",
+  "variation-color-max-slider"
 ];
 
 // Which MIDI-mapped sliders the idle/instant demo is allowed to drift this re-pick. The MIDI mapping
 // is the opt-in: if the user mapped it, demo may drive it. Excludes anything without a live registry
-// entry, anything matching the structural denylist, and -- the instant-demo addition -- anything the
+// entry, anything on the exact-key denylist, and -- the instant-demo addition -- anything the
 // viewer has already grabbed (`touched`), so manual control always wins over the auto-drift.
 export function selectDemoDriftCandidates(
   modulations: SliderModulationSettings,
@@ -44,7 +43,6 @@ export function selectDemoDriftCandidates(
     const entry = registry[key];
     if (!entry || !hasEnabledMidiMapping(cfg.midi)) return false;
     if (touched.has(key)) return false;
-    const lower = key.toLowerCase();
-    return !denylist.some((token) => lower.includes(token));
+    return !denylist.includes(key);
   });
 }
