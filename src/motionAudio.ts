@@ -316,6 +316,24 @@ export function createMotionAudioEngine(
     }
   };
 
+  // Pulse notes are scheduled up to PULSE_LOOKAHEAD_SEC ahead of the beat grid. While paused,
+  // not-yet-started oscillators would still fire with their full envelope and ring out after
+  // the pause. Cancel those voices (stop before start = silence per spec); notes already
+  // sounding keep their own decaying envelope, so nothing is truncated mid-note.
+  const cancelPendingPulses = (nowSec: number): void => {
+    for (let i = voices.length - 1; i >= 0; i--) {
+      const voice = voices[i];
+      if (voice.family !== "pulse" || voice.startedAtSec <= nowSec) continue;
+      voices.splice(i, 1);
+      exponentialRamp(voice.gain.gain as Param, 0.00001, nowSec, 0.02);
+      try {
+        voice.osc.stop(nowSec);
+      } catch {
+        // Already stopped (mock or repeated pause); the voice is removed above either way.
+      }
+    }
+  };
+
   const enforceVoiceLimits = (family: "pulse" | "accent", nowSec: number): void => {
     const limit = family === "pulse" ? PULSE_VOICE_LIMIT : ACCENT_VOICE_LIMIT;
     const sameFamily = voices.filter((voice) => voice.family === family);
@@ -471,6 +489,7 @@ export function createMotionAudioEngine(
     }
 
     if (paused) {
+      cancelPendingPulses(nowSec);
       nextPulseSec = null;
       return;
     }
