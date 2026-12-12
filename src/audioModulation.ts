@@ -1,6 +1,7 @@
 import type { AudioAnalysisFrame } from "./audioReactive";
 import {
   defaultSliderMidiMapping,
+  hasEnabledMidiMapping,
   sanitizeSliderMidiMapping,
   type SliderMidiMapping
 } from "./midiMapping";
@@ -96,7 +97,7 @@ export function effectiveSliderRange(
   if (Number.isFinite(value)) candidates.push(value);
   if (config) {
     const midi = config.midi;
-    if (midi?.control) {
+    if (midi && hasEnabledMidiMapping(midi)) {
       if (Number.isFinite(midi.min)) candidates.push(midi.min);
       if (Number.isFinite(midi.max)) candidates.push(midi.max);
     }

@@ -308,6 +308,18 @@ describe("effective slider range overrides", () => {
     expect(effectiveSliderRange(0, 8, 4, config)).toEqual({ min: 0, max: 8 });
   });
 
+  it("ignores a MIDI range whose mapping is toggled off even with a control assigned", () => {
+    const config = modConfig({
+      midi: {
+        enabled: false,
+        min: -10,
+        max: 50,
+        control: { inputId: "x", inputName: "x", messageType: "cc", channel: 1, controller: 7 }
+      }
+    });
+    expect(effectiveSliderRange(0, 8, 4, config)).toEqual({ min: 0, max: 8 });
+  });
+
   it("always includes the current value so a driven value never falls outside the range", () => {
     expect(effectiveSliderRange(0, 8, 25, null)).toEqual({ min: 0, max: 25 });
     expect(effectiveSliderRange(0, 8, -3, null)).toEqual({ min: -3, max: 8 });
