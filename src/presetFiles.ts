@@ -1,5 +1,9 @@
 export const maxPresetNameLength = 80;
 
+export function filenameSlug(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "lifesim-settings";
+}
+
 export function sanitizePresetName(value: unknown, fallback: string): string {
   const clean = (candidate: unknown) => typeof candidate === "string"
     ? candidate
