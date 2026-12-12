@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { projectWorldToNdc, rayForNdc, rayPointForProjectedWorld, worldToCamera } from "../cameraMath3d";
 import { defaultGpuSim3dConfig, runCpuReference3d } from "../gpuSim3d";
-import { computeRuleEvidence, createInitialParticles, defaultLiveGpu3dConfig, liveShaderSources } from "../realtimeGpuSim3d";
+import { computeRuleEvidence, createInitialParticles, defaultLiveGpu3dConfig, liveShaderSources, STEP_TIMESTAMP_PASS_QUERIES, STEP_TIMESTAMP_QUERY_COUNT, timestampQueryLayout } from "../realtimeGpuSim3d";
 import { hdrCanvasColorSpace, hdrCanvasFormat, hdrCanvasToneMappingMode, wideGamut2dSettings } from "../webgpuCanvas";
 
 describe("3D WebGPU compute reference", () => {
@@ -618,8 +618,8 @@ describe("3D WebGPU compute reference", () => {
     expect(source).toContain("const screenDensityQueryCount = useScreenDensityTimings ? 6 : 0;");
     expect(source).toContain("const supportQueryCount = useParticleSupportTimings ? 6 : 0;");
     expect(source).toContain("const postQueryCount = 2;");
-    expect(source).toContain("const postTimestampStart = renderTimestampStart + renderQueryCount;");
-    expect(source).toContain("const baseTimestampQueryCount = (stepSimulation ? 8 : 0) + supportQueryCount + renderQueryCount + postQueryCount;");
+    expect(source).toContain("const postTimestampStart = timestampLayout.postStart;");
+    expect(source).toContain("const baseTimestampQueryCount = timestampLayout.totalQueryCount;");
     expect(source).toContain("const fogCompositeMs = temporalFog && temporalHistory ? deltaMs(renderBase + 2, renderBase + 3) : 0;");
     expect(source).toContain("const fogPresentMs = temporalFog ? deltaMs(renderBase + (temporalHistory ? 4 : 2), renderBase + (temporalHistory ? 5 : 3)) : 0;");
     expect(source).toContain("const density = densityTimings(renderBase + (temporalFog ? (temporalHistory ? 6 : 4) : 2));");
@@ -682,8 +682,8 @@ describe("3D WebGPU compute reference", () => {
     expect(source).toContain("const useVolumeDensityTimings = useVolumeDensityPipeline && controls.densityPassStrength > 0;");
     expect(source).toContain("const rebuildVolumeDensity = useVolumeDensityPipeline && controls.densityPassStrength > 0 && this.shouldRebuildVolumeDensity(controls, stepSimulation);");
     expect(source).toContain("? (stepSimulation ? 14 : rebuildVolumeDensity ? 14 : 2)");
-    expect(source).toContain("const renderTimestampStart = supportTimestampStart + supportQueryCount;");
-    expect(source).toContain("const baseTimestampQueryCount = (stepSimulation ? 8 : 0) + supportQueryCount + renderQueryCount + postQueryCount;");
+    expect(source).toContain("const renderTimestampStart = timestampLayout.renderStart;");
+    expect(source).toContain("const baseTimestampQueryCount = timestampLayout.totalQueryCount;");
     expect(source).toContain("const volumeDensityBlurMs = deltaMs(renderBase + 6, renderBase + 7) + deltaMs(renderBase + 8, renderBase + 9) + deltaMs(renderBase + 10, renderBase + 11);");
     expect(source).toContain("private shouldRebuildVolumeDensity(controls: RenderControls, stepSimulation: boolean): boolean");
     expect(source).toContain("return this.volumeDensityPreparedKey !== this.volumeDensityCacheKey(controls);");
@@ -902,5 +902,49 @@ describe("particle pool initialization", () => {
     expect(Array.from({ length: 128 }, (_, i) => particles[i * 8 + 3]).filter(cohort => cohort === -1)).toHaveLength(96);
     expect(createInitialParticles({ ...config, initialPopulationFraction: 0 })[3]).toBe(-1);
     expect(createInitialParticles({ ...config, initialPopulationFraction: 1 })[3]).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe("timestamp query layout", () => {
+  it("pins the step-block query pairs to the 8-query step table", () => {
+    expect(STEP_TIMESTAMP_QUERY_COUNT).toBe(8);
+    expect(STEP_TIMESTAMP_PASS_QUERIES).toEqual({ clearBrush: [0, 1], deposit: [2, 3], particleUpdate: [4, 5], fieldUpdate: [6, 7] });
+  });
+
+  it("places support/render/post blocks contiguously after the step block", () => {
+    expect(timestampQueryLayout({ stepSimulation: true, supportQueryCount: 6, renderQueryCount: 14, postQueryCount: 2 })).toEqual({
+      supportStart: 8,
+      renderStart: 14,
+      postStart: 28,
+      totalQueryCount: 30
+    });
+    expect(timestampQueryLayout({ stepSimulation: false, supportQueryCount: 0, renderQueryCount: 4, postQueryCount: 2 })).toEqual({
+      supportStart: 0,
+      renderStart: 0,
+      postStart: 4,
+      totalQueryCount: 6
+    });
+    expect(timestampQueryLayout({ stepSimulation: true, supportQueryCount: 0, renderQueryCount: 2 })).toEqual({
+      supportStart: 8,
+      renderStart: 8,
+      postStart: 10,
+      totalQueryCount: 10
+    });
+  });
+
+  it("derives every timestamp base from the shared layout helper", () => {
+    const source = readFileSync(new URL("../realtimeGpuSim3d.ts", import.meta.url), "utf8");
+    const stepBody = source.slice(
+      source.indexOf("private encodeStepPasses("),
+      source.indexOf("private shouldUseVisualFieldSmoothing(")
+    );
+    expect(stepBody).toContain("STEP_TIMESTAMP_PASS_QUERIES.clearBrush");
+    expect(stepBody).toContain("STEP_TIMESTAMP_PASS_QUERIES.deposit");
+    expect(stepBody).toContain("STEP_TIMESTAMP_PASS_QUERIES.particleUpdate");
+    expect(stepBody).toContain("STEP_TIMESTAMP_PASS_QUERIES.fieldUpdate");
+    expect(source).toContain("timestampQueryLayout({ stepSimulation,");
+    expect(source).toContain("timestampQueryLayout({ stepSimulation: playing,");
+    expect(source).not.toContain("stepSimulation ? 8 : 0");
+    expect(source).not.toContain("playing ? 8 : 0");
   });
 });

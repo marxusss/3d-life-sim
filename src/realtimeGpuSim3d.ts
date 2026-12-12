@@ -1121,10 +1121,11 @@ export class RealtimeGpuSim3d {
             ? 8
             : 2;
     const postQueryCount = 2;
-    const supportTimestampStart = stepSimulation ? 8 : 0;
-    const renderTimestampStart = supportTimestampStart + supportQueryCount;
-    const postTimestampStart = renderTimestampStart + renderQueryCount;
-    const baseTimestampQueryCount = (stepSimulation ? 8 : 0) + supportQueryCount + renderQueryCount + postQueryCount;
+    const timestampLayout = timestampQueryLayout({ stepSimulation, supportQueryCount, renderQueryCount, postQueryCount });
+    const supportTimestampStart = timestampLayout.supportStart;
+    const renderTimestampStart = timestampLayout.renderStart;
+    const postTimestampStart = timestampLayout.postStart;
+    const baseTimestampQueryCount = timestampLayout.totalQueryCount;
     const timestampQueryCountUsed = baseTimestampQueryCount;
     const checkRenderValidation = !this.renderValidationChecked;
     if (checkRenderValidation) {
@@ -2781,7 +2782,7 @@ export class RealtimeGpuSim3d {
     if (this.nativeBrushClearEnabled && !useTimestamps) {
       encoder.clearBuffer(this.brushBuffer!);
     } else {
-      const clearPass = encoder.beginComputePass(useTimestamps ? { timestampWrites: this.timestampWrites(0, 1) } : undefined);
+      const clearPass = encoder.beginComputePass(useTimestamps ? { timestampWrites: this.timestampWrites(...STEP_TIMESTAMP_PASS_QUERIES.clearBrush) } : undefined);
       clearPass.setPipeline(this.clearBrushPipeline!);
       clearPass.setBindGroup(0, this.getClearBindGroup());
       clearPass.dispatchWorkgroups(Math.ceil((this.voxelCount() * 4) / 256));
@@ -2793,7 +2794,7 @@ export class RealtimeGpuSim3d {
       device.queue.writeBuffer(this.chunkSimUniformBuffers[chunkIndex], 0, encodeSimUniforms(this.config, this.timestep, stepTimeScale, chunk.offset, chunk.count, stepTimeScale, morphAlpha, this.pointerInteraction));
     }
     passStart = performance.now();
-    const depositPass = encoder.beginComputePass(useTimestamps ? { timestampWrites: this.timestampWrites(2, 3) } : undefined);
+    const depositPass = encoder.beginComputePass(useTimestamps ? { timestampWrites: this.timestampWrites(...STEP_TIMESTAMP_PASS_QUERIES.deposit) } : undefined);
     const genomes=!!this.metabolism?.behavioralGenomesActive;
     depositPass.setPipeline(genomes?this.genomeDepositPipelines[0]:this.depositPipeline!);
     for (let chunkIndex = 0; chunkIndex < this.particleChunks.length; chunkIndex += 1) {
@@ -2839,7 +2840,7 @@ export class RealtimeGpuSim3d {
     const key = this.motionPipelineKey(mode,!!motion,!!this.portalState,genomes);
     const motionPipeline = variant ? this.metabolicMotionPipelines[key] : undefined;
     if (variant && !motionPipeline) throw new Error("Particle update variant unavailable");
-    const updatePass = encoder.beginComputePass(useTimestamps ? { timestampWrites: this.timestampWrites(4, 5) } : undefined);
+    const updatePass = encoder.beginComputePass(useTimestamps ? { timestampWrites: this.timestampWrites(...STEP_TIMESTAMP_PASS_QUERIES.particleUpdate) } : undefined);
     updatePass.setPipeline(motionPipeline ?? (ecologyReady ? this.ecologyParticlePipeline! : (this.usesFieldTextureSensing() ? this.updateTexturePipeline! : this.updatePipeline!)));
     for (let chunkIndex = 0; chunkIndex < this.particleChunks.length; chunkIndex += 1) {
       const chunk = this.particleChunks[chunkIndex];
@@ -2857,7 +2858,7 @@ export class RealtimeGpuSim3d {
     timings.particleUpdateEncodeMs = performance.now() - passStart;
     device.queue.writeBuffer(this.simUniformBuffer!, 0, encodeSimUniforms(this.config, this.timestep, stepTimeScale, 0, this.config.particleCount, stepTimeScale, 0, this.pointerInteraction));
     passStart = performance.now();
-    const fieldPass = encoder.beginComputePass(useTimestamps ? { timestampWrites: this.timestampWrites(6, 7) } : undefined);
+    const fieldPass = encoder.beginComputePass(useTimestamps ? { timestampWrites: this.timestampWrites(...STEP_TIMESTAMP_PASS_QUERIES.fieldUpdate) } : undefined);
     fieldPass.setPipeline(this.fieldPipeline!);
     fieldPass.setBindGroup(0, this.getFieldStepBindGroup());
     fieldPass.dispatchWorkgroups(Math.ceil(this.voxelCount() / 256));
@@ -2990,16 +2991,6 @@ export class RealtimeGpuSim3d {
       particleSupportBuildMs: 0,
       particleSupportResolveMs: 0
     };
-    const supportBase = playing ? 8 : 0;
-    const support: Pick<LiveGpuPassTimings, "particleSupportClearMs" | "particleSupportBuildMs" | "particleSupportResolveMs"> = particleSupport
-      ? {
-          particleSupportClearMs: deltaMs(supportBase, supportBase + 1),
-          particleSupportBuildMs: deltaMs(supportBase + 2, supportBase + 3),
-          particleSupportResolveMs: deltaMs(supportBase + 4, supportBase + 5)
-        }
-      : emptySupport;
-    const supportMs = support.particleSupportClearMs + support.particleSupportBuildMs + support.particleSupportResolveMs;
-    const renderBase = supportBase + (particleSupport ? 6 : 0);
     const screenDensityQueryCount = screenDensity ? 6 : 0;
     const renderQueryCount = temporalFog
       ? (temporalHistory ? 6 : 4) + screenDensityQueryCount
@@ -3010,7 +3001,18 @@ export class RealtimeGpuSim3d {
           : screenDensity
             ? 8
             : 2;
-    const postBase = renderBase + renderQueryCount;
+    const timestampLayout = timestampQueryLayout({ stepSimulation: playing, supportQueryCount: particleSupport ? 6 : 0, renderQueryCount, postQueryCount: 2 });
+    const supportBase = timestampLayout.supportStart;
+    const support: Pick<LiveGpuPassTimings, "particleSupportClearMs" | "particleSupportBuildMs" | "particleSupportResolveMs"> = particleSupport
+      ? {
+          particleSupportClearMs: deltaMs(supportBase, supportBase + 1),
+          particleSupportBuildMs: deltaMs(supportBase + 2, supportBase + 3),
+          particleSupportResolveMs: deltaMs(supportBase + 4, supportBase + 5)
+        }
+      : emptySupport;
+    const supportMs = support.particleSupportClearMs + support.particleSupportBuildMs + support.particleSupportResolveMs;
+    const renderBase = timestampLayout.renderStart;
+    const postBase = timestampLayout.postStart;
     const postMs = deltaMs(postBase, postBase + 1);
     if (!playing) {
       if (accumulation) {
@@ -5728,6 +5730,34 @@ export function visualFieldSourceBufferIndexForFrame(
   phaseReset: boolean
 ): number {
   return phaseReset ? (writeIndex === 0 ? 0 : 1) : (readIndex === 0 ? 0 : 1);
+}
+
+// Single source of truth for the live GPU timestamp query layout (profileGpu overlay).
+// The step block always owns queries 0..7 when a simulation step is encoded
+// (clearBrush 0-1, deposit 2-3, particleUpdate 4-5, fieldUpdate 6-7); the
+// support/render/post blocks follow contiguously right after it. encodeStepPasses()
+// writes that block, render() allocates the bases, and readGpuPassTimings() decodes
+// them - all three sites must agree on this table.
+export const STEP_TIMESTAMP_QUERY_COUNT = 8;
+export const STEP_TIMESTAMP_PASS_QUERIES = {
+  clearBrush: [0, 1],
+  deposit: [2, 3],
+  particleUpdate: [4, 5],
+  fieldUpdate: [6, 7]
+} as const;
+
+export interface TimestampQueryLayout {
+  supportStart: number;
+  renderStart: number;
+  postStart: number;
+  totalQueryCount: number;
+}
+
+export function timestampQueryLayout(counts: { stepSimulation: boolean; supportQueryCount: number; renderQueryCount: number; postQueryCount?: number; }): TimestampQueryLayout {
+  const supportStart = counts.stepSimulation ? STEP_TIMESTAMP_QUERY_COUNT : 0;
+  const renderStart = supportStart + counts.supportQueryCount;
+  const postStart = renderStart + counts.renderQueryCount;
+  return { supportStart, renderStart, postStart, totalQueryCount: postStart + (counts.postQueryCount ?? 0) };
 }
 
 // Per-octave weights that reconstruct a Fog Glow PSF (Spencer et al. 1995) as a sum
