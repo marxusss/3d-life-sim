@@ -31,4 +31,21 @@ describe("dragFrame keyboard drag origin", () => {
     expect(dragFrame(d, [420, 400])).not.toBeNull();
     expect(d.start).toEqual([400, 400]);
   });
+
+  it("holds the pending origin across an x/y/z switch before the first pointermove", () => {
+    const d = drag([0, 0], true); // keyboard begin (G) with the pointer untouched at the stale [0,0]
+    // An axis key pressed before any pointermove sets the axis but must NOT rebase or consume
+    // the pending origin (the stale [0,0] would otherwise become the transform origin).
+    expect(dragFrame(d, d.start, true)).toBeNull();
+    expect(d.pendingOrigin).toBe(true);
+    expect(d.start).toEqual([0, 0]);
+    // The first pointermove still rebases to the real position.
+    expect(dragFrame(d, [500, 300])).toBeNull();
+    expect(d.start).toEqual([500, 300]);
+    const next = dragFrame(d, [520, 300]);
+    expect(next).not.toBeNull();
+    // 20px of motion from the rebased origin stays small; a stale [0,0] origin would jump.
+    expect(Math.abs(next!.center[0])).toBeLessThan(0.2);
+    expect(Math.abs(next!.center[1])).toBeLessThan(0.2);
+  });
 });

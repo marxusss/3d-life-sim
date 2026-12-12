@@ -66,9 +66,12 @@ export function transformWorldForce(drag: Drag, x: number, y: number): WorldForc
 
 // Keyboard-initiated drags start before any pointermove, so the recorded start can be stale
 // (or the initial [0,0]). The first pointermove instead rebases the origin here, so the object
-// follows the pointer from where it actually is instead of jumping by the stale delta.
-export function dragFrame(drag: Drag, mouse: [number, number]): WorldForce | null {
+// follows the pointer from where it actually is instead of jumping by the stale delta. Callers
+// that are not a pointermove (the x/y/z axis switch) pass deferOrigin so they never rebase with
+// a stale mouse position; the origin stays pending until the first real pointermove.
+export function dragFrame(drag: Drag, mouse: [number, number], deferOrigin = false): WorldForce | null {
   if (drag.pendingOrigin) {
+    if (deferOrigin) return null;
     drag.start = [...mouse] as [number, number];
     drag.pendingOrigin = false;
     return null;
@@ -153,7 +156,7 @@ export function WorldObjectOverlay(props: Props) {
         event.preventDefault(); event.stopImmediatePropagation();
         drag.axis = "xyz".indexOf(key) as Axis;
         setAxis(drag.axis);
-        const next = dragFrame(drag, mouse.current);
+        const next = dragFrame(drag, mouse.current, true);
         if (next) apply(next);
         return;
       }
