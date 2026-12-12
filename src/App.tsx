@@ -88,7 +88,7 @@ import { createCameraRecorder, type CameraPose } from "./cameraRecorder";
 import { audioMicFromLaunch, chooseBootSettingsId, demoLaunchFromSearch, embedFromLaunch, parallelPipelinesFromLaunch, shouldStartPlaying } from "./launchOptions";
 import { isCoarsePointerClient, mobileParticleCount } from "./mobileLaunch";
 import { curatedPresetIds, defaultCuratedPresetId } from "./curatedPresets";
-import { maxPresetNameLength, sanitizePresetName } from "./presetFiles";
+import { filenameSlug, maxPresetNameLength, sanitizePresetName } from "./presetFiles";
 import { autoSaveBlockedMessage, autoSaveDebounceMs, autoSaveLaunchPolicy, autoSaveStorageKey, newerSnapshot } from "./autoSave";
 import {
   createBrowserAudio,
@@ -6371,7 +6371,7 @@ function loadFileBackedSettings(): SavedSettingsPreset[] {
       );
       if (preset) presets.push({ ...preset, fileBacked: true });
     } catch {
-      // Ignore malformed repo preset files; the preset portability tests catch them.
+      // Ignore malformed repo preset files; presetLoadability.test.ts asserts every file loads.
     }
   }
   return presets;
@@ -6751,10 +6751,6 @@ function clampInteger(value: unknown, min: number, max: number): number {
 
 function makeSettingsId(): string {
   return globalThis.crypto?.randomUUID?.() ?? `settings-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-}
-
-function filenameSlug(value: string): string {
-  return value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "lifesim-settings";
 }
 
 function settingsNameFromFileName(value: string): string {
