@@ -1,7 +1,28 @@
 import { sanitizeWorldForces } from "../worldForces";
 import { describe, expect, it } from "vitest";
-import { RESOURCE_UNIT, defaultMetabolism, resourceShare, resourceUnits, sanitizeMetabolism, reproductionTransfer, reproductionPair, diffuseResourcePair, ACTIVITY_UNIT, MIN_ACTIVITY, MAX_ACTIVITY, activityScaledUnits, mutateActivity, packFoodRegions, FOOD_REGION_BYTES, ACTIVITY_BINS, activityBin, replenishmentAtTick, metabolicMotionEnabled } from "../resourceMetabolism";
+import { RESOURCE_UNIT, defaultMetabolism, resourceShare, resourceUnits, sanitizeMetabolism, reproductionTransfer, reproductionPair, diffuseResourcePair, ACTIVITY_UNIT, MIN_ACTIVITY, MAX_ACTIVITY, activityScaledUnits, mutateActivity, packFoodRegions, FOOD_REGION_BYTES, ACTIVITY_BINS, activityBin, replenishmentAtTick, metabolicMotionEnabled, readLifetime } from "../resourceMetabolism";
+import { GENOME_WORDS } from "../behavioralGenome";
 
+describe("genome readback guard", () => {
+  const genomeState = (memoryWord: number) => {
+    const genome = new Uint32Array(2 * GENOME_WORDS);
+    genome[0] = 7; genome[1] = 12345; genome[2] = 0x80808080; genome[3] = memoryWord;
+    return { energy: new Uint32Array([RESOURCE_UNIT, 0]), food: new Uint32Array(2), lineage: new Uint32Array([7, 0, 0, 2, 0, 0, 0, 0]), genome };
+  };
+  it("omits a corrupt sensor-memory genome instead of throwing", () => {
+    for (const word of [0x7fc00000, 0x40000000]) { // f32 NaN and 2.0
+      const record = readLifetime(genomeState(word), 0);
+      expect(record?.lifetime).toBe(7);
+      expect(record?.generation).toBe(2);
+      expect(record?.behavioralGenome).toBeUndefined();
+    }
+  });
+  it("still decodes a valid genome", () => {
+    const record = readLifetime(genomeState(0x3f000000), 0); // f32 0.5
+    expect(record?.behavioralGenome?.seed).toBe(12345);
+    expect(record?.behavioralGenome?.sensorMemory).toBeCloseTo(0.5, 6);
+  });
+});
 describe("fixed-point metabolism", () => {
   it("is disabled by default and clamps invalid settings", () => {
     expect(sanitizeMetabolism(undefined)).toEqual(defaultMetabolism);
