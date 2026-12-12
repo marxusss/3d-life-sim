@@ -1,3 +1,7 @@
+// Deprecated legacy 2D simulation: kept as reference only. The only importer of this
+// module is its own test (src/__tests__/sim.test.ts); the live simulation paths are
+// src/gpuSim3d.ts (CPU reference and WebGPU conformance) and src/realtimeGpuSim3d.ts
+// (live renderer engine). Do not add new features here.
 import { wideGamut2dSettings } from "./webgpuCanvas";
 
 export type Particle = {
